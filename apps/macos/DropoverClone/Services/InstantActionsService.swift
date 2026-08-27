@@ -7,10 +7,10 @@ class InstantActionsService {
     
     // 1. Compress items to ZIP file
     //
-    // Runs the `zip` process on a background queue and always calls back on
-    // the main thread — the caller was invoking this synchronously from a
-    // SwiftUI button action, so `waitUntilExit()` froze the whole UI for as
-    // long as compression took.
+    // Runs `zip` on a background queue and always calls back on the main
+    // thread — the caller invokes this from a SwiftUI button action, so
+    // `waitUntilExit()` would otherwise freeze the whole UI for as long as
+    // compression takes.
     func compressToZip(items: [ShelfItem], completion: @escaping (Result<URL, Error>) -> Void) {
         let fileURLs = items.compactMap { $0.url }
         guard !fileURLs.isEmpty else {
@@ -20,31 +20,63 @@ class InstantActionsService {
         }
 
         DispatchQueue.global(qos: .userInitiated).async {
-            let tempDir = FileManager.default.temporaryDirectory
-            let zipFileName = "Shelf_Archive_\(Int(Date().timeIntervalSince1970)).zip"
-            let zipDestination = tempDir.appendingPathComponent(zipFileName)
-
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-
-            var args = ["-r", zipDestination.path]
-            for url in fileURLs {
-                args.append(url.path)
-            }
-            process.arguments = args
-
             do {
-                try process.run()
-                process.waitUntilExit()
-                if process.terminationStatus == 0 {
-                    DispatchQueue.main.async { completion(.success(zipDestination)) }
-                } else {
-                    let error = NSError(domain: "DropoverClone", code: 500, userInfo: [NSLocalizedDescriptionKey: "Zip compression failed with code \(process.terminationStatus)"])
-                    DispatchQueue.main.async { completion(.failure(error)) }
+                let archivesDir = try Self.archivesDirectory()
+                let zipDestination = Self.uniqueZipDestination(in: archivesDir)
+
+                for url in fileURLs {
+                    try Self.appendToZip(destination: zipDestination, itemURL: url)
                 }
+
+                DispatchQueue.main.async { completion(.success(zipDestination)) }
             } catch {
                 DispatchQueue.main.async { completion(.failure(error)) }
             }
+        }
+    }
+
+    /// `~/Library/Application Support/DropoverClone/Archives`, created if needed.
+    /// Not the system temp directory — that can be swept by the OS at any time,
+    /// which would silently delete an archive the user hasn't moved yet.
+    private static func archivesDirectory() throws -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("DropoverClone/Archives", isDirectory: true)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        return base
+    }
+
+    private static func uniqueZipDestination(in directory: URL) -> URL {
+        let baseName = "Shelf_Archive_\(Int(Date().timeIntervalSince1970))"
+        var candidate = directory.appendingPathComponent("\(baseName).zip")
+        var suffix = 1
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            candidate = directory.appendingPathComponent("\(baseName)-\(suffix).zip")
+            suffix += 1
+        }
+        return candidate
+    }
+
+    /// Adds one item to the archive under just its own name (and, for a
+    /// folder, its own subtree) — never the absolute path it lives at on
+    /// disk — by running `zip` with its working directory set to the item's
+    /// parent. `zip -r` appends to an existing archive across repeated
+    /// invocations, so items from different parent directories each get
+    /// their own call.
+    private static func appendToZip(destination: URL, itemURL: URL) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        process.currentDirectoryURL = itemURL.deletingLastPathComponent()
+        process.arguments = ["-r", destination.path, itemURL.lastPathComponent]
+
+        try process.run()
+        process.waitUntilExit()
+
+        guard process.terminationStatus == 0 else {
+            throw NSError(
+                domain: "DropoverClone",
+                code: 500,
+                userInfo: [NSLocalizedDescriptionKey: "Zip compression failed (code \(process.terminationStatus)) for \(itemURL.lastPathComponent)"]
+            )
         }
     }
     
