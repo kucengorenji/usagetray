@@ -158,6 +158,20 @@ struct ShelfView: View {
                         }
                     }
                 }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+                // A web link (dragged from a browser's address bar, a link
+                // in a page, etc.) conforms to .url but not .fileURL. Without
+                // this branch it fell through to the plainText case below and
+                // was staged as a plain text snippet instead of a URL item —
+                // ShelfItemType.url was reachable in code but never actually
+                // produced.
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    if let url = url {
+                        DispatchQueue.main.async {
+                            store.add(ShelfItem(url: url))
+                        }
+                    }
+                }
             } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
                 _ = provider.loadObject(ofClass: String.self) { text, _ in
                     if let text = text {
