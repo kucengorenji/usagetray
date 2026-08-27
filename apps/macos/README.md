@@ -62,9 +62,10 @@ The **hotkey** (Option+Space by default, rebindable in Settings) needs *neither*
 
 | Action | How |
 |---|---|
-| Summon/hide the shelf | Shake the cursor rapidly (works even while holding a dragged file), or press **⌥Space** |
+| Summon/hide the shelf | Shake the cursor **while actively dragging a file/text/image** (shaking with nothing held does nothing, by design), or press **⌥Space** any time |
 | Stage something | Drag a file, folder, text selection, image, or link onto the shelf |
 | Take something out | Drag a row out to Finder/Mail/Slack/a browser |
+| Move the shelf | Drag the empty header space between the shelf name and its buttons |
 | Select a row | Click it (Quick Look starts from whatever's selected) |
 | Multi-select | ⌘-click to toggle a row, ⇧-click to select a range |
 | Preview | Select a row, press **Space** (Quick Look) |
@@ -94,7 +95,8 @@ DropoverClone/
 │   ├── ShelfView.swift        the shelf's SwiftUI content
 │   ├── ShelfItemRow.swift     one row: selection, context menu, drag-out
 │   ├── SettingsView.swift     the Settings scene's content
-│   └── HotkeyRecorderView.swift  small NSViewRepresentable for capturing a key combo
+│   ├── HotkeyRecorderView.swift  small NSViewRepresentable for capturing a key combo
+│   └── WindowDragHandle.swift    small NSViewRepresentable for repositioning the shelf
 ├── Panels/
 │   └── FloatingPanel.swift    the borderless NSPanel that hosts a ShelfView; Quick Look glue
 ├── Services/
@@ -120,9 +122,10 @@ DropoverClone/
 
 - **`ShelfStore` is the only source of truth for a shelf's items**, published via `@Published`. The very first version of this app instead threaded a plain `var` through a custom `Binding(get:set:)`, which has no publisher SwiftUI can subscribe to — the shelf silently never updated no matter how many items were added. If you're refactoring state here, keep it flowing through a `@Published`/`ObservableObject`, not a hand-rolled binding.
 - **`ShelfItem.resolvedURL` (`stagedURL ?? url`) is what everything that touches disk should use** — never `item.url` directly for file access. `url` is kept only as a stable identity for dedup and may point at a source that's since been deleted by whatever created it (a Mail attachment, a browser download).
-- **The shake detector watches `.mouseMoved`/`.leftMouseDragged`/`.rightMouseDragged`, not just `.mouseMoved`** — macOS stops sending `.mouseMoved` the instant a mouse button is held, which is exactly the state you're in while dragging a file.
+- **The shake detector only ever fires while an actual drag-and-drop session is active** — it watches `.leftMouseDragged`/`.rightMouseDragged` (deliberately *not* `.mouseMoved`, so a plain shake with nothing held never triggers it), and additionally gates every sample on `NSPasteboard(name: .drag)` having content. A held mouse button alone (a text selection, a window resize, a Finder marquee-select) isn't enough — the drag pasteboard is what actually distinguishes "a real file/text/image is being dragged" from "some button happens to be down", since a CGEventTap has no visibility into AppKit's `NSDraggingSession` itself.
 - **The shake detector is a `CGEventTap`, not `NSEvent.addGlobalMonitorForEvents`** — NSEvent monitors are only delivered while the run loop is in `.default` mode, and macOS switches to `NSEventTrackingRunLoopMode` for the duration of any active drag-and-drop session — exactly the state the app's core gesture (shake while holding a dragged file) needs to work in. `CursorShakeDetector`'s tap adds its run loop source to `.commonModes` specifically so it keeps receiving events through that mode switch; don't go back to NSEvent monitors here, they silently stop firing during a drag.
-- **The hotkey is Carbon, not `NSEvent.addGlobalMonitorForEvents`** — the NSEvent approach can only observe a keypress, not consume it, so it leaked through to whatever app was focused.
+- **The hotkey is Carbon, not `NSEvent.addGlobalMonitorForEvents`** — the NSEvent approach can only observe a keypress, not consume it, so it leaked through to whatever app was focused. Unlike shake, the hotkey works regardless of whether a drag is in progress — it's a deliberate keypress, not a drag-based gesture.
+- **`FloatingPanel.isMovableByWindowBackground` is `false` on purpose** — with it on, dragging a row to drag an item *out* of the shelf kept getting interpreted as "drag the window" instead. Repositioning the shelf manually goes through `WindowDragHandle` instead — a small `NSViewRepresentable` wired to just the header's empty space (between the shelf name and its buttons) via `NSWindow.performDrag(with:)`, so only that one bounded area moves the window and nothing else conflicts with it.
 - **`build.sh`'s ad-hoc codesign uses a fixed identifier on purpose.** Accessibility grants in TCC are keyed by (roughly) code identity; an unsigned or inconsistently-signed rebuild resets the grant, which makes the shake gesture silently stop working after every rebuild if this ever regresses.
 
 ## Known limitations
