@@ -31,6 +31,6 @@ Definition of done per task: build succeeds (`xcodebuild` once T0.3 lands, `buil
 - [x] T2.6 — Launch at Login (SMAppService) + real Settings pane
 
 ## Fase 3 — Kualitas
-- [ ] T3.1 — Unit tests: ShelfStore, shake logic, zip path flattening, item type classification
+- [x] T3.1 — Unit tests: ShelfStore, shake logic, zip path flattening, item type classification
 - [ ] T3.2 — SwiftLint + SwiftFormat config
 - [ ] T3.3 — README.md

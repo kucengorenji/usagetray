@@ -1,0 +1,53 @@
+import XCTest
+@testable import DropoverClone
+
+/// Verifies InstantActionsService.compressSync actually flattens paths —
+/// i.e. the fix for M2, where the original implementation baked each
+/// item's full absolute directory hierarchy into the archive.
+final class ZipFlatteningTests: XCTestCase {
+    func testArchiveContainsFlatNamesNotAbsolutePaths() throws {
+        let workDir = FileManager.default.temporaryDirectory.appendingPathComponent("zip_test_\(UUID().uuidString)")
+        let dirA = workDir.appendingPathComponent("dirA")
+        let dirB = workDir.appendingPathComponent("dirB")
+        let nested = dirB.appendingPathComponent("nested")
+
+        try FileManager.default.createDirectory(at: dirA, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: workDir) }
+
+        let fileA = dirA.appendingPathComponent("file1.txt")
+        let fileB = dirB.appendingPathComponent("file2.txt")
+        let fileNested = nested.appendingPathComponent("file3.txt")
+        try "A".write(to: fileA, atomically: true, encoding: .utf8)
+        try "B".write(to: fileB, atomically: true, encoding: .utf8)
+        try "C".write(to: fileNested, atomically: true, encoding: .utf8)
+
+        let zipURL = try InstantActionsService.compressSync(fileURLs: [fileA, dirB])
+        defer { try? FileManager.default.removeItem(at: zipURL) }
+
+        let listing = try listZipEntries(at: zipURL)
+
+        XCTAssertTrue(listing.contains("file1.txt"), "top-level file should appear by its bare name")
+        XCTAssertTrue(listing.contains(where: { $0.hasSuffix("nested/file3.txt") }), "a dragged folder should keep its own subtree")
+        XCTAssertFalse(listing.contains(where: { $0.contains(workDir.path) }), "no entry should contain the absolute source path")
+        XCTAssertFalse(listing.contains(where: { $0.hasPrefix("/") }), "no entry should be rooted at /")
+    }
+
+    /// Shells out to `/usr/bin/unzip -Z1` (names-only listing) rather than
+    /// re-implementing zip parsing — this is a test of the real `zip`
+    /// process's output, not of our own understanding of the format.
+    private func listZipEntries(at url: URL) throws -> [String] {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        process.arguments = ["-Z1", url.path]
+
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        try process.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+
+        let output = String(data: data, encoding: .utf8) ?? ""
+        return output.split(separator: "\n").map(String.init)
+    }
+}
