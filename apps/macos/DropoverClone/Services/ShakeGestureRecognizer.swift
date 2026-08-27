@@ -1,5 +1,5 @@
-import Foundation
 import CoreGraphics
+import Foundation
 
 /// Pure, testable shake-gesture recognizer.
 ///

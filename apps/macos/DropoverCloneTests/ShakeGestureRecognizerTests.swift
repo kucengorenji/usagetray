@@ -1,5 +1,5 @@
-import XCTest
 @testable import DropoverClone
+import XCTest
 
 /// Drives ShakeGestureRecognizer with synthetic position/timestamp samples
 /// — it's deliberately AppKit-free, so no real mouse events or a running
@@ -58,7 +58,7 @@ final class ShakeGestureRecognizerTests: XCTestCase {
         var x: CGFloat = 0
         var fireCount = 0
 
-        for _ in 0..<3 {
+        for _ in 0 ..< 3 {
             for dx: CGFloat in [20, -20, 20, -20, 20] {
                 x += dx
                 t += 0.01

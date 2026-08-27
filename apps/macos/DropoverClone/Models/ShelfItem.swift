@@ -1,5 +1,5 @@
-import Foundation
 import AppKit
+import Foundation
 import UniformTypeIdentifiers
 
 enum ShelfItemType: String, Codable {
@@ -44,43 +44,45 @@ struct ShelfItem: Identifiable, Hashable, Codable {
 
     /// What everything that actually touches disk should use — prefers the
     /// staged copy, falls back to the original source until staging finishes.
-    var resolvedURL: URL? { stagedURL ?? url }
+    var resolvedURL: URL? {
+        stagedURL ?? url
+    }
 
     init(id: UUID = UUID(), url: URL) {
         self.id = id
-        self.textContent = nil
-        self.stagedURL = nil
-        self.dateAdded = Date()
+        textContent = nil
+        stagedURL = nil
+        dateAdded = Date()
 
         if url.scheme == "http" || url.scheme == "https" {
-            self.type = .url
-            self.name = url.absoluteString
+            type = .url
+            name = url.absoluteString
             self.url = url
         } else {
-            self.type = .file
-            self.name = url.lastPathComponent
+            type = .file
+            name = url.lastPathComponent
             self.url = url
         }
     }
 
     init(id: UUID = UUID(), text: String) {
         self.id = id
-        self.url = nil
-        self.stagedURL = nil
-        self.textContent = text
-        self.type = .text
-        self.name = String(text.prefix(30)) + (text.count > 30 ? "..." : "")
-        self.dateAdded = Date()
+        url = nil
+        stagedURL = nil
+        textContent = text
+        type = .text
+        name = String(text.prefix(30)) + (text.count > 30 ? "..." : "")
+        dateAdded = Date()
     }
 
     init(id: UUID = UUID(), image: NSImage, name: String = "Image Snippet") {
         self.id = id
-        self.url = nil
-        self.textContent = nil
-        self.type = .image
+        url = nil
+        textContent = nil
+        type = .image
         self.name = name
-        self.dateAdded = Date()
-        self.stagedURL = ShelfStagingService.shared.stageImageSync(image, itemID: id)
+        dateAdded = Date()
+        stagedURL = ShelfStagingService.shared.stageImageSync(image, itemID: id)
     }
 
     var imageContent: NSImage? {
@@ -106,7 +108,8 @@ struct ShelfItem: Identifiable, Hashable, Codable {
 
     var fileSizeDescription: String {
         guard let url = resolvedURL, let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let size = attrs[.size] as? Int64 else {
+              let size = attrs[.size] as? Int64
+        else {
             if let text = textContent {
                 return "\(text.count) chars"
             }

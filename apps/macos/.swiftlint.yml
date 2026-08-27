@@ -1,0 +1,36 @@
+excluded:
+  - build
+  - .build
+  - DropoverClone.xcodeproj
+
+# Kept intentionally light: this is a small utility app, not a large team
+# codebase — the goal is catching real mistakes, not enforcing house style
+# on every line of already-reviewed code.
+opt_in_rules:
+  - empty_count
+  - redundant_type_annotation
+
+disabled_rules:
+  - todo
+  - line_length
+  # Several call sites pass two well-labeled closures (onDrag + a nested
+  # completion handler, etc.); un-trailing them wouldn't make those any
+  # clearer.
+  - multiple_closures_with_trailing_closure
+
+analyzer_rules: []
+
+# Short math-y names (t, x, y, dx, dy, dt) are idiomatic in the shake
+# detector's geometry and its tests — flagging them adds noise, not signal.
+identifier_name:
+  min_length:
+    warning: 1
+    error: 1
+
+# ShelfView has grown with the feature set (multi-select, drag handling,
+# context menu wiring, ...); these ceilings match where the project
+# actually sits rather than forcing a split for its own sake.
+file_length:
+  warning: 450
+type_body_length:
+  warning: 350

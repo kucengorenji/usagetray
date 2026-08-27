@@ -1,6 +1,6 @@
-import SwiftUI
 import AppKit
 import Carbon.HIToolbox
+import SwiftUI
 
 /// Bridges a tiny AppKit view into SwiftUI purely to capture a raw keyDown
 /// while "recording" — SwiftUI has no API for reading an arbitrary key
@@ -30,7 +30,9 @@ struct HotkeyRecorderView: NSViewRepresentable {
         var isRecording = false
         var onCapture: ((UInt32, UInt32) -> Void)?
 
-        override var acceptsFirstResponder: Bool { true }
+        override var acceptsFirstResponder: Bool {
+            true
+        }
 
         override func keyDown(with event: NSEvent) {
             guard isRecording else {
@@ -92,12 +94,12 @@ struct HotkeyRecorderControl: View {
 
     private static func keyName(for keyCode: UInt32) -> String {
         switch Int(keyCode) {
-        case kVK_Space: return "Space"
-        case kVK_Return: return "Return"
-        case kVK_Tab: return "Tab"
-        case kVK_Escape: return "Esc"
-        case kVK_Delete: return "Delete"
-        default: return "Key \(keyCode)"
+        case kVK_Space: "Space"
+        case kVK_Return: "Return"
+        case kVK_Tab: "Tab"
+        case kVK_Escape: "Esc"
+        case kVK_Delete: "Delete"
+        default: "Key \(keyCode)"
         }
     }
 }

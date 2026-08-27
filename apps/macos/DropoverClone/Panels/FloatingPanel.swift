@@ -1,6 +1,6 @@
 import AppKit
-import SwiftUI
 import Quartz
+import SwiftUI
 
 /// Supplies the URLs (and current selection) a `FloatingPanel` should show
 /// in Quick Look — implemented by `ManagedShelf`.
@@ -9,9 +9,9 @@ protocol QuickLookProviding: AnyObject {
     var quickLookSelectedIndex: Int { get }
 }
 
-// QLPreviewPanelDataSource/Delegate conformance and its @objc members have
-// to live in the class body, not an extension: Swift disallows @objc members
-// (and @objc-protocol conformances) in extensions of a generic class.
+/// QLPreviewPanelDataSource/Delegate conformance and its @objc members have
+/// to live in the class body, not an extension: Swift disallows @objc members
+/// (and @objc-protocol conformances) in extensions of a generic class.
 class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreviewPanelDelegate {
     private let hostingView: NSHostingView<Content>
 
@@ -33,13 +33,13 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
             defer: false
         )
 
-        self.level = .statusBar
-        self.isOpaque = false
-        self.backgroundColor = .clear
-        self.hasShadow = true
-        self.isMovableByWindowBackground = true
-        self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        self.hidesOnDeactivate = false
+        level = .statusBar
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        isMovableByWindowBackground = true
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        hidesOnDeactivate = false
 
         self.contentView = hostingView
     }
@@ -73,8 +73,8 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
     }
 
     func toggleNearMouse() {
-        if self.isVisible {
-            self.orderOut(nil)
+        if isVisible {
+            orderOut(nil)
         } else {
             showNearMouse()
         }
@@ -88,11 +88,11 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
     }
 
     override var canBecomeKey: Bool {
-        return true
+        true
     }
 
     override var canBecomeMain: Bool {
-        return true
+        true
     }
 
     /// AppKit routes the Escape key to `cancelOperation(_:)` on the key
@@ -127,6 +127,7 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
     }
 
     // MARK: - Quick Look
+
     //
     // The first three are the QLPreviewPanelController protocol AppKit looks
     // for (via responds(to:), walking the responder chain) when the shared

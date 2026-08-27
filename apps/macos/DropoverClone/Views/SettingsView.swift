@@ -1,5 +1,5 @@
-import SwiftUI
 import AppKit
+import SwiftUI
 
 struct SettingsView: View {
     @State private var launchAtLoginEnabled = LaunchAtLogin.isEnabled
@@ -37,7 +37,7 @@ struct SettingsView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Sensitivity")
-                    Slider(value: $shakeSensitivity, in: 0...1)
+                    Slider(value: $shakeSensitivity, in: 0 ... 1)
                         .onChange(of: shakeSensitivity) { newValue in
                             AppPreferences.shakeSensitivity = newValue
                             CursorShakeDetector.shared.applySensitivity(newValue)

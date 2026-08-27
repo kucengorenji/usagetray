@@ -1,5 +1,5 @@
-import Foundation
 import Carbon.HIToolbox
+import Foundation
 
 /// UserDefaults-backed user preferences. Values here are read once at
 /// startup (by GlobalHotkeyManager, CursorShakeDetector, ShelfStagingService)

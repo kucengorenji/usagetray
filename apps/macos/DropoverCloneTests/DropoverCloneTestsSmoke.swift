@@ -1,8 +1,8 @@
-import XCTest
 @testable import DropoverClone
+import XCTest
 
 final class DropoverCloneTestsSmoke: XCTestCase {
-    func testSmoke() throws {
+    func testSmoke() {
         XCTAssertTrue(true)
     }
 }

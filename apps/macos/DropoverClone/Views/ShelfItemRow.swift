@@ -33,8 +33,7 @@ struct ShelfItemRow: View {
         HStack(spacing: 10) {
             // Icon / Thumbnail
             Image(nsImage: item.icon)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
+                .resizable().scaledToFit()
                 .frame(width: 28, height: 28)
                 .cornerRadius(4)
 
@@ -189,13 +188,13 @@ struct ShelfItemRow: View {
     private func runOCR() {
         if let image = item.imageContent {
             InstantActionsService.shared.extractTextFromImage(image: image) { text in
-                if let text = text {
+                if let text {
                     onOCR?(text)
                 }
             }
         } else if let url = item.resolvedURL, let image = NSImage(contentsOf: url) {
             InstantActionsService.shared.extractTextFromImage(image: image) { text in
-                if let text = text {
+                if let text {
                     onOCR?(text)
                 }
             }

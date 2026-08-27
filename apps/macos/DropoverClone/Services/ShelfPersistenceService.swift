@@ -22,7 +22,8 @@ final class ShelfPersistenceService {
     /// unmounted, ...) rather than surfacing a broken row.
     func load() -> [ShelfItem] {
         guard let data = try? Data(contentsOf: fileURL),
-              let items = try? JSONDecoder().decode([ShelfItem].self, from: data) else {
+              let items = try? JSONDecoder().decode([ShelfItem].self, from: data)
+        else {
             return []
         }
         return items.filter { item in

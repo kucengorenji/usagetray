@@ -1,5 +1,5 @@
-import XCTest
 @testable import DropoverClone
+import XCTest
 
 /// Verifies InstantActionsService.compressSync actually flattens paths —
 /// i.e. the fix for M2, where the original implementation baked each
