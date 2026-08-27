@@ -67,12 +67,31 @@ struct ShelfItemRow: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(isHovered ? Color.primary.opacity(0.08) : Color.white.opacity(0.04))
+        .background(isHovered ? Color.primary.opacity(0.08) : Color.primary.opacity(0.04))
         .cornerRadius(8)
         .onHover { hovering in
             withAnimation(.easeInOut(duration: 0.15)) {
                 isHovered = hovering
             }
+        }
+        // Right-click / Control-click menu — these actions were previously
+        // only reachable via the hover-only toolbar, which meant no keyboard
+        // or right-click path to them at all.
+        .contextMenu {
+            if let url = item.url {
+                Button("Reveal in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                }
+                Button("Open") {
+                    NSWorkspace.shared.open(url)
+                }
+                Divider()
+            }
+            Button("Copy") {
+                InstantActionsService.shared.copyToPasteboard(items: [item])
+            }
+            Divider()
+            Button("Remove from Shelf", role: .destructive, action: onDelete)
         }
         // Enable Drag-Out to Finder, Mail, Slack, Browser
         .onDrag {

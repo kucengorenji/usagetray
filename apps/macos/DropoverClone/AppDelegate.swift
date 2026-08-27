@@ -7,6 +7,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var statusBarMenu: NSMenu?
     let shelfStore = ShelfStore()
     private var shakeDetectorStarted = false
+    private var localClickOutsideMonitor: Any?
+    private var globalClickOutsideMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Set app as accessory (UIElement / Agent App - no Dock icon)
@@ -21,6 +23,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // The hotkey is registered via Carbon RegisterEventHotKey, which
         // needs no special permission, so it can start immediately.
         startHotkey()
+
+        startClickOutsideMonitor()
 
         // The shake gesture uses NSEvent's global mouse monitors, which
         // register successfully but simply never fire without Accessibility
@@ -115,6 +119,37 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         CursorShakeDetector.shared.startMonitoring()
         Log.app.info("✅ Shake detector active.")
+    }
+
+    /// Dismisses the shelf when the user clicks anywhere outside it — a
+    /// nonactivating panel doesn't get that for free the way a normal window
+    /// closing on resignation would. A local monitor covers clicks inside
+    /// our own app's other windows (no permission needed); catching a click
+    /// in another app requires a global monitor, which — like the shake
+    /// detector — only fires once Accessibility is granted. Both are safe
+    /// to install unconditionally; the global one is simply inert until then.
+    private func startClickOutsideMonitor() {
+        let handleClick: (NSEvent) -> Void = { [weak self] _ in
+            self?.dismissPanelIfClickedOutside()
+        }
+        localClickOutsideMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
+            handleClick(event)
+            return event
+        }
+        globalClickOutsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: handleClick)
+    }
+
+    private func dismissPanelIfClickedOutside() {
+        guard let panel = floatingPanel, panel.isVisible else { return }
+
+        let location = NSEvent.mouseLocation
+        if panel.frame.contains(location) { return }
+        // Don't fight the status item's own click handling — otherwise a
+        // click on it while the shelf is open would close-then-reopen
+        // instead of the plain toggle the user expects.
+        if let statusButtonWindow = statusItem?.button?.window, statusButtonWindow.frame.contains(location) { return }
+
+        panel.orderOut(nil)
     }
 
     @objc private func statusBarButtonClicked() {

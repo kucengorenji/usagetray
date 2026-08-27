@@ -20,7 +20,7 @@ Definition of done per task: build succeeds (`xcodebuild` once T0.3 lands, `buil
 - [x] T1.7 — ZIP: flatten paths, proper destination (fixes M2)
 - [x] T1.8 — Handle UTType.url in drop handler (fixes M9)
 - [x] T1.9 — Dead code cleanup + dedup + image UTType detection (fixes N1-N4, N6)
-- [ ] T1.10 — Semantic colors, Esc-to-close, click-outside dismiss, context menu (fixes N5, N7)
+- [x] T1.10 — Semantic colors, Esc-to-close, click-outside dismiss, context menu (fixes N5, N7)
 
 ## Fase 2 — Parity Fitur
 - [ ] T2.1 — Codable ShelfItem + staging dir copy + persistence across restarts

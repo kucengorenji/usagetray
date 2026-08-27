@@ -79,4 +79,12 @@ class FloatingPanel<Content: View>: NSPanel {
     override var canBecomeMain: Bool {
         return true
     }
+
+    /// AppKit routes the Escape key to `cancelOperation(_:)` on the key
+    /// window's responder chain whenever nothing else (a text field being
+    /// edited, etc.) consumes it first — this is the standard hook for
+    /// "Esc closes this window", no extra key-event monitoring needed.
+    override func cancelOperation(_ sender: Any?) {
+        orderOut(nil)
+    }
 }
