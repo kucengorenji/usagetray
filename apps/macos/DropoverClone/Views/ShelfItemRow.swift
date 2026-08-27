@@ -1,14 +1,13 @@
 import SwiftUI
-import QuickLook
+import UniformTypeIdentifiers
 
 struct ShelfItemRow: View {
     let item: ShelfItem
     let onDelete: () -> Void
     let onOCR: ((String) -> Void)?
-    
+
     @State private var isHovered = false
-    @State private var quickLookURL: URL?
-    
+
     var body: some View {
         HStack(spacing: 10) {
             // Icon / Thumbnail
@@ -17,26 +16,26 @@ struct ShelfItemRow: View {
                 .aspectRatio(contentMode: .fit)
                 .frame(width: 28, height: 28)
                 .cornerRadius(4)
-            
+
             // Name & Subtitle
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name)
                     .font(.system(size: 13, weight: .medium))
                     .lineLimit(1)
                     .foregroundColor(.primary)
-                
+
                 Text(item.fileSizeDescription)
                     .font(.system(size: 10))
                     .foregroundColor(.secondary)
             }
-            
+
             Spacer()
-            
+
             // Quick Action Buttons on Hover
             if isHovered {
                 HStack(spacing: 6) {
                     // OCR Button for Image items
-                    if item.type == .image || (item.url?.pathExtension.lowercased() == "png" || item.url?.pathExtension.lowercased() == "jpg" || item.url?.pathExtension.lowercased() == "jpeg") {
+                    if isImageLike {
                         Button(action: runOCR) {
                             Image(systemName: "text.viewfinder")
                                 .font(.system(size: 11))
@@ -44,7 +43,7 @@ struct ShelfItemRow: View {
                         .buttonStyle(.plain)
                         .help("Extract Text (OCR)")
                     }
-                    
+
                     // Quick Look / Open Button
                     if let url = item.url {
                         Button(action: { NSWorkspace.shared.open(url) }) {
@@ -54,7 +53,7 @@ struct ShelfItemRow: View {
                         .buttonStyle(.plain)
                         .help("Open File")
                     }
-                    
+
                     // Delete Button
                     Button(action: onDelete) {
                         Image(systemName: "xmark.circle.fill")
@@ -84,10 +83,29 @@ struct ShelfItemRow: View {
             } else if let image = item.imageContent {
                 return NSItemProvider(object: image)
             }
-            return NSItemProvider()
+            // Every ShelfItem carries a url, textContent, or imageContent
+            // (see ShelfItem's initializers), so this is unreachable in
+            // practice. `.onDrag` has no way to cancel the drag it already
+            // started by the time this closure runs, so rather than hand
+            // back a truly empty NSItemProvider — which starts a drag
+            // session with nothing representable, i.e. a silent no-op —
+            // fall back to dragging the item's name.
+            return NSItemProvider(object: item.name as NSString)
         }
     }
-    
+
+    /// True for actual image items, and for file items whose extension is a
+    /// UTI conforming to `.image` — covers heic/tiff/webp/pdf-with-preview
+    /// etc., not just the three hardcoded extensions the original check had.
+    private var isImageLike: Bool {
+        if item.type == .image {
+            return true
+        }
+        guard let url = item.url else { return false }
+        guard let type = UTType(filenameExtension: url.pathExtension) else { return false }
+        return type.conforms(to: .image)
+    }
+
     private func runOCR() {
         if let image = item.imageContent {
             InstantActionsService.shared.extractTextFromImage(image: image) { text in
