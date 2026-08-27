@@ -33,4 +33,4 @@ Definition of done per task: build succeeds (`xcodebuild` once T0.3 lands, `buil
 ## Fase 3 — Kualitas
 - [x] T3.1 — Unit tests: ShelfStore, shake logic, zip path flattening, item type classification
 - [x] T3.2 — SwiftLint + SwiftFormat config
-- [ ] T3.3 — README.md
+- [x] T3.3 — README.md
