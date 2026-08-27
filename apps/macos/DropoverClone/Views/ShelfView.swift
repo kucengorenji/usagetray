@@ -91,7 +91,14 @@ struct ShelfView: View {
                         .foregroundColor(.secondary)
                 }
 
-                Spacer()
+                // Fills the same space a plain Spacer() would (pushing the
+                // buttons to the right), but this specific area also lets
+                // the user drag the shelf to reposition it — see
+                // WindowDragHandle's doc comment for why it's scoped to
+                // just this area rather than the whole panel background.
+                WindowDragHandle()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .help("Drag to move the shelf")
 
                 // Pinning excludes this shelf from shake/hotkey reuse, so a
                 // subsequent shake opens a fresh shelf instead of fighting
