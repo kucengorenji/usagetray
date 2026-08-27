@@ -24,6 +24,17 @@ final class ManagedShelf: ObservableObject, Identifiable {
         self.panel = panel
         panel.quickLookProvider = self
     }
+
+    /// Breaks the FloatingPanel → NSHostingView → ShelfView → ManagedShelf
+    /// reference chain (ShelfView holds `shelf: ManagedShelf` as an
+    /// `@ObservedObject`) — without this, a discarded shelf's whole panel +
+    /// SwiftUI view tree would never actually deallocate, cycle or not,
+    /// since `panel` itself keeps retaining it. Called only from
+    /// `ShelfManager.discardIfEmpty`, once this shelf is no longer reachable
+    /// any other way.
+    fileprivate func teardown() {
+        panel.teardownContent()
+    }
 }
 
 extension ManagedShelf: QuickLookProviding {
@@ -83,19 +94,45 @@ final class ShelfManager {
         shelves.first
     }
 
+    /// Removes an empty, non-default shelf and tears down its panel.
+    ///
+    /// Extra shelves used to just hide forever on close and stay in
+    /// `shelves` for the rest of the app's run — combined with the
+    /// FloatingPanel/ShelfView/ManagedShelf reference cycle `teardown()`
+    /// breaks, a session with several pin-then-shake cycles would leak a
+    /// full NSPanel + SwiftUI view tree per cycle, unboundedly, for as long
+    /// as the app kept running. An empty shelf has nothing to lose by being
+    /// discarded outright; one with items is still just hidden (unchanged
+    /// from before), so shaking again while nothing's pinned still finds
+    /// and reuses it rather than surprising the user with an empty new one.
+    func discardIfEmpty(_ shelf: ManagedShelf) {
+        guard shelf !== defaultShelf else { return }
+        guard shelf.store.items.isEmpty else { return }
+        guard let index = shelves.firstIndex(where: { $0 === shelf }) else { return }
+        shelves.remove(at: index)
+        shelf.teardown()
+    }
+
     private func makeShelf(name: String, persistent: Bool) -> ManagedShelf {
         let store = ShelfStore(persistence: persistent ? .shared : nil)
         let managed = ManagedShelf(name: name, store: store)
 
         let view = ShelfView(
             shelf: managed,
-            onClose: { [weak managed] in
+            onClose: { [weak self, weak managed] in
                 // Closing releases a pin too: otherwise a pinned shelf
                 // hidden via its own close button would become unreachable
                 // (summonShelf() deliberately skips pinned shelves, and
                 // there's no separate shelf switcher to bring it back).
                 managed?.isPinned = false
                 managed?.panel.orderOut(nil)
+                // Deferred so this shelf's own close button finishes
+                // handling its tap before we potentially tear down the view
+                // hierarchy it's part of.
+                DispatchQueue.main.async {
+                    guard let managed else { return }
+                    self?.discardIfEmpty(managed)
+                }
             }
         )
         managed.attach(FloatingPanel(contentView: view))
