@@ -16,7 +16,7 @@ Definition of done per task: build succeeds (`xcodebuild` once T0.3 lands, `buil
 - [x] T1.3 — Hotkey via Carbon RegisterEventHotKey (fixes M4)
 - [x] T1.4 — Shake detector: leftMouseDragged, X+Y, cooldown (fixes B2, M10)
 - [x] T1.5 — FloatingPanel: styleMask, orderFrontRegardless, correct screen, dynamic size (fixes M5-M8)
-- [ ] T1.6 — Thread-safety: zip async, completions on main (fixes M1, M3)
+- [x] T1.6 — Thread-safety: zip async, completions on main (fixes M1, M3)
 - [ ] T1.7 — ZIP: flatten paths, proper destination (fixes M2)
 - [ ] T1.8 — Handle UTType.url in drop handler (fixes M9)
 - [ ] T1.9 — Dead code cleanup + dedup + image UTType detection (fixes N1-N4, N6)
