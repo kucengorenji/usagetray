@@ -6,7 +6,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var floatingPanel: FloatingPanel<ShelfView>?
     var statusBarMenu: NSMenu?
     let shelfStore = ShelfStore()
-    private var triggersStarted = false
+    private var shakeDetectorStarted = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Set app as accessory (UIElement / Agent App - no Dock icon)
@@ -18,9 +18,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Setup Menu Bar Status Item
         setupStatusBar()
 
-        // Global triggers (hotkey, shake) depend on Accessibility permission
-        // being granted — without it, NSEvent's global monitors register
-        // successfully but simply never fire, with no error of any kind.
+        // The hotkey is registered via Carbon RegisterEventHotKey, which
+        // needs no special permission, so it can start immediately.
+        startHotkey()
+
+        // The shake gesture uses NSEvent's global mouse monitors, which
+        // register successfully but simply never fire without Accessibility
+        // permission — with no error of any kind. Gate it accordingly.
         checkAccessibilityPermission()
 
         Log.app.info("🚀 Dropover Clone Agent initialized!")
@@ -29,16 +33,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidBecomeActive(_ notification: Notification) {
         // Catches the case where the user granted permission in System
         // Settings and switched back to this app afterwards.
-        if !triggersStarted && AccessibilityPermission.isTrusted {
-            startGlobalTriggers()
+        if !shakeDetectorStarted && AccessibilityPermission.isTrusted {
+            startShakeDetector()
         }
     }
 
     private func checkAccessibilityPermission() {
         if AccessibilityPermission.isTrusted {
-            startGlobalTriggers()
+            startShakeDetector()
         } else {
-            Log.app.warning("⚠️ Accessibility permission not granted — hotkey & shake gesture disabled.")
+            Log.app.warning("⚠️ Accessibility permission not granted — shake gesture disabled.")
             showAccessibilityOnboarding()
         }
     }
@@ -93,24 +97,24 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         statusBarMenu = menu
     }
 
-    private func startGlobalTriggers() {
-        guard !triggersStarted else { return }
-        triggersStarted = true
-
-        // 1. Hotkey Trigger (Opt + Space)
+    private func startHotkey() {
         GlobalHotkeyManager.shared.onHotkeyTriggered = { [weak self] in
             self?.toggleShelf()
         }
         GlobalHotkeyManager.shared.startMonitoring()
+        Log.app.info("✅ Hotkey active (Opt+Space).")
+    }
 
-        // 2. Cursor Shake Detector
+    private func startShakeDetector() {
+        guard !shakeDetectorStarted else { return }
+        shakeDetectorStarted = true
+
         CursorShakeDetector.shared.onShakeDetected = { [weak self] in
             Log.shake.info("👋 Mouse Shake Detected -> Showing Shelf!")
             self?.floatingPanel?.showNearMouse()
         }
         CursorShakeDetector.shared.startMonitoring()
-
-        Log.app.info("✅ Global triggers active (hotkey + shake).")
+        Log.app.info("✅ Shake detector active.")
     }
 
     @objc private func statusBarButtonClicked() {
