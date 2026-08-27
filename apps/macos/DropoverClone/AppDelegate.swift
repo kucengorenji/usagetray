@@ -8,6 +8,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var shakeDetectorStarted = false
     private var localClickOutsideMonitor: Any?
     private var globalClickOutsideMonitor: Any?
+    private var settingsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Set app as accessory (UIElement / Agent App - no Dock icon)
@@ -27,29 +28,36 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         startClickOutsideMonitor()
 
-        // The shake gesture uses NSEvent's global mouse monitors, which
-        // register successfully but simply never fire without Accessibility
-        // permission — with no error of any kind. Gate it accordingly.
-        checkAccessibilityPermission()
+        // The shake gesture uses a CGEventTap, which needs both Accessibility
+        // AND the separate Input Monitoring permission — either missing and
+        // the tap still gets created successfully but simply never receives
+        // real events, with no error of any kind. Gate it accordingly.
+        checkShakePermissions()
 
         Log.app.info("🚀 Dropover Clone Agent initialized!")
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        // Catches the case where the user granted permission in System
-        // Settings and switched back to this app afterwards.
-        if !shakeDetectorStarted && AccessibilityPermission.isTrusted {
-            startShakeDetector()
+        // Catches the case where the user granted a permission in System
+        // Settings and switched back to this app afterwards — from either
+        // pane, since checkShakePermissions() re-checks both in order.
+        if !shakeDetectorStarted {
+            checkShakePermissions()
         }
     }
 
-    private func checkAccessibilityPermission() {
-        if AccessibilityPermission.isTrusted {
-            startShakeDetector()
-        } else {
+    private func checkShakePermissions() {
+        guard AccessibilityPermission.isTrusted else {
             Log.app.warning("⚠️ Accessibility permission not granted — shake gesture disabled.")
             showAccessibilityOnboarding()
+            return
         }
+        guard InputMonitoringPermission.isTrusted else {
+            Log.app.warning("⚠️ Input Monitoring permission not granted — shake gesture disabled.")
+            showInputMonitoringOnboarding()
+            return
+        }
+        startShakeDetector()
     }
 
     private func showAccessibilityOnboarding() {
@@ -64,6 +72,25 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if alert.runModal() == .alertFirstButtonReturn {
             AccessibilityPermission.requestPrompt()
             AccessibilityPermission.openSystemSettings()
+        }
+    }
+
+    /// Separate from Accessibility — macOS requires this specifically for a
+    /// CGEventTap to actually receive events (the shake detector's
+    /// mechanism). Shown only after Accessibility is already granted, so the
+    /// two prompts don't compete for the user's attention at once.
+    private func showInputMonitoringOnboarding() {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "Input Monitoring Access Needed"
+        alert.informativeText = "The shake gesture also needs Input Monitoring access — a separate permission from Accessibility — to actually detect mouse movement in the background.\n\nGrant it in System Settings, then switch back to this app."
+        alert.addButton(withTitle: "Open System Settings")
+        alert.addButton(withTitle: "Later")
+
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            InputMonitoringPermission.requestPrompt()
+            InputMonitoringPermission.openSystemSettings()
         }
     }
 
@@ -170,13 +197,25 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         shelfManager.defaultShelf?.store.clear()
     }
 
-    /// SwiftUI's Settings scene has no Dock-menu / app-menu entry point in
-    /// an accessory (no Dock icon) app — `showSettingsWindow:` is the
-    /// selector SwiftUI installs on the app for exactly that scene, the
-    /// standard workaround for menu-bar-only apps.
+    /// Manages its own NSWindow rather than relying on SwiftUI's Settings
+    /// scene (declared in DropoverCloneApp only to satisfy App's Scene
+    /// requirement — it's otherwise unused). Reaching that scene normally
+    /// goes through the `showSettingsWindow:` selector, which SwiftUI only
+    /// wires up when it builds a full standard app menu — something an
+    /// `.accessory` (no Dock icon) app never gets, so that selector finds no
+    /// responder here and silently does nothing.
     @objc private func openSettings() {
+        if settingsWindow == nil {
+            let hosting = NSHostingController(rootView: SettingsView())
+            let window = NSWindow(contentViewController: hosting)
+            window.title = "Dropover Clone Settings"
+            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.isReleasedWhenClosed = false // reused on next open, not recreated
+            window.center()
+            settingsWindow = window
+        }
         NSApp.activate(ignoringOtherApps: true)
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
     @objc private func quitApp() {

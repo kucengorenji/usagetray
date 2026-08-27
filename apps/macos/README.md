@@ -49,9 +49,14 @@ swiftformat --lint .   # add --lint to preview, drop it to apply
 
 ## Permissions
 
-On first launch, the app needs **Accessibility** access (System Settings → Privacy & Security → Accessibility) for the shake gesture to work — it uses `NSEvent`'s global mouse monitors, which macOS only delivers once that permission is granted. The app shows an onboarding alert with a button straight to the right pane; no relaunch is needed, switching back to the app after granting it is enough.
+On first launch, the app needs **two separate** permissions for the shake gesture to work — it's implemented as a `CGEventTap`, which needs both, and is silently inert (no crash, no error) with either one missing:
 
-The **hotkey** (Option+Space by default, rebindable in Settings) does *not* need Accessibility — it's registered via the Carbon Event Manager (`RegisterEventHotKey`), which works without any special permission and, unlike the alternative, can actually consume the keypress instead of leaking it through to whatever app is focused.
+1. **Accessibility** (System Settings → Privacy & Security → Accessibility)
+2. **Input Monitoring** (System Settings → Privacy & Security → Input Monitoring) — a distinct TCC category from Accessibility, specifically required for a `CGEventTap` to actually receive events, not just Accessibility trust
+
+The app shows an onboarding alert for each, one at a time (Accessibility first), with a button straight to the right pane; no relaunch is needed, switching back to the app after granting each is enough.
+
+The **hotkey** (Option+Space by default, rebindable in Settings) needs *neither* — it's registered via the Carbon Event Manager (`RegisterEventHotKey`), which works without any special permission and, unlike `NSEvent`-based approaches, can actually consume the keypress instead of leaking it through to whatever app is focused.
 
 ## Using it
 
@@ -97,6 +102,7 @@ DropoverClone/
 │   ├── CursorShakeDetector.swift     AppKit event glue for the shake gesture
 │   ├── ShakeGestureRecognizer.swift  the shake algorithm itself — pure, no AppKit, unit-tested
 │   ├── AccessibilityPermission.swift wraps AXIsProcessTrusted
+│   ├── InputMonitoringPermission.swift wraps CGPreflightListenEventAccess
 │   ├── LaunchAtLogin.swift           wraps SMAppService.mainApp
 │   ├── AppPreferences.swift          UserDefaults-backed settings
 │   ├── ShelfStagingService.swift     copies dropped items into our own staging dir
