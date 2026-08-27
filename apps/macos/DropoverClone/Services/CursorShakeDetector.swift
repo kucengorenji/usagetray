@@ -28,12 +28,17 @@ class CursorShakeDetector {
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
 
-    /// .mouseMoved is deliberately excluded: this detector is meant to fire
-    /// only while an actual drag-and-drop session is in progress (see
-    /// `handle`'s NSPasteboard(name: .drag) check below), which by
-    /// definition means a mouse button is held — .leftMouseDragged/
-    /// .rightMouseDragged are the only event types that can ever be part
-    /// of one.
+    /// .mouseMoved is deliberately excluded: a plain wave of the cursor with
+    /// nothing held down shouldn't summon the shelf, only .leftMouseDragged/
+    /// .rightMouseDragged (some mouse button held) should. This can't
+    /// distinguish "actually dragging a file/text/image" from "a button
+    /// happens to be held for some other reason" (a text selection, a
+    /// window resize) — there's no general API for a background process to
+    /// see into another app's NSDraggingSession (an earlier attempt tried
+    /// checking NSPasteboard(name: .drag), but that pasteboard is only
+    /// visible to the drag's actual source/target, not arbitrary observers,
+    /// so the check always read empty and shake stopped firing entirely).
+    /// Requiring *some* button held is the closest reliable approximation.
     private static let monitoredEventMask: CGEventMask =
         (1 << CGEventType.leftMouseDragged.rawValue)
             | (1 << CGEventType.rightMouseDragged.rawValue)
@@ -119,16 +124,6 @@ class CursorShakeDetector {
         }
 
         guard isEnabled else { return }
-
-        // Only ever treat this as a candidate shake sample while an actual
-        // OS drag-and-drop session — a real dragged file/text/image, not
-        // just a mouse button held down for some other reason (a text
-        // selection, a window resize, a Finder marquee-select) — is in
-        // progress. macOS populates this special "drag pasteboard" for the
-        // duration of any active drag session system-wide; checking it is
-        // the standard way to tell the two apart from a low-level event
-        // tap, which has no visibility into AppKit's NSDraggingSession itself.
-        guard !(NSPasteboard(name: .drag).pasteboardItems?.isEmpty ?? true) else { return }
 
         // CGEvent's coordinate space (origin top-left) differs from
         // NSEvent.mouseLocation's (origin bottom-left) — irrelevant here,

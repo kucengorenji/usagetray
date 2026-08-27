@@ -9,6 +9,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var localClickOutsideMonitor: Any?
     private var globalClickOutsideMonitor: Any?
     private var settingsWindow: NSWindow?
+    private var isCheckingShakePermissions = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Set app as accessory (UIElement / Agent App - no Dock icon)
@@ -46,7 +47,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Guarded against re-entrancy: `showAccessibilityOnboarding`/
+    /// `showInputMonitoringOnboarding` call `NSApp.activate(...)` before
+    /// `runModal()`, which fires `applicationDidBecomeActive` — and since
+    /// that also calls this method, without the guard it would re-enter
+    /// here (permission still not granted, `shakeDetectorStarted` still
+    /// false) and show the *same* alert a second time, back to back,
+    /// before the first one's modal loop even starts.
     private func checkShakePermissions() {
+        guard !isCheckingShakePermissions else { return }
+        isCheckingShakePermissions = true
+        defer { isCheckingShakePermissions = false }
+
         guard AccessibilityPermission.isTrusted else {
             Log.app.warning("⚠️ Accessibility permission not granted — shake gesture disabled.")
             showAccessibilityOnboarding()

@@ -91,13 +91,23 @@ struct ShelfView: View {
                         .foregroundColor(.secondary)
                 }
 
-                // Fills the same space a plain Spacer() would (pushing the
-                // buttons to the right), but this specific area also lets
-                // the user drag the shelf to reposition it — see
-                // WindowDragHandle's doc comment for why it's scoped to
-                // just this area rather than the whole panel background.
-                WindowDragHandle()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                Spacer()
+
+                // A small, boundedly-sized grip — WindowDragHandle is
+                // attached via .background(), which sizes it to match this
+                // icon's own rendered bounds rather than asking it for an
+                // intrinsic size of its own. An earlier version applied
+                // .frame(maxWidth: .infinity, maxHeight: .infinity) directly
+                // to the NSViewRepresentable instead, which had no
+                // intrinsic size to report and threw off the whole header's
+                // fitting-size calculation (visibly: an oversized header,
+                // and hit-testing that no longer lined up with what was
+                // drawn). Bounding it to a real view's size avoids that.
+                Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                    .font(.system(size: 9))
+                    .foregroundColor(.secondary.opacity(0.5))
+                    .padding(6)
+                    .background(WindowDragHandle())
                     .help("Drag to move the shelf")
 
                 // Pinning excludes this shelf from shake/hotkey reuse, so a
