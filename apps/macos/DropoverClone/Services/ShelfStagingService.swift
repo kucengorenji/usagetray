@@ -10,11 +10,18 @@ import AppKit
 final class ShelfStagingService {
     static let shared = ShelfStagingService()
 
-    private let root: URL
+    let root: URL
 
+    /// Read once at launch — a custom location picked in Settings applies
+    /// on the next restart rather than migrating already-staged files live,
+    /// which would mean rewriting every open shelf's stagedURL mid-session.
     private init() {
-        root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("DropoverClone/Staging", isDirectory: true)
+        if let override = AppPreferences.stagingDirectoryOverride {
+            root = override.appendingPathComponent("DropoverClone Staging", isDirectory: true)
+        } else {
+            root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("DropoverClone/Staging", isDirectory: true)
+        }
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     }
 
