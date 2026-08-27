@@ -3,7 +3,7 @@
 Definition of done per task: build succeeds (`xcodebuild` once T0.3 lands, `build.sh` before that) + tests green (once test target exists) + surgical diff + one commit per task on `feature/foundation`.
 
 ## Fase 0 — Infrastruktur
-- [ ] T0.1 — git init, .gitignore, branch feature/foundation, baseline commit
+- [x] T0.1 — git init, .gitignore, branch feature/foundation, baseline commit
 - [x] T0.2 — install xcodegen (or fallback) — xcodegen 2.46.0 via brew
 - [x] T0.3 — project.yml + generate .xcodeproj (app target + test target)
 - [x] T0.4 — remove stray SPM files (Package.swift, Sources/, Tests/dropover-cloneTests, .swiftpm)
