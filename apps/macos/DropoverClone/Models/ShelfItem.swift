@@ -19,7 +19,10 @@ enum ShelfItemType: String, Codable {
 struct ShelfItem: Identifiable, Hashable, Codable {
     let id: UUID
     let type: ShelfItemType
-    let name: String
+    /// The display name — mutable so the shelf's Rename action can update it
+    /// (see `ShelfStore.rename`), which for `.file`/`.image` items also
+    /// renames the underlying staged file to match.
+    var name: String
 
     /// For `.url`: the web link itself.
     /// For `.file`: the original path this item was dropped from — kept

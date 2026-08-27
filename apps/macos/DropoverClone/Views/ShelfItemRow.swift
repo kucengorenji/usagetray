@@ -20,9 +20,14 @@ struct ShelfItemRow: View {
     /// acting on everything selected. The hover "x" stays single-row-only,
     /// for a quick, unambiguous "remove just this one".
     let onDeleteSelection: () -> Void
+    let onRename: (String) -> Void
+    let onMoveToFolder: () -> Void
+    let onShare: () -> Void
     let onOCR: ((String) -> Void)?
 
     @State private var isHovered = false
+    @State private var isRenaming = false
+    @State private var draftName = ""
 
     var body: some View {
         HStack(spacing: 10) {
@@ -35,10 +40,16 @@ struct ShelfItemRow: View {
 
             // Name & Subtitle
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.name)
-                    .font(.system(size: 13, weight: .medium))
-                    .lineLimit(1)
-                    .foregroundColor(.primary)
+                if isRenaming {
+                    TextField("Name", text: $draftName, onCommit: commitRename)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13, weight: .medium))
+                } else {
+                    Text(item.name)
+                        .font(.system(size: 13, weight: .medium))
+                        .lineLimit(1)
+                        .foregroundColor(.primary)
+                }
 
                 Text(item.fileSizeDescription)
                     .font(.system(size: 10))
@@ -116,9 +127,17 @@ struct ShelfItemRow: View {
                 }
                 Divider()
             }
+            Button("Rename…") {
+                draftName = item.name
+                isRenaming = true
+            }
             Button("Copy") {
                 InstantActionsService.shared.copyToPasteboard(items: [item])
             }
+            if item.type == .file || item.type == .image {
+                Button("Move to Folder…", action: onMoveToFolder)
+            }
+            Button("Share…", action: onShare)
             Divider()
             Button("Remove from Shelf", role: .destructive, action: onDeleteSelection)
         }
@@ -160,6 +179,11 @@ struct ShelfItemRow: View {
         guard let url = item.resolvedURL else { return false }
         guard let type = UTType(filenameExtension: url.pathExtension) else { return false }
         return type.conforms(to: .image)
+    }
+
+    private func commitRename() {
+        isRenaming = false
+        onRename(draftName)
     }
 
     private func runOCR() {

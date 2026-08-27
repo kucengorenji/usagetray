@@ -66,4 +66,28 @@ final class ShelfStagingService {
         let itemDir = root.appendingPathComponent(itemID.uuidString, isDirectory: true)
         try? FileManager.default.removeItem(at: itemDir)
     }
+
+    /// Renames a staged file in place (same staging subdirectory), preserving
+    /// the original extension if `newBaseName` doesn't already include one.
+    /// Returns the new URL, or `currentURL` unchanged if the name didn't
+    /// actually change. Only ever touches files inside our own staging
+    /// directory — never the user's original source.
+    func rename(currentURL: URL, toBaseName newBaseName: String) -> URL? {
+        let ext = currentURL.pathExtension
+        let finalName = newBaseName.contains(".") || ext.isEmpty ? newBaseName : "\(newBaseName).\(ext)"
+        let destination = currentURL.deletingLastPathComponent().appendingPathComponent(finalName)
+
+        guard destination != currentURL else { return currentURL }
+
+        do {
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try FileManager.default.removeItem(at: destination)
+            }
+            try FileManager.default.moveItem(at: currentURL, to: destination)
+            return destination
+        } catch {
+            Log.shelf.error("Failed to rename staged file: \(error.localizedDescription)")
+            return nil
+        }
+    }
 }
