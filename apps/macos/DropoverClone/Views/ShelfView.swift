@@ -2,11 +2,23 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ShelfView: View {
+    // Two separate ObservedObjects on purpose: `shelf` drives the name/pin
+    // controls, `store` drives the item list. A single @ObservedObject only
+    // re-renders on *its own* objectWillChange, so subscribing to just
+    // `shelf` would miss every change to `shelf.store.items`.
+    @ObservedObject var shelf: ManagedShelf
     @ObservedObject var store: ShelfStore
     var onClose: () -> Void
 
     @State private var isDropTargeted = false
     @State private var statusMessage: String? = nil
+    @State private var isEditingName = false
+
+    init(shelf: ManagedShelf, onClose: @escaping () -> Void) {
+        self.shelf = shelf
+        self.store = shelf.store
+        self.onClose = onClose
+    }
 
     private var items: [ShelfItem] { store.items }
     
@@ -17,18 +29,38 @@ struct ShelfView: View {
                 Image(systemName: "tray.and.arrow.down.fill")
                     .foregroundColor(.accentColor)
                     .font(.system(size: 14, weight: .bold))
-                
-                Text("Dropover Shelf")
-                    .font(.system(size: 13, weight: .semibold))
-                
+
+                if isEditingName {
+                    TextField("Shelf name", text: $shelf.name, onCommit: { isEditingName = false })
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13, weight: .semibold))
+                } else {
+                    Text(shelf.name)
+                        .font(.system(size: 13, weight: .semibold))
+                        .help("Double-click to rename")
+                        .onTapGesture(count: 2) { isEditingName = true }
+                }
+
                 if !items.isEmpty {
                     Text("(\(items.count))")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
-                
+
                 Spacer()
-                
+
+                // Pinning excludes this shelf from shake/hotkey reuse, so a
+                // subsequent shake opens a fresh shelf instead of fighting
+                // over this one — that's what lets more than one shelf exist
+                // at once.
+                Button(action: { shelf.isPinned.toggle() }) {
+                    Image(systemName: shelf.isPinned ? "pin.fill" : "pin")
+                        .font(.system(size: 11))
+                        .foregroundColor(shelf.isPinned ? .accentColor : .secondary)
+                }
+                .buttonStyle(.plain)
+                .help(shelf.isPinned ? "Unpin this shelf" : "Pin this shelf (keeps it open; shake opens a new one)")
+
                 if !items.isEmpty {
                     Button(action: { store.clear() }) {
                         Image(systemName: "trash")
@@ -38,7 +70,7 @@ struct ShelfView: View {
                     .buttonStyle(.plain)
                     .help("Clear All Items")
                 }
-                
+
                 Button(action: onClose) {
                     Image(systemName: "xmark")
                         .font(.system(size: 11, weight: .bold))
