@@ -1,0 +1,69 @@
+import Foundation
+import AppKit
+
+/// Copies shelf items into a private staging directory
+/// (`~/Library/Application Support/DropoverClone/Staging`) so they survive
+/// independently of wherever they were dragged from — a Mail attachment's
+/// temp file, a browser download that gets cleaned up, etc. — and so the
+/// shelf can be persisted and restored across launches (see
+/// `ShelfPersistenceService`).
+final class ShelfStagingService {
+    static let shared = ShelfStagingService()
+
+    private let root: URL
+
+    private init() {
+        root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("DropoverClone/Staging", isDirectory: true)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    /// Copies `sourceURL` (a file or a whole folder) into this item's own
+    /// staging subdirectory, preserving its original filename. Synchronous —
+    /// callers on the main thread should hop to a background queue first
+    /// (see `ShelfStore.stageFileAsync`), since this may copy a large folder.
+    func stageFileSync(sourceURL: URL, itemID: UUID) -> URL? {
+        let itemDir = root.appendingPathComponent(itemID.uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: itemDir, withIntermediateDirectories: true)
+            let destination = itemDir.appendingPathComponent(sourceURL.lastPathComponent)
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try FileManager.default.removeItem(at: destination)
+            }
+            try FileManager.default.copyItem(at: sourceURL, to: destination)
+            return destination
+        } catch {
+            Log.shelf.error("Failed to stage \(sourceURL.lastPathComponent): \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    /// Writes an in-memory image out as a PNG in this item's staging
+    /// subdirectory. Synchronous — a typical screenshot-sized image encodes
+    /// in well under a frame, so this is safe to call directly from
+    /// `ShelfItem`'s image initializer.
+    func stageImageSync(_ image: NSImage, itemID: UUID) -> URL? {
+        guard let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else {
+            return nil
+        }
+        let itemDir = root.appendingPathComponent(itemID.uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: itemDir, withIntermediateDirectories: true)
+            let destination = itemDir.appendingPathComponent("image.png")
+            try png.write(to: destination)
+            return destination
+        } catch {
+            Log.shelf.error("Failed to stage image: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    /// Deletes an item's staged subdirectory — called when it's removed from
+    /// the shelf so staging doesn't grow unbounded.
+    func removeStaged(itemID: UUID) {
+        let itemDir = root.appendingPathComponent(itemID.uuidString, isDirectory: true)
+        try? FileManager.default.removeItem(at: itemDir)
+    }
+}

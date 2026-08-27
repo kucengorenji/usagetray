@@ -9,63 +9,88 @@ enum ShelfItemType: String, Codable {
     case image
 }
 
-struct ShelfItem: Identifiable, Hashable {
+/// A single entry staged on the shelf.
+///
+/// `Codable` so the shelf can be persisted and restored across launches
+/// (see `ShelfPersistenceService`). `NSImage` itself isn't `Codable`, so
+/// image items no longer hold one inline — the pixels live in a PNG under
+/// `stagedURL` (see `ShelfStagingService`) and `imageContent` loads them
+/// back on demand.
+struct ShelfItem: Identifiable, Hashable, Codable {
     let id: UUID
     let type: ShelfItemType
     let name: String
+
+    /// For `.url`: the web link itself.
+    /// For `.file`: the original path this item was dropped from — kept
+    ///   purely as a stable identity for dedup; it may stop existing once
+    ///   its owner (Mail, a browser download, ...) cleans it up, which is
+    ///   exactly why `stagedURL` exists.
+    /// Unused for `.text` / `.image`.
     let url: URL?
+
+    /// This item's own resilient copy inside DropoverClone's staging
+    /// directory. Set synchronously at init for `.image` items (there's no
+    /// other source to fall back to); set asynchronously by `ShelfStore`
+    /// once the background copy finishes for `.file` items, so dropping a
+    /// large file/folder doesn't block the UI.
+    var stagedURL: URL?
+
     let textContent: String?
-    let imageContent: NSImage?
     let dateAdded: Date
-    
+
+    /// What everything that actually touches disk should use — prefers the
+    /// staged copy, falls back to the original source until staging finishes.
+    var resolvedURL: URL? { stagedURL ?? url }
+
     init(id: UUID = UUID(), url: URL) {
         self.id = id
-        self.url = url
         self.textContent = nil
-        self.imageContent = nil
+        self.stagedURL = nil
         self.dateAdded = Date()
-        
-        var isDir: ObjCBool = false
-        FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
-        
-        if isDir.boolValue {
-            self.type = .file
-            self.name = url.lastPathComponent
-        } else if url.scheme == "http" || url.scheme == "https" {
+
+        if url.scheme == "http" || url.scheme == "https" {
             self.type = .url
             self.name = url.absoluteString
+            self.url = url
         } else {
             self.type = .file
             self.name = url.lastPathComponent
+            self.url = url
         }
     }
-    
+
     init(id: UUID = UUID(), text: String) {
         self.id = id
         self.url = nil
+        self.stagedURL = nil
         self.textContent = text
-        self.imageContent = nil
         self.type = .text
-        self.name = text.prefix(30) + (text.count > 30 ? "..." : "")
+        self.name = String(text.prefix(30)) + (text.count > 30 ? "..." : "")
         self.dateAdded = Date()
     }
-    
+
     init(id: UUID = UUID(), image: NSImage, name: String = "Image Snippet") {
         self.id = id
         self.url = nil
         self.textContent = nil
-        self.imageContent = image
         self.type = .image
         self.name = name
         self.dateAdded = Date()
+        self.stagedURL = ShelfStagingService.shared.stageImageSync(image, itemID: id)
     }
-    
+
+    var imageContent: NSImage? {
+        guard type == .image, let url = resolvedURL else { return nil }
+        return NSImage(contentsOf: url)
+    }
+
     var icon: NSImage {
-        if let url = url {
-            return NSWorkspace.shared.icon(forFile: url.path)
-        }
         switch type {
         case .file:
+            if let url = resolvedURL {
+                return NSWorkspace.shared.icon(forFile: url.path)
+            }
             return NSWorkspace.shared.icon(for: .data)
         case .text:
             return NSImage(systemSymbolName: "doc.text.fill", accessibilityDescription: nil) ?? NSImage()
@@ -75,9 +100,9 @@ struct ShelfItem: Identifiable, Hashable {
             return imageContent ?? (NSImage(systemSymbolName: "photo.fill", accessibilityDescription: nil) ?? NSImage())
         }
     }
-    
+
     var fileSizeDescription: String {
-        guard let url = url, let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+        guard let url = resolvedURL, let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
               let size = attrs[.size] as? Int64 else {
             if let text = textContent {
                 return "\(text.count) chars"
@@ -86,11 +111,11 @@ struct ShelfItem: Identifiable, Hashable {
         }
         return ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
     }
-    
+
     func hash(into hasher: inout Hasher) {
         hasher.combine(id)
     }
-    
+
     static func == (lhs: ShelfItem, rhs: ShelfItem) -> Bool {
         lhs.id == rhs.id
     }

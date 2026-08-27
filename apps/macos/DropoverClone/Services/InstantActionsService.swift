@@ -12,7 +12,10 @@ class InstantActionsService {
     // `waitUntilExit()` would otherwise freeze the whole UI for as long as
     // compression takes.
     func compressToZip(items: [ShelfItem], completion: @escaping (Result<URL, Error>) -> Void) {
-        let fileURLs = items.compactMap { $0.url }
+        // .url items are web links, not filesystem paths — zip can't
+        // archive those, so they're excluded rather than passed through to
+        // fail the whole batch.
+        let fileURLs = items.compactMap { $0.type == .url ? nil : $0.resolvedURL }
         guard !fileURLs.isEmpty else {
             let error = NSError(domain: "DropoverClone", code: 400, userInfo: [NSLocalizedDescriptionKey: "No file items to compress"])
             DispatchQueue.main.async { completion(.failure(error)) }
@@ -88,7 +91,7 @@ class InstantActionsService {
         var objectsToCopy: [NSPasteboardWriting] = []
         
         for item in items {
-            if let url = item.url {
+            if let url = item.resolvedURL {
                 objectsToCopy.append(url as NSURL)
             } else if let text = item.textContent {
                 objectsToCopy.append(text as NSString)
