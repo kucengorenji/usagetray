@@ -3,9 +3,8 @@ import AppKit
 
 class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem?
-    var floatingPanel: FloatingPanel<ShelfView>?
     var statusBarMenu: NSMenu?
-    let shelfStore = ShelfStore()
+    let shelfManager = ShelfManager()
     private var shakeDetectorStarted = false
     private var localClickOutsideMonitor: Any?
     private var globalClickOutsideMonitor: Any?
@@ -14,8 +13,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Set app as accessory (UIElement / Agent App - no Dock icon)
         NSApp.setActivationPolicy(.accessory)
 
-        // Initialize Floating Shelf Panel
-        setupFloatingPanel()
+        // Create the one persistent default shelf. Extra shelves (see
+        // ShelfManager) are created on demand, only when shake/hotkey needs
+        // one and every existing shelf is pinned.
+        shelfManager.createDefaultShelf()
 
         // Setup Menu Bar Status Item
         setupStatusBar()
@@ -66,17 +67,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func setupFloatingPanel() {
-        let shelfView = ShelfView(
-            store: shelfStore,
-            onClose: { [weak self] in
-                self?.floatingPanel?.orderOut(nil)
-            }
-        )
-
-        floatingPanel = FloatingPanel(contentView: shelfView)
-    }
-
     private func setupStatusBar() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem?.button {
@@ -115,7 +105,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         CursorShakeDetector.shared.onShakeDetected = { [weak self] in
             Log.shake.info("👋 Mouse Shake Detected -> Showing Shelf!")
-            self?.floatingPanel?.showNearMouse()
+            // Reuses the current shelf, unless it's pinned — in which case
+            // this spins up a brand-new one instead of fighting over it.
+            self?.shelfManager.summonShelf().panel.showNearMouse()
         }
         CursorShakeDetector.shared.startMonitoring()
         Log.app.info("✅ Shake detector active.")
@@ -140,16 +132,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func dismissPanelIfClickedOutside() {
-        guard let panel = floatingPanel, panel.isVisible else { return }
-
         let location = NSEvent.mouseLocation
-        if panel.frame.contains(location) { return }
         // Don't fight the status item's own click handling — otherwise a
-        // click on it while the shelf is open would close-then-reopen
-        // instead of the plain toggle the user expects.
+        // click on it while a shelf is open would close-then-reopen instead
+        // of the plain toggle the user expects.
         if let statusButtonWindow = statusItem?.button?.window, statusButtonWindow.frame.contains(location) { return }
 
-        panel.orderOut(nil)
+        for shelf in shelfManager.shelves {
+            // Pinned shelves are meant to stay open through exactly this
+            // kind of incidental interaction elsewhere.
+            guard !shelf.isPinned, let panel = shelf.panel, panel.isVisible else { continue }
+            guard !panel.frame.contains(location) else { continue }
+            panel.orderOut(nil)
+        }
     }
 
     @objc private func statusBarButtonClicked() {
@@ -163,11 +158,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func toggleShelf() {
-        floatingPanel?.toggleNearMouse()
+        // The hotkey and menu bar item always target the default shelf
+        // specifically — a predictable destination regardless of how many
+        // extra shelves shake has spun up.
+        shelfManager.defaultShelf?.panel.toggleNearMouse()
     }
 
     @objc private func clearShelfItems() {
-        shelfStore.clear()
+        shelfManager.defaultShelf?.store.clear()
     }
 
     @objc private func quitApp() {

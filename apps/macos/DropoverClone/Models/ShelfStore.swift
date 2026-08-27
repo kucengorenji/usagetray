@@ -10,10 +10,14 @@ import Combine
 final class ShelfStore: ObservableObject {
     @Published private(set) var items: [ShelfItem]
 
-    private let persistence = ShelfPersistenceService.shared
+    /// `nil` means "don't persist" — used for the extra, session-only
+    /// shelves ShelfManager spins up (see T2.2). They'd otherwise all fight
+    /// over the same shelf.json as the default shelf.
+    private let persistence: ShelfPersistenceService?
 
-    init() {
-        items = persistence.load()
+    init(persistence: ShelfPersistenceService? = .shared) {
+        self.persistence = persistence
+        items = persistence?.load() ?? []
     }
 
     func add(_ item: ShelfItem) {
@@ -59,7 +63,7 @@ final class ShelfStore: ObservableObject {
     }
 
     private func persist() {
-        persistence.save(items)
+        persistence?.save(items)
     }
 
     /// Dedup by content, not just by file URL: two dropped file paths that
