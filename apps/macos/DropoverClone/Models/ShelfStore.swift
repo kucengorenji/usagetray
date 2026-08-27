@@ -44,6 +44,38 @@ final class ShelfStore: ObservableObject {
         persist()
     }
 
+    /// Renames an item. For `.text`/`.url` items this only changes the
+    /// display name; for `.file`/`.image` items it also renames the staged
+    /// file on disk (never the user's original source) so the new name
+    /// carries through to drag-out, ZIP, Quick Look, etc. No-ops if a
+    /// `.file` item hasn't finished staging yet (`stagedURL` still nil) —
+    /// renaming the original, not-yet-copied source would mean touching a
+    /// file outside our control.
+    func rename(_ item: ShelfItem, to newName: String) {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let index = items.firstIndex(where: { $0.id == item.id }) else { return }
+
+        // Read stagedURL from the *live* array entry, not the `item`
+        // parameter: a caller can hold a ShelfItem snapshot taken before
+        // background staging finished (stagedURL still nil then), and
+        // trusting that stale copy would silently no-op a rename that
+        // should have gone through by the time the user actually acts on it.
+        switch items[index].type {
+        case .text, .url:
+            items[index].name = trimmed
+
+        case .file, .image:
+            guard let currentURL = items[index].stagedURL,
+                  let renamedURL = ShelfStagingService.shared.rename(currentURL: currentURL, toBaseName: trimmed) else {
+                return
+            }
+            items[index].stagedURL = renamedURL
+            items[index].name = renamedURL.lastPathComponent
+        }
+
+        persist()
+    }
+
     /// Copies a dropped file's source into our own staging directory in the
     /// background, then swaps the item over to that copy. Keeps the item
     /// resilient to its source disappearing (a Mail attachment's temp file,

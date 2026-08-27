@@ -174,6 +174,15 @@ struct ShelfView: View {
                                 onDeleteSelection: {
                                     deleteSelectionOrJust(item)
                                 },
+                                onRename: { newName in
+                                    store.rename(item, to: newName)
+                                },
+                                onMoveToFolder: {
+                                    moveToFolder(item)
+                                },
+                                onShare: {
+                                    share(item)
+                                },
                                 onOCR: { text in
                                     NSPasteboard.general.clearContents()
                                     NSPasteboard.general.setString(text, forType: .string)
@@ -315,6 +324,58 @@ struct ShelfView: View {
         } else {
             store.remove(item)
         }
+    }
+
+    /// Prompts for a destination folder and relocates the item's staged
+    /// file there, then removes it from the shelf — it's been moved out,
+    /// not just referenced. Only meaningful for `.file`/`.image` items.
+    private func moveToFolder(_ item: ShelfItem) {
+        guard item.type == .file || item.type == .image, let sourceURL = item.resolvedURL else { return }
+
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Move Here"
+        panel.message = "Choose a folder to move \"\(item.name)\" to"
+
+        panel.begin { response in
+            guard response == .OK, let destinationDir = panel.url else { return }
+
+            let destination = Self.uniqueDestination(forFilename: sourceURL.lastPathComponent, in: destinationDir)
+            do {
+                try FileManager.default.moveItem(at: sourceURL, to: destination)
+                store.remove(item)
+                showStatus("Moved to \(destinationDir.lastPathComponent)")
+            } catch {
+                showStatus("Move failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private static func uniqueDestination(forFilename filename: String, in directory: URL) -> URL {
+        var candidate = directory.appendingPathComponent(filename)
+        guard FileManager.default.fileExists(atPath: candidate.path) else { return candidate }
+
+        let ext = candidate.pathExtension
+        let base = candidate.deletingPathExtension().lastPathComponent
+        var suffix = 2
+        repeat {
+            let name = ext.isEmpty ? "\(base) \(suffix)" : "\(base) \(suffix).\(ext)"
+            candidate = directory.appendingPathComponent(name)
+            suffix += 1
+        } while FileManager.default.fileExists(atPath: candidate.path)
+        return candidate
+    }
+
+    /// Shows the standard macOS share sheet (Mail, Messages, AirDrop, and
+    /// whatever else is installed) for this item. Anchored to the shelf's
+    /// own content view — SwiftUI doesn't expose a per-row NSView to anchor
+    /// more precisely without a materially larger AppKit bridge.
+    private func share(_ item: ShelfItem) {
+        guard let url = item.resolvedURL, let contentView = NSApp.keyWindow?.contentView else { return }
+        let picker = NSSharingServicePicker(items: [url])
+        picker.show(relativeTo: contentView.bounds, of: contentView, preferredEdge: .minY)
     }
 
     private func copyAllItems() {
