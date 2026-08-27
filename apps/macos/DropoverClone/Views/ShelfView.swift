@@ -184,15 +184,15 @@ struct ShelfView: View {
     }
 
     private func compressToZip() {
+        // InstantActionsService guarantees this callback lands on the main
+        // thread, so no extra DispatchQueue.main.async wrapping is needed here.
         InstantActionsService.shared.compressToZip(items: items) { result in
-            DispatchQueue.main.async {
-                switch result {
-                case .success(let zipURL):
-                    store.add(ShelfItem(url: zipURL))
-                    showStatus("Created ZIP: \(zipURL.lastPathComponent)")
-                case .failure(let err):
-                    showStatus("Compression error: \(err.localizedDescription)")
-                }
+            switch result {
+            case .success(let zipURL):
+                store.add(ShelfItem(url: zipURL))
+                showStatus("Created ZIP: \(zipURL.lastPathComponent)")
+            case .failure(let err):
+                showStatus("Compression error: \(err.localizedDescription)")
             }
         }
     }
