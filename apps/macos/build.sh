@@ -1,34 +1,44 @@
 #!/bin/bash
 set -e
 
-APP_NAME="DropoverClone"
+# Builds Dropover Clone via xcodebuild and stages a signed .app under build/.
+# Requires the Xcode project — run `xcodegen generate` first if project.yml changed.
+
+PROJECT="DropoverClone.xcodeproj"
+SCHEME="DropoverClone"
+CONFIGURATION="${CONFIGURATION:-Release}"
 BUILD_DIR="build"
-APP_BUNDLE="${BUILD_DIR}/${APP_NAME}.app"
-CONTENTS_DIR="${APP_BUNDLE}/Contents"
-MACOS_DIR="${CONTENTS_DIR}/MacOS"
-RESOURCES_DIR="${CONTENTS_DIR}/Resources"
+DERIVED_DATA_DIR="${BUILD_DIR}/DerivedData"
 
-echo "🔨 Compiling Dropover Clone (Native macOS Swift App)..."
+if [ ! -d "$PROJECT" ]; then
+  echo "⚙️  ${PROJECT} not found — generating via xcodegen..."
+  xcodegen generate
+fi
 
-mkdir -p "${MACOS_DIR}"
-mkdir -p "${RESOURCES_DIR}"
+echo "🔨 Building Dropover Clone (${CONFIGURATION})..."
 
-cp DropoverClone/Info.plist "${CONTENTS_DIR}/Info.plist"
+xcodebuild \
+  -project "$PROJECT" \
+  -scheme "$SCHEME" \
+  -configuration "$CONFIGURATION" \
+  -derivedDataPath "$DERIVED_DATA_DIR" \
+  CODE_SIGN_IDENTITY="-" \
+  CODE_SIGNING_REQUIRED=NO \
+  CODE_SIGNING_ALLOWED=YES \
+  build
 
-swiftc -target arm64-apple-macosx13.0 \
-  -parse-as-library \
-  -O \
-  DropoverClone/DropoverCloneApp.swift \
-  DropoverClone/AppDelegate.swift \
-  DropoverClone/ContentView.swift \
-  DropoverClone/Models/ShelfItem.swift \
-  DropoverClone/Panels/FloatingPanel.swift \
-  DropoverClone/Services/InstantActionsService.swift \
-  DropoverClone/Services/CursorShakeDetector.swift \
-  DropoverClone/Services/GlobalHotkeyManager.swift \
-  DropoverClone/Views/ShelfItemRow.swift \
-  DropoverClone/Views/ShelfView.swift \
-  -o "${MACOS_DIR}/${APP_NAME}"
+APP_SRC="${DERIVED_DATA_DIR}/Build/Products/${CONFIGURATION}/${SCHEME}.app"
+APP_DEST="${BUILD_DIR}/${SCHEME}.app"
+
+rm -rf "$APP_DEST"
+cp -R "$APP_SRC" "$APP_DEST"
+
+# Ad-hoc sign with a stable identifier so TCC (Accessibility) permission
+# survives across rebuilds instead of resetting every time.
+codesign --force --deep --sign - \
+  --identifier "com.mikelrisyad.dropover-clone" \
+  --entitlements "DropoverClone/DropoverClone.entitlements" \
+  "$APP_DEST"
 
 echo "🎉 Build completed successfully!"
-echo "📍 Application Bundle: ${APP_BUNDLE}"
+echo "📍 Application Bundle: ${APP_DEST}"

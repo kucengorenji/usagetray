@@ -4,11 +4,11 @@ Definition of done per task: build succeeds (`xcodebuild` once T0.3 lands, `buil
 
 ## Fase 0 — Infrastruktur
 - [ ] T0.1 — git init, .gitignore, branch feature/foundation, baseline commit
-- [ ] T0.2 — install xcodegen (or fallback)
-- [ ] T0.3 — project.yml + generate .xcodeproj (app target + test target)
-- [ ] T0.4 — remove stray SPM files (Package.swift, Sources/, Tests/dropover-cloneTests, .swiftpm)
-- [ ] T0.5 — build.sh -> xcodebuild wrapper + entitlements + ad-hoc codesign with stable identity
-- [ ] T0.6 — print() -> os.Logger; app icon placeholder
+- [x] T0.2 — install xcodegen (or fallback) — xcodegen 2.46.0 via brew
+- [x] T0.3 — project.yml + generate .xcodeproj (app target + test target)
+- [x] T0.4 — remove stray SPM files (Package.swift, Sources/, Tests/dropover-cloneTests, .swiftpm)
+- [x] T0.5 — build.sh -> xcodebuild wrapper + entitlements + ad-hoc codesign with stable identity
+- [x] T0.6 — print() -> os.Logger; app icon placeholder
 
 ## Fase 1 — Blocker & Korektnes
 - [ ] T1.1 — ShelfStore: ObservableObject (fixes B1, M12)

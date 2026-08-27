@@ -19,7 +19,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Start Global Triggers
         setupGlobalTriggers()
         
-        print("🚀 Dropover Clone Agent initialized & listening for triggers!")
+        Log.app.info("🚀 Dropover Clone Agent initialized & listening for triggers!")
     }
 
     private func setupFloatingPanel() {
@@ -64,7 +64,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         
         // 2. Cursor Shake Detector
         CursorShakeDetector.shared.onShakeDetected = { [weak self] in
-            print("👋 Mouse Shake Detected -> Showing Shelf!")
+            Log.shake.info("👋 Mouse Shake Detected -> Showing Shelf!")
             self?.floatingPanel?.showNearMouse()
         }
         CursorShakeDetector.shared.startMonitoring()

@@ -1,0 +1,62 @@
+name: DropoverClone
+options:
+  bundleIdPrefix: com.mikelrisyad
+  deploymentTarget:
+    macOS: "13.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.9"
+    ARCHS: "$(ARCHS_STANDARD)"
+    ONLY_ACTIVE_ARCH: NO
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGNING_REQUIRED: NO
+    CODE_SIGNING_ALLOWED: YES
+
+targets:
+  DropoverClone:
+    type: application
+    platform: macOS
+    deploymentTarget: "13.0"
+    sources:
+      - path: DropoverClone
+        excludes:
+          - "Info.plist"
+          - "DropoverClone.entitlements"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mikelrisyad.dropover-clone
+        INFOPLIST_FILE: DropoverClone/Info.plist
+        CODE_SIGN_ENTITLEMENTS: DropoverClone/DropoverClone.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_HARDENED_RUNTIME: NO
+        MACOSX_DEPLOYMENT_TARGET: "13.0"
+
+  DropoverCloneTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "13.0"
+    sources:
+      - path: DropoverCloneTests
+    dependencies:
+      - target: DropoverClone
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mikelrisyad.dropover-clone.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  DropoverClone:
+    build:
+      targets:
+        DropoverClone: all
+        DropoverCloneTests: [test]
+    test:
+      targets:
+        - DropoverCloneTests
+    run:
+      config: Debug

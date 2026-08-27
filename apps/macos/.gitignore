@@ -6,5 +6,7 @@ xcuserdata/
 DerivedData/
 .swiftpm/
 .netrc
-*.xcodeproj/project.xcworkspace/xcuserdata/
-*.xcodeproj/xcuserdata/
+
+# Xcode project is generated from project.yml via `xcodegen generate`
+# (also runs automatically from build.sh). Not hand-edited, not tracked.
+*.xcodeproj/
