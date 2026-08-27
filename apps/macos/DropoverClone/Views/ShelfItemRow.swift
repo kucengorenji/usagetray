@@ -1,11 +1,25 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// How a click on a row should affect the shelf's selection — mirrors
+/// Finder's Cmd/Shift-click conventions. See `ShelfView.handleSelection`.
+enum SelectionAction {
+    case replace
+    case toggle
+    case extendRange
+}
+
 struct ShelfItemRow: View {
     let item: ShelfItem
     let isSelected: Bool
-    let onSelect: () -> Void
+    let onSelect: (SelectionAction) -> Void
     let onDelete: () -> Void
+    /// Removes the whole current selection if this row is part of a
+    /// multi-selection, or falls back to just this row otherwise — used by
+    /// the context menu, which is the more deliberate, Finder-like path for
+    /// acting on everything selected. The hover "x" stays single-row-only,
+    /// for a quick, unambiguous "remove just this one".
+    let onDeleteSelection: () -> Void
     let onOCR: ((String) -> Void)?
 
     @State private var isHovered = false
@@ -56,7 +70,7 @@ struct ShelfItemRow: View {
                         .help("Open File")
                     }
 
-                    // Delete Button
+                    // Delete Button — always just this row (see onDeleteSelection above)
                     Button(action: onDelete) {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 12))
@@ -76,9 +90,19 @@ struct ShelfItemRow: View {
                 isHovered = hovering
             }
         }
-        // Selecting a row is what tells Quick Look (Space) where to start —
-        // see ManagedShelf.quickLookSelectedIndex.
-        .onTapGesture(perform: onSelect)
+        // Selecting a row tells Quick Look (Space) where to start, and
+        // Cmd/Shift-click build a multi-selection Finder-style — see
+        // ManagedShelf.selectedItemIDs / ShelfView.handleSelection.
+        .onTapGesture {
+            let modifiers = NSEvent.modifierFlags
+            if modifiers.contains(.command) {
+                onSelect(.toggle)
+            } else if modifiers.contains(.shift) {
+                onSelect(.extendRange)
+            } else {
+                onSelect(.replace)
+            }
+        }
         // Right-click / Control-click menu — these actions were previously
         // only reachable via the hover-only toolbar, which meant no keyboard
         // or right-click path to them at all.
@@ -96,11 +120,19 @@ struct ShelfItemRow: View {
                 InstantActionsService.shared.copyToPasteboard(items: [item])
             }
             Divider()
-            Button("Remove from Shelf", role: .destructive, action: onDelete)
+            Button("Remove from Shelf", role: .destructive, action: onDeleteSelection)
         }
-        // Enable Drag-Out to Finder, Mail, Slack, Browser
-        .onDrag {
-            if let url = item.resolvedURL {
+        // Enable Drag-Out to Finder, Mail, Slack, Browser. Files and images
+        // use NSItemProvider(contentsOf:) — a real file-backed
+        // representation with its UTI inferred from the extension — rather
+        // than wrapping a bare NSURL object, so destinations that expect an
+        // actual file representation (not just a path reference) work
+        // correctly. A plain NSURL provider is kept for .url (web link)
+        // items, which aren't files at all.
+        .onDrag { () -> NSItemProvider in
+            if item.type == .file || item.type == .image, let url = item.resolvedURL, let provider = NSItemProvider(contentsOf: url) {
+                return provider
+            } else if let url = item.resolvedURL {
                 return NSItemProvider(object: url as NSURL)
             } else if let text = item.textContent {
                 return NSItemProvider(object: text as NSString)

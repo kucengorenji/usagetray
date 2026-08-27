@@ -32,7 +32,7 @@ final class ManagedShelfQuickLookTests: XCTestCase {
         shelf.store.add(second)
         shelf.store.add(third)
 
-        shelf.selectedItemID = third.id
+        shelf.lastSelectedItemID = third.id
 
         // The text item isn't in quickLookURLs, so `third` is at index 1
         // among the previewable items, not index 2 among all items.

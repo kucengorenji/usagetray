@@ -24,18 +24,27 @@ class InstantActionsService {
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let archivesDir = try Self.archivesDirectory()
-                let zipDestination = Self.uniqueZipDestination(in: archivesDir)
-
-                for url in fileURLs {
-                    try Self.appendToZip(destination: zipDestination, itemURL: url)
-                }
-
+                let zipDestination = try Self.compressSync(fileURLs: fileURLs)
                 DispatchQueue.main.async { completion(.success(zipDestination)) }
             } catch {
                 DispatchQueue.main.async { completion(.failure(error)) }
             }
         }
+    }
+
+    /// The synchronous core of `compressToZip`, for callers already off the
+    /// main thread — namely `ShelfArchivePromiseDelegate`, whose file-promise
+    /// write callback runs on its own queue and needs the result immediately
+    /// rather than through a completion handler.
+    static func compressSync(fileURLs: [URL]) throws -> URL {
+        let archivesDir = try archivesDirectory()
+        let zipDestination = uniqueZipDestination(in: archivesDir)
+
+        for url in fileURLs {
+            try appendToZip(destination: zipDestination, itemURL: url)
+        }
+
+        return zipDestination
     }
 
     /// `~/Library/Application Support/DropoverClone/Archives`, created if needed.
