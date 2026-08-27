@@ -81,8 +81,9 @@ final class ShelfStagingService {
     /// actually change. Only ever touches files inside our own staging
     /// directory — never the user's original source.
     func rename(currentURL: URL, toBaseName newBaseName: String) -> URL? {
+        let safeName = Self.sanitizedFilename(newBaseName)
         let ext = currentURL.pathExtension
-        let finalName = newBaseName.contains(".") || ext.isEmpty ? newBaseName : "\(newBaseName).\(ext)"
+        let finalName = safeName.contains(".") || ext.isEmpty ? safeName : "\(safeName).\(ext)"
         let destination = currentURL.deletingLastPathComponent().appendingPathComponent(finalName)
 
         guard destination != currentURL else { return currentURL }
@@ -97,5 +98,23 @@ final class ShelfStagingService {
             Log.shelf.error("Failed to rename staged file: \(error.localizedDescription)")
             return nil
         }
+    }
+
+    /// Strips path separators and directory-traversal segments from a
+    /// user-supplied name before it's ever used as a filename.
+    ///
+    /// `rename` accepts free-form text from a TextField — without this, a
+    /// name like `../../../../tmp/evil` would have `appendingPathComponent`
+    /// happily build a destination outside this item's own staging
+    /// subdirectory (and, since the app isn't sandboxed, outside the
+    /// staging root entirely), letting a rename silently relocate a file to
+    /// an arbitrary writable path instead of just renaming it in place.
+    static func sanitizedFilename(_ raw: String) -> String {
+        let components = raw
+            .split(separator: "/", omittingEmptySubsequences: true)
+            .map(String.init)
+            .filter { $0 != "." && $0 != ".." }
+        let joined = components.joined(separator: "-")
+        return joined.isEmpty ? "Untitled" : joined
     }
 }

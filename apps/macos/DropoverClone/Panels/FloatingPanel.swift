@@ -13,17 +13,22 @@ protocol QuickLookProviding: AnyObject {
 /// to live in the class body, not an extension: Swift disallows @objc members
 /// (and @objc-protocol conformances) in extensions of a generic class.
 class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreviewPanelDelegate {
-    private let hostingView: NSHostingView<Content>
+    /// Optional, and separate from NSWindow's own `contentView`, on purpose:
+    /// `teardownContent()` needs to release *this* strong reference too. Nil-ing
+    /// just `self.contentView` wouldn't be enough — this field would still hold
+    /// the SwiftUI view tree (and whatever it observes) alive on its own.
+    private var hostingView: NSHostingView<Content>?
 
     /// Set by whoever owns this panel (see `ShelfManager`) so spacebar can
     /// preview whatever that shelf currently holds.
     weak var quickLookProvider: QuickLookProviding?
 
     init(contentView: Content) {
-        hostingView = NSHostingView(rootView: contentView)
+        let hosting = NSHostingView(rootView: contentView)
+        hostingView = hosting
 
         super.init(
-            contentRect: NSRect(origin: .zero, size: hostingView.fittingSize),
+            contentRect: NSRect(origin: .zero, size: hosting.fittingSize),
             // .utilityWindow + .hudWindow both imply a titled window, which
             // directly contradicts .borderless — dropping them is what
             // actually keeps this a plain floating panel with no window
@@ -41,13 +46,28 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         hidesOnDeactivate = false
 
-        self.contentView = hostingView
+        self.contentView = hosting
+    }
+
+    /// Releases this panel's SwiftUI content — breaking the retain cycle
+    /// back through the hosted view to whatever it observes (e.g.
+    /// ShelfView's `shelf: ManagedShelf`) — so it can actually deallocate.
+    /// Call only once this panel is being discarded for good; `showNearMouse`
+    /// becomes a no-op afterwards.
+    func teardownContent() {
+        contentView = nil
+        hostingView = nil
     }
 
     /// Positions the panel near the cursor, on whichever screen the cursor
     /// actually is on, and resizes it to match the SwiftUI content's current
     /// ideal size (the shelf's height changes between empty/populated states).
     func showNearMouse() {
+        // A torn-down panel (see teardownContent()) has nothing left to show;
+        // ShelfManager also drops it from `shelves` when that happens, so
+        // this only guards against a stray reference someone still holds.
+        guard let hostingView else { return }
+
         let mouseLoc = NSEvent.mouseLocation
         let screenFrame = screen(containing: mouseLoc)?.visibleFrame
             ?? NSScreen.main?.visibleFrame
