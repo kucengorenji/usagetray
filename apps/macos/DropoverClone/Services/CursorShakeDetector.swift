@@ -87,6 +87,8 @@ class CursorShakeDetector {
 
         eventTap = tap
         runLoopSource = source
+
+        Log.shake.info("Event tap created and enabled.")
     }
 
     func stopMonitoring() {

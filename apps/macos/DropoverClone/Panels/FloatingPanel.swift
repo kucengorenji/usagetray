@@ -42,7 +42,14 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
-        isMovableByWindowBackground = true
+        // Deliberately false: with this on, dragging a row to drag an item
+        // *out* of the shelf (ShelfItemRow's .onDrag) kept getting
+        // interpreted as "drag the window" instead — AppKit's
+        // window-background-drag handling can win that race against a
+        // SwiftUI drag gesture. The panel always repositions itself near
+        // the cursor on its own (showNearMouse()) anyway, so manual
+        // repositioning isn't something actually lost here.
+        isMovableByWindowBackground = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         hidesOnDeactivate = false
 
