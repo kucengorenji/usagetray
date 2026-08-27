@@ -7,6 +7,9 @@ final class ManagedShelf: ObservableObject, Identifiable {
     let id = UUID()
     @Published var name: String
     @Published var isPinned: Bool = false
+    /// The row the user last clicked on — purely so Quick Look (Space) knows
+    /// where to start; full multi-select lands in T2.4.
+    @Published var selectedItemID: ShelfItem.ID?
     let store: ShelfStore
     private(set) var panel: FloatingPanel<ShelfView>!
 
@@ -17,6 +20,23 @@ final class ManagedShelf: ObservableObject, Identifiable {
 
     fileprivate func attach(_ panel: FloatingPanel<ShelfView>) {
         self.panel = panel
+        panel.quickLookProvider = self
+    }
+}
+
+extension ManagedShelf: QuickLookProviding {
+    /// Text items have no file to preview, so they're excluded here rather
+    /// than passed to Quick Look as a broken entry.
+    var quickLookURLs: [URL] {
+        store.items.compactMap { $0.resolvedURL }
+    }
+
+    var quickLookSelectedIndex: Int {
+        let previewableItems = store.items.filter { $0.resolvedURL != nil }
+        guard let selectedItemID, let index = previewableItems.firstIndex(where: { $0.id == selectedItemID }) else {
+            return 0
+        }
+        return index
     }
 }
 

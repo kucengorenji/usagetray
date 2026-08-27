@@ -124,6 +124,8 @@ struct ShelfView: View {
                         ForEach(items) { item in
                             ShelfItemRow(
                                 item: item,
+                                isSelected: shelf.selectedItemID == item.id,
+                                onSelect: { shelf.selectedItemID = item.id },
                                 onDelete: {
                                     store.remove(item)
                                 },

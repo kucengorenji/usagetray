@@ -3,6 +3,8 @@ import UniformTypeIdentifiers
 
 struct ShelfItemRow: View {
     let item: ShelfItem
+    let isSelected: Bool
+    let onSelect: () -> Void
     let onDelete: () -> Void
     let onOCR: ((String) -> Void)?
 
@@ -67,13 +69,16 @@ struct ShelfItemRow: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(isHovered ? Color.primary.opacity(0.08) : Color.primary.opacity(0.04))
+        .background(isSelected ? Color.accentColor.opacity(0.18) : (isHovered ? Color.primary.opacity(0.08) : Color.primary.opacity(0.04)))
         .cornerRadius(8)
         .onHover { hovering in
             withAnimation(.easeInOut(duration: 0.15)) {
                 isHovered = hovering
             }
         }
+        // Selecting a row is what tells Quick Look (Space) where to start —
+        // see ManagedShelf.quickLookSelectedIndex.
+        .onTapGesture(perform: onSelect)
         // Right-click / Control-click menu — these actions were previously
         // only reachable via the hover-only toolbar, which meant no keyboard
         // or right-click path to them at all.

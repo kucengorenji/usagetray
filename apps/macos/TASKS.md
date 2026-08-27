@@ -25,7 +25,7 @@ Definition of done per task: build succeeds (`xcodebuild` once T0.3 lands, `buil
 ## Fase 2 — Parity Fitur
 - [x] T2.1 — Codable ShelfItem + staging dir copy + persistence across restarts
 - [x] T2.2 — Multi-shelf (ShelfManager)
-- [ ] T2.3 — Real Quick Look via QLPreviewPanel
+- [x] T2.3 — Real Quick Look via QLPreviewPanel
 - [ ] T2.4 — Drag-out via NSFilePromiseProvider + multi-select
 - [ ] T2.5 — Context menu: Reveal in Finder, Rename, Copy, Move to Folder, AirDrop/Share
 - [ ] T2.6 — Launch at Login (SMAppService) + real Settings pane
