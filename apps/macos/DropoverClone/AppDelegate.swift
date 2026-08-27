@@ -4,7 +4,8 @@ import AppKit
 class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem?
     var floatingPanel: FloatingPanel<ShelfView>?
-    var stagedItems: [ShelfItem] = []
+    var statusBarMenu: NSMenu?
+    let shelfStore = ShelfStore()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Set app as accessory (UIElement / Agent App - no Dock icon)
@@ -24,15 +25,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setupFloatingPanel() {
         let shelfView = ShelfView(
-            items: Binding(
-                get: { [weak self] in self?.stagedItems ?? [] },
-                set: { [weak self] newItems in self?.stagedItems = newItems }
-            ),
+            store: shelfStore,
             onClose: { [weak self] in
                 self?.floatingPanel?.orderOut(nil)
             }
         )
-        
+
         floatingPanel = FloatingPanel(contentView: shelfView)
     }
 
@@ -42,8 +40,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             button.image = NSImage(systemSymbolName: "tray.and.arrow.down.fill", accessibilityDescription: "Dropover Clone")
             button.action = #selector(statusBarButtonClicked)
             button.target = self
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
-        
+
         let menu = NSMenu()
         menu.addItem(NSMenuItem(title: "Dropover Clone v1.0", action: nil, keyEquivalent: ""))
         menu.addItem(NSMenuItem.separator())
@@ -51,8 +50,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(NSMenuItem(title: "Clear Shelf Items", action: #selector(clearShelfItems), keyEquivalent: ""))
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Quit Dropover Clone", action: #selector(quitApp), keyEquivalent: "q"))
-        
-        statusItem?.menu = menu
+
+        // Deliberately NOT assigned to statusItem.menu: doing so makes AppKit
+        // show the menu on every click and swallow `button.action`, so a
+        // plain left-click could never reach `statusBarButtonClicked`.
+        // Instead we show it ourselves, only on right-click.
+        statusBarMenu = menu
     }
 
     private func setupGlobalTriggers() {
@@ -71,7 +74,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func statusBarButtonClicked() {
-        toggleShelf()
+        guard NSApp.currentEvent?.type == .rightMouseUp, let menu = statusBarMenu else {
+            toggleShelf()
+            return
+        }
+        statusItem?.menu = menu
+        statusItem?.button?.performClick(nil)
+        statusItem?.menu = nil // detach again so the next left-click reaches this action
     }
 
     @objc private func toggleShelf() {
@@ -79,7 +88,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func clearShelfItems() {
-        stagedItems.removeAll()
+        shelfStore.clear()
     }
 
     @objc private func quitApp() {

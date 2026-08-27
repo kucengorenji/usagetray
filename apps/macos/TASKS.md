@@ -11,7 +11,7 @@ Definition of done per task: build succeeds (`xcodebuild` once T0.3 lands, `buil
 - [x] T0.6 — print() -> os.Logger; app icon placeholder
 
 ## Fase 1 — Blocker & Korektnes
-- [ ] T1.1 — ShelfStore: ObservableObject (fixes B1, M12)
+- [x] T1.1 — ShelfStore: ObservableObject (fixes B1, M12)
 - [ ] T1.2 — Accessibility permission gate (fixes B3)
 - [ ] T1.3 — Hotkey via Carbon RegisterEventHotKey (fixes M4)
 - [ ] T1.4 — Shake detector: leftMouseDragged, X+Y, cooldown (fixes B2, M10)

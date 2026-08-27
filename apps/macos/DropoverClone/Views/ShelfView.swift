@@ -2,11 +2,13 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ShelfView: View {
-    @Binding var items: [ShelfItem]
+    @ObservedObject var store: ShelfStore
     var onClose: () -> Void
-    
+
     @State private var isDropTargeted = false
     @State private var statusMessage: String? = nil
+
+    private var items: [ShelfItem] { store.items }
     
     var body: some View {
         VStack(spacing: 0) {
@@ -28,7 +30,7 @@ struct ShelfView: View {
                 Spacer()
                 
                 if !items.isEmpty {
-                    Button(action: { items.removeAll() }) {
+                    Button(action: { store.clear() }) {
                         Image(systemName: "trash")
                             .font(.system(size: 12))
                             .foregroundColor(.secondary)
@@ -91,7 +93,7 @@ struct ShelfView: View {
                             ShelfItemRow(
                                 item: item,
                                 onDelete: {
-                                    items.removeAll { $0.id == item.id }
+                                    store.remove(item)
                                 },
                                 onOCR: { text in
                                     NSPasteboard.general.clearContents()
@@ -152,10 +154,7 @@ struct ShelfView: View {
                 _ = provider.loadObject(ofClass: URL.self) { url, _ in
                     if let url = url {
                         DispatchQueue.main.async {
-                            let newItem = ShelfItem(url: url)
-                            if !items.contains(where: { $0.url == newItem.url }) {
-                                items.append(newItem)
-                            }
+                            store.add(ShelfItem(url: url))
                         }
                     }
                 }
@@ -163,7 +162,7 @@ struct ShelfView: View {
                 _ = provider.loadObject(ofClass: String.self) { text, _ in
                     if let text = text {
                         DispatchQueue.main.async {
-                            items.append(ShelfItem(text: text))
+                            store.add(ShelfItem(text: text))
                         }
                     }
                 }
@@ -171,26 +170,25 @@ struct ShelfView: View {
                 provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
                     if let data = data, let img = NSImage(data: data) {
                         DispatchQueue.main.async {
-                            items.append(ShelfItem(image: img))
+                            store.add(ShelfItem(image: img))
                         }
                     }
                 }
             }
         }
     }
-    
+
     private func copyAllItems() {
         InstantActionsService.shared.copyToPasteboard(items: items)
         showStatus("Copied \(items.count) items to Clipboard!")
     }
-    
+
     private func compressToZip() {
         InstantActionsService.shared.compressToZip(items: items) { result in
             DispatchQueue.main.async {
                 switch result {
                 case .success(let zipURL):
-                    let zipItem = ShelfItem(url: zipURL)
-                    items.append(zipItem)
+                    store.add(ShelfItem(url: zipURL))
                     showStatus("Created ZIP: \(zipURL.lastPathComponent)")
                 case .failure(let err):
                     showStatus("Compression error: \(err.localizedDescription)")
