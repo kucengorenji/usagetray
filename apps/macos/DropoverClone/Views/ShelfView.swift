@@ -26,9 +26,51 @@ struct ShelfView: View {
         VStack(spacing: 0) {
             // Header Bar
             HStack {
-                Image(systemName: "tray.and.arrow.down.fill")
-                    .foregroundColor(.accentColor)
-                    .font(.system(size: 14, weight: .bold))
+                Group {
+                    if items.isEmpty {
+                        Image(systemName: "tray.and.arrow.down.fill")
+                    } else {
+                        // Dragging the header icon bundles every item into a
+                        // zip on demand — the practical equivalent of "drag
+                        // the whole shelf at once" without needing a SwiftUI
+                        // List/multi-item-drag rewrite of this hand-styled
+                        // row layout. registerFileRepresentation's load
+                        // handler runs lazily (and off the main thread),
+                        // only once the destination actually accepts the
+                        // drop, so starting the drag itself never blocks on
+                        // building the archive.
+                        let capturedItems = items
+                        let capturedShelfName = shelf.name
+                        Image(systemName: "tray.and.arrow.down.fill")
+                            .help("Drag to take the whole shelf as one zip")
+                            .onDrag { () -> NSItemProvider in
+                                let provider = NSItemProvider()
+                                provider.suggestedName = "\(capturedShelfName).zip"
+                                provider.registerFileRepresentation(
+                                    forTypeIdentifier: UTType.zip.identifier,
+                                    fileOptions: [],
+                                    visibility: .all
+                                ) { completion in
+                                    DispatchQueue.global(qos: .userInitiated).async {
+                                        do {
+                                            let fileURLs = capturedItems.compactMap { $0.type == .url ? nil : $0.resolvedURL }
+                                            guard !fileURLs.isEmpty else {
+                                                throw NSError(domain: "DropoverClone", code: 400, userInfo: [NSLocalizedDescriptionKey: "No file items to compress"])
+                                            }
+                                            let zipURL = try InstantActionsService.compressSync(fileURLs: fileURLs)
+                                            completion(zipURL, false, nil)
+                                        } catch {
+                                            completion(nil, false, error)
+                                        }
+                                    }
+                                    return nil
+                                }
+                                return provider
+                            }
+                    }
+                }
+                .foregroundColor(.accentColor)
+                .font(.system(size: 14, weight: .bold))
 
                 if isEditingName {
                     TextField("Shelf name", text: $shelf.name, onCommit: { isEditingName = false })
@@ -124,10 +166,13 @@ struct ShelfView: View {
                         ForEach(items) { item in
                             ShelfItemRow(
                                 item: item,
-                                isSelected: shelf.selectedItemID == item.id,
-                                onSelect: { shelf.selectedItemID = item.id },
+                                isSelected: shelf.selectedItemIDs.contains(item.id),
+                                onSelect: { action in handleSelection(of: item, action: action) },
                                 onDelete: {
                                     store.remove(item)
+                                },
+                                onDeleteSelection: {
+                                    deleteSelectionOrJust(item)
                                 },
                                 onOCR: { text in
                                     NSPasteboard.general.clearContents()
@@ -225,6 +270,50 @@ struct ShelfView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// Cmd/Shift-click semantics, matching Finder: plain click replaces the
+    /// selection with just this row; Cmd-click toggles this row without
+    /// touching the rest; Shift-click selects the contiguous range from the
+    /// last explicitly-clicked row (the "anchor") to this one.
+    private func handleSelection(of item: ShelfItem, action: SelectionAction) {
+        switch action {
+        case .replace:
+            shelf.selectedItemIDs = [item.id]
+            shelf.lastSelectedItemID = item.id
+
+        case .toggle:
+            if shelf.selectedItemIDs.contains(item.id) {
+                shelf.selectedItemIDs.remove(item.id)
+            } else {
+                shelf.selectedItemIDs.insert(item.id)
+                shelf.lastSelectedItemID = item.id
+            }
+
+        case .extendRange:
+            guard let anchorID = shelf.lastSelectedItemID,
+                  let anchorIndex = items.firstIndex(where: { $0.id == anchorID }),
+                  let targetIndex = items.firstIndex(where: { $0.id == item.id }) else {
+                shelf.selectedItemIDs = [item.id]
+                shelf.lastSelectedItemID = item.id
+                return
+            }
+            let range = anchorIndex <= targetIndex ? anchorIndex...targetIndex : targetIndex...anchorIndex
+            shelf.selectedItemIDs = Set(items[range].map(\.id))
+        }
+    }
+
+    /// If `item` is part of a multi-row selection, removes the whole
+    /// selection; otherwise just removes `item`.
+    private func deleteSelectionOrJust(_ item: ShelfItem) {
+        if shelf.selectedItemIDs.count > 1 && shelf.selectedItemIDs.contains(item.id) {
+            for selectedItem in items where shelf.selectedItemIDs.contains(selectedItem.id) {
+                store.remove(selectedItem)
+            }
+            shelf.selectedItemIDs.removeAll()
+        } else {
+            store.remove(item)
         }
     }
 

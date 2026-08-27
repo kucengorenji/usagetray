@@ -7,9 +7,11 @@ final class ManagedShelf: ObservableObject, Identifiable {
     let id = UUID()
     @Published var name: String
     @Published var isPinned: Bool = false
-    /// The row the user last clicked on — purely so Quick Look (Space) knows
-    /// where to start; full multi-select lands in T2.4.
-    @Published var selectedItemID: ShelfItem.ID?
+    /// The full multi-selection (Cmd/Shift-click, see ShelfView.handleSelection).
+    @Published var selectedItemIDs: Set<ShelfItem.ID> = []
+    /// The most recently explicitly-clicked item — the anchor for Shift-click
+    /// range selection, and where Quick Look (Space) starts.
+    @Published var lastSelectedItemID: ShelfItem.ID?
     let store: ShelfStore
     private(set) var panel: FloatingPanel<ShelfView>!
 
@@ -33,7 +35,7 @@ extension ManagedShelf: QuickLookProviding {
 
     var quickLookSelectedIndex: Int {
         let previewableItems = store.items.filter { $0.resolvedURL != nil }
-        guard let selectedItemID, let index = previewableItems.firstIndex(where: { $0.id == selectedItemID }) else {
+        guard let lastSelectedItemID, let index = previewableItems.firstIndex(where: { $0.id == lastSelectedItemID }) else {
             return 0
         }
         return index
