@@ -49,7 +49,7 @@ struct ShelfView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(Color.white.opacity(0.05))
+            .background(Color.primary.opacity(0.05))
             
             Divider()
                 .opacity(0.3)
@@ -131,7 +131,7 @@ struct ShelfView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(Color.white.opacity(0.03))
+                .background(Color.primary.opacity(0.03))
             }
         }
         .frame(width: 270, height: items.isEmpty ? 220 : 340)
@@ -139,13 +139,15 @@ struct ShelfView: View {
         .cornerRadius(14)
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(isDropTargeted ? Color.accentColor : Color.white.opacity(0.2), lineWidth: isDropTargeted ? 2 : 1)
+                .stroke(isDropTargeted ? Color.accentColor : Color.primary.opacity(0.15), lineWidth: isDropTargeted ? 2 : 1)
         )
         // Drag & Drop Receiver Handler
         .onDrop(of: [.fileURL, .url, .plainText, .image], isTargeted: $isDropTargeted) { providers in
             handleIncomingDrop(providers: providers)
             return true
         }
+        // Esc is handled by FloatingPanel.cancelOperation(_:); clicking
+        // outside the panel is handled by AppDelegate's click-outside monitor.
     }
     
     private func handleIncomingDrop(providers: [NSItemProvider]) {
