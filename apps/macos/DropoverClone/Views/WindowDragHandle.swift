@@ -1,15 +1,20 @@
 import AppKit
 import SwiftUI
 
-/// A transparent, expanding view that lets the user drag the window from
-/// this specific area only — the header's otherwise-empty space between the
-/// shelf name and its buttons — rather than the whole window background.
+/// A transparent view that lets the user drag the window by clicking
+/// through it, meant to be attached via `.background(...)` to a small,
+/// explicitly-sized SwiftUI view (a grip icon in the header) rather than
+/// given a frame of its own — this type has no intrinsic content size, so
+/// asking it to fill available space directly (e.g.
+/// `.frame(maxWidth: .infinity, maxHeight: .infinity)`) throws off the
+/// hosting SwiftUI content's fitting-size calculation.
 ///
 /// `FloatingPanel.isMovableByWindowBackground` had to be turned off because
 /// it hijacked dragging a row *out* of the shelf into "drag the window"
 /// instead. This gives that convenience back without reintroducing that
-/// conflict: only this one bounded area triggers a window drag, everything
-/// else (rows, buttons, the header icon's own onDrag) is unaffected.
+/// conflict: only this one small, bounded area triggers a window drag,
+/// everything else (rows, buttons, the header icon's own onDrag) is
+/// unaffected.
 struct WindowDragHandle: NSViewRepresentable {
     func makeNSView(context: Context) -> DragHandleNSView {
         DragHandleNSView()
