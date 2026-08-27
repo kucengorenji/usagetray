@@ -28,7 +28,7 @@ Definition of done per task: build succeeds (`xcodebuild` once T0.3 lands, `buil
 - [x] T2.3 — Real Quick Look via QLPreviewPanel
 - [x] T2.4 — Drag-out via file-backed NSItemProvider + multi-select
 - [x] T2.5 — Context menu: Reveal in Finder, Rename, Copy, Move to Folder, AirDrop/Share
-- [ ] T2.6 — Launch at Login (SMAppService) + real Settings pane
+- [x] T2.6 — Launch at Login (SMAppService) + real Settings pane
 
 ## Fase 3 — Kualitas
 - [ ] T3.1 — Unit tests: ShelfStore, shake logic, zip path flattening, item type classification

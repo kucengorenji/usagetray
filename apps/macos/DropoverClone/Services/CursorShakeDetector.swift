@@ -11,13 +11,34 @@ class CursorShakeDetector {
     static let shared = CursorShakeDetector()
 
     var onShakeDetected: (() -> Void)?
-    var isEnabled: Bool = true
+    var isEnabled: Bool = AppPreferences.shakeEnabled
 
     private let recognizer = ShakeGestureRecognizer()
     private var globalMonitor: Any?
     private var localMonitor: Any?
 
     private static let monitoredEvents: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
+    private static let minSpeedRange: ClosedRange<CGFloat> = 200...800 // least...most sensitive
+
+    init() {
+        applySensitivity(AppPreferences.shakeSensitivity)
+    }
+
+    /// `sensitivity` is 0 (needs a bigger, faster shake) ... 1 (triggers on a
+    /// gentler one) — maps onto the recognizer's speed threshold. Safe to
+    /// call live from Settings; it mutates the recognizer's configuration in
+    /// place rather than recreating it, so an in-progress shake isn't reset.
+    func applySensitivity(_ sensitivity: Double) {
+        recognizer.configuration.minSpeed = Self.minSpeed(forSensitivity: sensitivity)
+    }
+
+    /// Pulled out as a pure function so the mapping itself is unit-testable
+    /// without reaching into the recognizer's private state.
+    static func minSpeed(forSensitivity sensitivity: Double) -> CGFloat {
+        let clamped = min(max(sensitivity, 0), 1)
+        let span = minSpeedRange.upperBound - minSpeedRange.lowerBound
+        return minSpeedRange.upperBound - CGFloat(clamped) * span
+    }
 
     func startMonitoring() {
         stopMonitoring()

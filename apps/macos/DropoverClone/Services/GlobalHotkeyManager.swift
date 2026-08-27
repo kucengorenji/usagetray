@@ -19,11 +19,12 @@ final class GlobalHotkeyManager {
     private var eventHandlerRef: EventHandlerRef?
     private let hotKeySignature = GlobalHotkeyManager.fourCharCode("DrOv")
 
-    /// Currently registered combo. Defaults to Option+Space to match the
-    /// previous behavior; exposed via `register(keyCode:modifiers:)` so a
-    /// future Settings pane can let the user rebind it.
-    private var keyCode: UInt32 = UInt32(kVK_Space)
-    private var modifiers: UInt32 = UInt32(optionKey)
+    /// Currently registered combo. Seeded from AppPreferences (Option+Space
+    /// if nothing's been customized yet) so a combo picked in Settings
+    /// during an earlier run is what actually gets registered at launch,
+    /// not just applied for the rest of that session.
+    private var keyCode: UInt32 = AppPreferences.hotkeyKeyCode
+    private var modifiers: UInt32 = AppPreferences.hotkeyModifiers
 
     func startMonitoring() {
         stopMonitoring()
@@ -49,6 +50,8 @@ final class GlobalHotkeyManager {
     func register(keyCode: UInt32, modifiers: UInt32) {
         self.keyCode = keyCode
         self.modifiers = modifiers
+        AppPreferences.hotkeyKeyCode = keyCode
+        AppPreferences.hotkeyModifiers = modifiers
         if hotKeyRef != nil {
             startMonitoring()
         }

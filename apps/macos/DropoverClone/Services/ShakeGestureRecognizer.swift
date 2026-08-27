@@ -31,7 +31,10 @@ final class ShakeGestureRecognizer {
         static let `default` = Configuration()
     }
 
-    private let config: Configuration
+    /// Mutable so `CursorShakeDetector.applySensitivity` can tune it live
+    /// from Settings, without needing to recreate the recognizer (which
+    /// would also reset its in-flight reversal-tracking state).
+    var configuration: Configuration
 
     private var lastPosition: CGPoint?
     private var lastTimestamp: TimeInterval = 0
@@ -40,7 +43,7 @@ final class ShakeGestureRecognizer {
     private var cooldownUntil: TimeInterval = 0
 
     init(configuration: Configuration = .default) {
-        self.config = configuration
+        self.configuration = configuration
     }
 
     /// Feed a new cursor sample. Returns `true` exactly on the sample that
@@ -57,7 +60,7 @@ final class ShakeGestureRecognizer {
         let dt = timestamp - previousTimestamp
         guard dt > 0 else { return false }
 
-        if dt > config.idleResetInterval {
+        if dt > configuration.idleResetInterval {
             reversals = 0
             lastDirection = nil
         }
@@ -67,10 +70,10 @@ final class ShakeGestureRecognizer {
         let dx = position.x - previous.x
         let dy = position.y - previous.y
         let distance = (dx * dx + dy * dy).squareRoot()
-        guard distance >= config.minDistance else { return false }
+        guard distance >= configuration.minDistance else { return false }
 
         let speed = distance / CGFloat(dt)
-        guard speed >= config.minSpeed else { return false }
+        guard speed >= configuration.minSpeed else { return false }
 
         let direction = CGVector(dx: dx / distance, dy: dy / distance)
         let previousDirection = lastDirection
@@ -82,11 +85,11 @@ final class ShakeGestureRecognizer {
         guard dot < 0 else { return false }
 
         reversals += 1
-        guard reversals >= config.requiredReversals else { return false }
+        guard reversals >= configuration.requiredReversals else { return false }
 
         reversals = 0
         lastDirection = nil
-        cooldownUntil = timestamp + config.cooldown
+        cooldownUntil = timestamp + configuration.cooldown
         return true
     }
 }

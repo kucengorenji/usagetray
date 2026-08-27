@@ -82,6 +82,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(NSMenuItem(title: "Show/Hide Shelf (Opt + Space)", action: #selector(toggleShelf), keyEquivalent: " "))
         menu.addItem(NSMenuItem(title: "Clear Shelf Items", action: #selector(clearShelfItems), keyEquivalent: ""))
         menu.addItem(NSMenuItem.separator())
+        menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
+        menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Quit Dropover Clone", action: #selector(quitApp), keyEquivalent: "q"))
 
         // Deliberately NOT assigned to statusItem.menu: doing so makes AppKit
@@ -166,6 +168,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func clearShelfItems() {
         shelfManager.defaultShelf?.store.clear()
+    }
+
+    /// SwiftUI's Settings scene has no Dock-menu / app-menu entry point in
+    /// an accessory (no Dock icon) app — `showSettingsWindow:` is the
+    /// selector SwiftUI installs on the app for exactly that scene, the
+    /// standard workaround for menu-bar-only apps.
+    @objc private func openSettings() {
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
     }
 
     @objc private func quitApp() {
