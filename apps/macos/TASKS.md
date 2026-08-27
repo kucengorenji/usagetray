@@ -12,7 +12,7 @@ Definition of done per task: build succeeds (`xcodebuild` once T0.3 lands, `buil
 
 ## Fase 1 — Blocker & Korektnes
 - [x] T1.1 — ShelfStore: ObservableObject (fixes B1, M12)
-- [ ] T1.2 — Accessibility permission gate (fixes B3)
+- [x] T1.2 — Accessibility permission gate (fixes B3)
 - [ ] T1.3 — Hotkey via Carbon RegisterEventHotKey (fixes M4)
 - [ ] T1.4 — Shake detector: leftMouseDragged, X+Y, cooldown (fixes B2, M10)
 - [ ] T1.5 — FloatingPanel: styleMask, orderFrontRegardless, correct screen, dynamic size (fixes M5-M8)
