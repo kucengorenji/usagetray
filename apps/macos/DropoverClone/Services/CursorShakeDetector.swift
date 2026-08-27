@@ -1,12 +1,23 @@
 import AppKit
+import CoreGraphics
 
-/// AppKit glue around `ShakeGestureRecognizer`: feeds it live cursor samples
-/// and fires `onShakeDetected` on the main thread when it reports a shake.
+/// AppKit/CG glue around `ShakeGestureRecognizer`: feeds it live cursor
+/// samples and fires `onShakeDetected` on the main thread when it reports a
+/// shake.
 ///
-/// Previously this only watched `.mouseMoved`, which macOS stops sending the
-/// moment a mouse button is held down — exactly what happens while dragging
-/// a file. That made the app's headline gesture, "shake while dragging a
-/// file", never fire. `.leftMouseDragged` / `.rightMouseDragged` cover that.
+/// Uses a `CGEventTap`, not `NSEvent.addGlobalMonitorForEvents`/
+/// `addLocalMonitorForEvents` (the previous approach): NSEvent monitors are
+/// only delivered while the run loop is in `.default` mode, and macOS
+/// switches to `NSEventTrackingRunLoopMode` for the duration of any active
+/// drag-and-drop session — which is exactly the app's headline gesture
+/// (shake while holding a dragged file), so the NSEvent-based version never
+/// actually fired for it. A CGEventTap's run loop source, added explicitly
+/// to `.commonModes`, keeps receiving events through that mode switch.
+///
+/// A session-level tap sees every event system-wide, in our own app's
+/// windows and every other app's alike, so there's no more local/global
+/// split to maintain — one tap covers everything the two NSEvent monitors
+/// used to split between them.
 class CursorShakeDetector {
     static let shared = CursorShakeDetector()
 
@@ -14,10 +25,14 @@ class CursorShakeDetector {
     var isEnabled: Bool = AppPreferences.shakeEnabled
 
     private let recognizer = ShakeGestureRecognizer()
-    private var globalMonitor: Any?
-    private var localMonitor: Any?
+    private var eventTap: CFMachPort?
+    private var runLoopSource: CFRunLoopSource?
 
-    private static let monitoredEvents: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
+    private static let monitoredEventMask: CGEventMask =
+        (1 << CGEventType.mouseMoved.rawValue)
+            | (1 << CGEventType.leftMouseDragged.rawValue)
+            | (1 << CGEventType.rightMouseDragged.rawValue)
+
     private static let minSpeedRange: ClosedRange<CGFloat> = 200 ... 800 // least...most sensitive
 
     init() {
@@ -43,33 +58,69 @@ class CursorShakeDetector {
     func startMonitoring() {
         stopMonitoring()
 
-        let handleEvent: (NSEvent) -> Void = { [weak self] event in
-            self?.handleMouseEvent(event)
+        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .listenOnly,
+            eventsOfInterest: Self.monitoredEventMask,
+            callback: { _, type, event, userInfo -> Unmanaged<CGEvent>? in
+                if let userInfo {
+                    let detector = Unmanaged<CursorShakeDetector>.fromOpaque(userInfo).takeUnretainedValue()
+                    detector.handle(eventType: type, event: event)
+                }
+                // Listen-only: never withhold the event from its real
+                // destination — the drag session this gesture is meant to
+                // work *during* has to keep running normally.
+                return Unmanaged.passUnretained(event)
+            },
+            userInfo: selfPtr
+        ) else {
+            Log.shake.error("Failed to create shake-detection event tap — check Accessibility permission.")
+            return
         }
 
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: Self.monitoredEvents, handler: handleEvent)
-        localMonitor = NSEvent.addLocalMonitorForEvents(matching: Self.monitoredEvents) { event in
-            handleEvent(event)
-            return event
-        }
+        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+
+        eventTap = tap
+        runLoopSource = source
     }
 
     func stopMonitoring() {
-        if let monitor = globalMonitor {
-            NSEvent.removeMonitor(monitor)
-            globalMonitor = nil
+        if let eventTap {
+            CGEvent.tapEnable(tap: eventTap, enable: false)
         }
-        if let monitor = localMonitor {
-            NSEvent.removeMonitor(monitor)
-            localMonitor = nil
+        if let runLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
         }
+        eventTap = nil
+        runLoopSource = nil
     }
 
-    private func handleMouseEvent(_ event: NSEvent) {
+    private func handle(eventType: CGEventType, event: CGEvent) {
+        // macOS disables a tap it judges too slow to keep up with; the
+        // documented recovery is to re-enable it immediately, otherwise the
+        // gesture goes silently dead for the rest of the session.
+        if eventType == .tapDisabledByTimeout {
+            if let eventTap {
+                CGEvent.tapEnable(tap: eventTap, enable: true)
+            }
+            return
+        }
+
         guard isEnabled else { return }
 
-        let position = NSEvent.mouseLocation
-        let timestamp = ProcessInfo.processInfo.systemUptime
+        // CGEvent's coordinate space (origin top-left) differs from
+        // NSEvent.mouseLocation's (origin bottom-left) — irrelevant here,
+        // since the recognizer only ever looks at deltas between
+        // consecutive samples. The panel's actual on-screen position is
+        // computed separately, from a fresh NSEvent.mouseLocation, at the
+        // moment the shelf is actually shown (FloatingPanel.showNearMouse).
+        let position = event.location
+        let timestamp = TimeInterval(event.timestamp) / 1_000_000_000.0
 
         if recognizer.feed(position: position, timestamp: timestamp) {
             DispatchQueue.main.async { [weak self] in
