@@ -30,7 +30,7 @@ extension ManagedShelf: QuickLookProviding {
     /// Text items have no file to preview, so they're excluded here rather
     /// than passed to Quick Look as a broken entry.
     var quickLookURLs: [URL] {
-        store.items.compactMap { $0.resolvedURL }
+        store.items.compactMap(\.resolvedURL)
     }
 
     var quickLookSelectedIndex: Int {

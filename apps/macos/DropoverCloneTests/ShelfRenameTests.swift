@@ -1,5 +1,5 @@
-import XCTest
 @testable import DropoverClone
+import XCTest
 
 final class ShelfRenameTests: XCTestCase {
     func testRenamingTextItemOnlyChangesDisplayName() {

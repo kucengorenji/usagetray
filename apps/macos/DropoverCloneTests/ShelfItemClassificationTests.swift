@@ -1,6 +1,6 @@
-import XCTest
 import AppKit
 @testable import DropoverClone
+import XCTest
 
 final class ShelfItemClassificationTests: XCTestCase {
     func testHTTPURLIsClassifiedAsURLType() {

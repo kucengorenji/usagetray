@@ -1,5 +1,5 @@
-import Foundation
 import Combine
+import Foundation
 
 /// Single source of truth for the items staged on a shelf.
 ///
@@ -66,7 +66,8 @@ final class ShelfStore: ObservableObject {
 
         case .file, .image:
             guard let currentURL = items[index].stagedURL,
-                  let renamedURL = ShelfStagingService.shared.rename(currentURL: currentURL, toBaseName: trimmed) else {
+                  let renamedURL = ShelfStagingService.shared.rename(currentURL: currentURL, toBaseName: trimmed)
+            else {
                 return
             }
             items[index].stagedURL = renamedURL

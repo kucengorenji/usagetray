@@ -1,5 +1,5 @@
-import XCTest
 @testable import DropoverClone
+import XCTest
 
 final class ShelfItemCodableTests: XCTestCase {
     func testTextItemRoundTripsThroughJSON() throws {
@@ -30,7 +30,7 @@ final class ShelfItemCodableTests: XCTestCase {
     func testArrayOfItemsRoundTrips() throws {
         let items: [ShelfItem] = [
             ShelfItem(text: "note one"),
-            ShelfItem(url: URL(string: "https://anthropic.com")!),
+            ShelfItem(url: URL(string: "https://anthropic.com")!)
         ]
 
         let data = try JSONEncoder().encode(items)

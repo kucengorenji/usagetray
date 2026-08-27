@@ -1,16 +1,16 @@
-import Foundation
 import AppKit
+import Foundation
 import Vision
 
 class InstantActionsService {
     static let shared = InstantActionsService()
-    
-    // 1. Compress items to ZIP file
-    //
-    // Runs `zip` on a background queue and always calls back on the main
-    // thread — the caller invokes this from a SwiftUI button action, so
-    // `waitUntilExit()` would otherwise freeze the whole UI for as long as
-    // compression takes.
+
+    /// 1. Compress items to ZIP file
+    ///
+    /// Runs `zip` on a background queue and always calls back on the main
+    /// thread — the caller invokes this from a SwiftUI button action, so
+    /// `waitUntilExit()` would otherwise freeze the whole UI for as long as
+    /// compression takes.
     func compressToZip(items: [ShelfItem], completion: @escaping (Result<URL, Error>) -> Void) {
         // .url items are web links, not filesystem paths — zip can't
         // archive those, so they're excluded rather than passed through to
@@ -91,14 +91,14 @@ class InstantActionsService {
             )
         }
     }
-    
-    // 2. Copy items (paths / text) to Pasteboard
+
+    /// 2. Copy items (paths / text) to Pasteboard
     func copyToPasteboard(items: [ShelfItem]) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        
+
         var objectsToCopy: [NSPasteboardWriting] = []
-        
+
         for item in items {
             if let url = item.resolvedURL {
                 objectsToCopy.append(url as NSURL)
@@ -108,16 +108,16 @@ class InstantActionsService {
                 objectsToCopy.append(image)
             }
         }
-        
+
         pasteboard.writeObjects(objectsToCopy)
     }
-    
-    // 3. Extract Text from Image using Vision OCR
-    //
-    // Vision calls its request handler back on whatever queue `perform()`
-    // ran on (our background queue here), not necessarily the main thread.
-    // Callers use this to write to NSPasteboard and SwiftUI @State directly,
-    // so this always hops back to main before invoking `completion`.
+
+    /// 3. Extract Text from Image using Vision OCR
+    ///
+    /// Vision calls its request handler back on whatever queue `perform()`
+    /// ran on (our background queue here), not necessarily the main thread.
+    /// Callers use this to write to NSPasteboard and SwiftUI @State directly,
+    /// so this always hops back to main before invoking `completion`.
     func extractTextFromImage(image: NSImage, completion: @escaping (String?) -> Void) {
         guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
             DispatchQueue.main.async { completion(nil) }

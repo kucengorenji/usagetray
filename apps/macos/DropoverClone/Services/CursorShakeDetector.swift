@@ -18,7 +18,7 @@ class CursorShakeDetector {
     private var localMonitor: Any?
 
     private static let monitoredEvents: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
-    private static let minSpeedRange: ClosedRange<CGFloat> = 200...800 // least...most sensitive
+    private static let minSpeedRange: ClosedRange<CGFloat> = 200 ... 800 // least...most sensitive
 
     init() {
         applySensitivity(AppPreferences.shakeSensitivity)

@@ -11,17 +11,19 @@ struct ShelfView: View {
     var onClose: () -> Void
 
     @State private var isDropTargeted = false
-    @State private var statusMessage: String? = nil
+    @State private var statusMessage: String?
     @State private var isEditingName = false
 
     init(shelf: ManagedShelf, onClose: @escaping () -> Void) {
         self.shelf = shelf
-        self.store = shelf.store
+        store = shelf.store
         self.onClose = onClose
     }
 
-    private var items: [ShelfItem] { store.items }
-    
+    private var items: [ShelfItem] {
+        store.items
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             // Header Bar
@@ -124,10 +126,10 @@ struct ShelfView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .background(Color.primary.opacity(0.05))
-            
+
             Divider()
                 .opacity(0.3)
-            
+
             // Notification Status Toast if any
             if let msg = statusMessage {
                 HStack {
@@ -142,18 +144,18 @@ struct ShelfView: View {
                 .background(Color.green.opacity(0.15))
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
-            
+
             // Content Body
             if items.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "arrow.down.doc.fill")
                         .font(.system(size: 36))
                         .foregroundColor(isDropTargeted ? .accentColor : .gray.opacity(0.6))
-                    
+
                     Text("Drag & Drop Files Here")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundColor(.primary.opacity(0.8))
-                    
+
                     Text("Drop files, links, or text to stage them")
                         .font(.system(size: 10))
                         .foregroundColor(.secondary)
@@ -194,12 +196,12 @@ struct ShelfView: View {
                     .padding(8)
                 }
             }
-            
+
             // Footer Instant Actions Bar
             if !items.isEmpty {
                 Divider()
                     .opacity(0.3)
-                
+
                 HStack(spacing: 12) {
                     // Copy All Action
                     Button(action: copyAllItems) {
@@ -207,9 +209,9 @@ struct ShelfView: View {
                             .font(.system(size: 11))
                     }
                     .buttonStyle(.borderless)
-                    
+
                     Spacer()
-                    
+
                     // Compress to ZIP Action
                     Button(action: compressToZip) {
                         Label("ZIP", systemImage: "archivebox.fill")
@@ -237,12 +239,12 @@ struct ShelfView: View {
         // Esc is handled by FloatingPanel.cancelOperation(_:); clicking
         // outside the panel is handled by AppDelegate's click-outside monitor.
     }
-    
+
     private func handleIncomingDrop(providers: [NSItemProvider]) {
         for provider in providers {
             if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
                 _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                    if let url = url {
+                    if let url {
                         DispatchQueue.main.async {
                             store.add(ShelfItem(url: url))
                         }
@@ -256,7 +258,7 @@ struct ShelfView: View {
                 // ShelfItemType.url was reachable in code but never actually
                 // produced.
                 _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                    if let url = url {
+                    if let url {
                         DispatchQueue.main.async {
                             store.add(ShelfItem(url: url))
                         }
@@ -264,7 +266,7 @@ struct ShelfView: View {
                 }
             } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
                 _ = provider.loadObject(ofClass: String.self) { text, _ in
-                    if let text = text {
+                    if let text {
                         DispatchQueue.main.async {
                             store.add(ShelfItem(text: text))
                         }
@@ -272,7 +274,7 @@ struct ShelfView: View {
                 }
             } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
                 provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
-                    if let data = data, let img = NSImage(data: data) {
+                    if let data, let img = NSImage(data: data) {
                         DispatchQueue.main.async {
                             store.add(ShelfItem(image: img))
                         }
@@ -303,12 +305,13 @@ struct ShelfView: View {
         case .extendRange:
             guard let anchorID = shelf.lastSelectedItemID,
                   let anchorIndex = items.firstIndex(where: { $0.id == anchorID }),
-                  let targetIndex = items.firstIndex(where: { $0.id == item.id }) else {
+                  let targetIndex = items.firstIndex(where: { $0.id == item.id })
+            else {
                 shelf.selectedItemIDs = [item.id]
                 shelf.lastSelectedItemID = item.id
                 return
             }
-            let range = anchorIndex <= targetIndex ? anchorIndex...targetIndex : targetIndex...anchorIndex
+            let range = anchorIndex <= targetIndex ? anchorIndex ... targetIndex : targetIndex ... anchorIndex
             shelf.selectedItemIDs = Set(items[range].map(\.id))
         }
     }
@@ -388,15 +391,15 @@ struct ShelfView: View {
         // thread, so no extra DispatchQueue.main.async wrapping is needed here.
         InstantActionsService.shared.compressToZip(items: items) { result in
             switch result {
-            case .success(let zipURL):
+            case let .success(zipURL):
                 store.add(ShelfItem(url: zipURL))
                 showStatus("Created ZIP: \(zipURL.lastPathComponent)")
-            case .failure(let err):
+            case let .failure(err):
                 showStatus("Compression error: \(err.localizedDescription)")
             }
         }
     }
-    
+
     private func showStatus(_ msg: String) {
         withAnimation {
             statusMessage = msg
