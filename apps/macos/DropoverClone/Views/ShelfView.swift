@@ -1,0 +1,212 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct ShelfView: View {
+    @Binding var items: [ShelfItem]
+    var onClose: () -> Void
+    
+    @State private var isDropTargeted = false
+    @State private var statusMessage: String? = nil
+    
+    var body: some View {
+        VStack(spacing: 0) {
+            // Header Bar
+            HStack {
+                Image(systemName: "tray.and.arrow.down.fill")
+                    .foregroundColor(.accentColor)
+                    .font(.system(size: 14, weight: .bold))
+                
+                Text("Dropover Shelf")
+                    .font(.system(size: 13, weight: .semibold))
+                
+                if !items.isEmpty {
+                    Text("(\(items.count))")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                
+                Spacer()
+                
+                if !items.isEmpty {
+                    Button(action: { items.removeAll() }) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 12))
+                            .foregroundColor(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Clear All Items")
+                }
+                
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Close Shelf")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(Color.white.opacity(0.05))
+            
+            Divider()
+                .opacity(0.3)
+            
+            // Notification Status Toast if any
+            if let msg = statusMessage {
+                HStack {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(.green)
+                    Text(msg)
+                        .font(.system(size: 11))
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.green.opacity(0.15))
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+            
+            // Content Body
+            if items.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "arrow.down.doc.fill")
+                        .font(.system(size: 36))
+                        .foregroundColor(isDropTargeted ? .accentColor : .gray.opacity(0.6))
+                    
+                    Text("Drag & Drop Files Here")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.primary.opacity(0.8))
+                    
+                    Text("Drop files, links, or text to stage them")
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.vertical, 30)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 6) {
+                        ForEach(items) { item in
+                            ShelfItemRow(
+                                item: item,
+                                onDelete: {
+                                    items.removeAll { $0.id == item.id }
+                                },
+                                onOCR: { text in
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(text, forType: .string)
+                                    showStatus("Text extracted & copied to Clipboard!")
+                                }
+                            )
+                        }
+                    }
+                    .padding(8)
+                }
+            }
+            
+            // Footer Instant Actions Bar
+            if !items.isEmpty {
+                Divider()
+                    .opacity(0.3)
+                
+                HStack(spacing: 12) {
+                    // Copy All Action
+                    Button(action: copyAllItems) {
+                        Label("Copy All", systemImage: "doc.on.doc")
+                            .font(.system(size: 11))
+                    }
+                    .buttonStyle(.borderless)
+                    
+                    Spacer()
+                    
+                    // Compress to ZIP Action
+                    Button(action: compressToZip) {
+                        Label("ZIP", systemImage: "archivebox.fill")
+                            .font(.system(size: 11))
+                    }
+                    .buttonStyle(.borderless)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.white.opacity(0.03))
+            }
+        }
+        .frame(width: 270, height: items.isEmpty ? 220 : 340)
+        .background(.ultraThinMaterial)
+        .cornerRadius(14)
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(isDropTargeted ? Color.accentColor : Color.white.opacity(0.2), lineWidth: isDropTargeted ? 2 : 1)
+        )
+        // Drag & Drop Receiver Handler
+        .onDrop(of: [.fileURL, .url, .plainText, .image], isTargeted: $isDropTargeted) { providers in
+            handleIncomingDrop(providers: providers)
+            return true
+        }
+    }
+    
+    private func handleIncomingDrop(providers: [NSItemProvider]) {
+        for provider in providers {
+            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    if let url = url {
+                        DispatchQueue.main.async {
+                            let newItem = ShelfItem(url: url)
+                            if !items.contains(where: { $0.url == newItem.url }) {
+                                items.append(newItem)
+                            }
+                        }
+                    }
+                }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
+                _ = provider.loadObject(ofClass: String.self) { text, _ in
+                    if let text = text {
+                        DispatchQueue.main.async {
+                            items.append(ShelfItem(text: text))
+                        }
+                    }
+                }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+                    if let data = data, let img = NSImage(data: data) {
+                        DispatchQueue.main.async {
+                            items.append(ShelfItem(image: img))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    
+    private func copyAllItems() {
+        InstantActionsService.shared.copyToPasteboard(items: items)
+        showStatus("Copied \(items.count) items to Clipboard!")
+    }
+    
+    private func compressToZip() {
+        InstantActionsService.shared.compressToZip(items: items) { result in
+            DispatchQueue.main.async {
+                switch result {
+                case .success(let zipURL):
+                    let zipItem = ShelfItem(url: zipURL)
+                    items.append(zipItem)
+                    showStatus("Created ZIP: \(zipURL.lastPathComponent)")
+                case .failure(let err):
+                    showStatus("Compression error: \(err.localizedDescription)")
+                }
+            }
+        }
+    }
+    
+    private func showStatus(_ msg: String) {
+        withAnimation {
+            statusMessage = msg
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+            withAnimation {
+                statusMessage = nil
+            }
+        }
+    }
+}

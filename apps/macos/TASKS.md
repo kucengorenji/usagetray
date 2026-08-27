@@ -1,0 +1,36 @@
+# Tasks — Dropover Clone
+
+Definition of done per task: build succeeds (`xcodebuild` once T0.3 lands, `build.sh` before that) + tests green (once test target exists) + surgical diff + one commit per task on `feature/foundation`.
+
+## Fase 0 — Infrastruktur
+- [ ] T0.1 — git init, .gitignore, branch feature/foundation, baseline commit
+- [ ] T0.2 — install xcodegen (or fallback)
+- [ ] T0.3 — project.yml + generate .xcodeproj (app target + test target)
+- [ ] T0.4 — remove stray SPM files (Package.swift, Sources/, Tests/dropover-cloneTests, .swiftpm)
+- [ ] T0.5 — build.sh -> xcodebuild wrapper + entitlements + ad-hoc codesign with stable identity
+- [ ] T0.6 — print() -> os.Logger; app icon placeholder
+
+## Fase 1 — Blocker & Korektnes
+- [ ] T1.1 — ShelfStore: ObservableObject (fixes B1, M12)
+- [ ] T1.2 — Accessibility permission gate (fixes B3)
+- [ ] T1.3 — Hotkey via Carbon RegisterEventHotKey (fixes M4)
+- [ ] T1.4 — Shake detector: leftMouseDragged, X+Y, cooldown (fixes B2, M10)
+- [ ] T1.5 — FloatingPanel: styleMask, orderFrontRegardless, correct screen, dynamic size (fixes M5-M8)
+- [ ] T1.6 — Thread-safety: zip async, completions on main (fixes M1, M3)
+- [ ] T1.7 — ZIP: flatten paths, proper destination (fixes M2)
+- [ ] T1.8 — Handle UTType.url in drop handler (fixes M9)
+- [ ] T1.9 — Dead code cleanup + dedup + image UTType detection (fixes N1-N4, N6)
+- [ ] T1.10 — Semantic colors, Esc-to-close, click-outside dismiss, context menu (fixes N5, N7)
+
+## Fase 2 — Parity Fitur
+- [ ] T2.1 — Codable ShelfItem + staging dir copy + persistence across restarts
+- [ ] T2.2 — Multi-shelf (ShelfManager)
+- [ ] T2.3 — Real Quick Look via QLPreviewPanel
+- [ ] T2.4 — Drag-out via NSFilePromiseProvider + multi-select
+- [ ] T2.5 — Context menu: Reveal in Finder, Rename, Copy, Move to Folder, AirDrop/Share
+- [ ] T2.6 — Launch at Login (SMAppService) + real Settings pane
+
+## Fase 3 — Kualitas
+- [ ] T3.1 — Unit tests: ShelfStore, shake logic, zip path flattening, item type classification
+- [ ] T3.2 — SwiftLint + SwiftFormat config
+- [ ] T3.3 — README.md
