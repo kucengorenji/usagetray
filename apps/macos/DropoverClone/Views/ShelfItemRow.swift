@@ -45,7 +45,7 @@ struct ShelfItemRow: View {
                     }
 
                     // Quick Look / Open Button
-                    if let url = item.url {
+                    if let url = item.resolvedURL {
                         Button(action: { NSWorkspace.shared.open(url) }) {
                             Image(systemName: "arrow.up.forward.square")
                                 .font(.system(size: 11))
@@ -78,7 +78,7 @@ struct ShelfItemRow: View {
         // only reachable via the hover-only toolbar, which meant no keyboard
         // or right-click path to them at all.
         .contextMenu {
-            if let url = item.url {
+            if let url = item.resolvedURL {
                 Button("Reveal in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([url])
                 }
@@ -95,7 +95,7 @@ struct ShelfItemRow: View {
         }
         // Enable Drag-Out to Finder, Mail, Slack, Browser
         .onDrag {
-            if let url = item.url {
+            if let url = item.resolvedURL {
                 return NSItemProvider(object: url as NSURL)
             } else if let text = item.textContent {
                 return NSItemProvider(object: text as NSString)
@@ -120,7 +120,7 @@ struct ShelfItemRow: View {
         if item.type == .image {
             return true
         }
-        guard let url = item.url else { return false }
+        guard let url = item.resolvedURL else { return false }
         guard let type = UTType(filenameExtension: url.pathExtension) else { return false }
         return type.conforms(to: .image)
     }
@@ -132,7 +132,7 @@ struct ShelfItemRow: View {
                     onOCR?(text)
                 }
             }
-        } else if let url = item.url, let image = NSImage(contentsOf: url) {
+        } else if let url = item.resolvedURL, let image = NSImage(contentsOf: url) {
             InstantActionsService.shared.extractTextFromImage(image: image) { text in
                 if let text = text {
                     onOCR?(text)

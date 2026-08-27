@@ -23,7 +23,7 @@ Definition of done per task: build succeeds (`xcodebuild` once T0.3 lands, `buil
 - [x] T1.10 — Semantic colors, Esc-to-close, click-outside dismiss, context menu (fixes N5, N7)
 
 ## Fase 2 — Parity Fitur
-- [ ] T2.1 — Codable ShelfItem + staging dir copy + persistence across restarts
+- [x] T2.1 — Codable ShelfItem + staging dir copy + persistence across restarts
 - [ ] T2.2 — Multi-shelf (ShelfManager)
 - [ ] T2.3 — Real Quick Look via QLPreviewPanel
 - [ ] T2.4 — Drag-out via NSFilePromiseProvider + multi-select
