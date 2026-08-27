@@ -1,55 +1,111 @@
 import AppKit
+import Carbon.HIToolbox
 
-class GlobalHotkeyManager {
+/// Registers a truly global hotkey via the Carbon Event Manager.
+///
+/// The previous implementation used `NSEvent.addGlobalMonitorForEvents`,
+/// which only *observes* key events — it cannot stop them from reaching the
+/// frontmost app, so Opt+Space kept typing a non-breaking space into
+/// whatever the user was focused on. `RegisterEventHotKey` actually claims
+/// the combo at the OS level (like every other menu-bar hotkey utility),
+/// which both consumes the event and, unlike the NSEvent approach, doesn't
+/// require Accessibility permission at all.
+final class GlobalHotkeyManager {
     static let shared = GlobalHotkeyManager()
-    
+
     var onHotkeyTriggered: (() -> Void)?
-    
-    private var globalMonitor: Any?
-    private var localMonitor: Any?
-    
+
+    private var hotKeyRef: EventHotKeyRef?
+    private var eventHandlerRef: EventHandlerRef?
+    private let hotKeySignature = GlobalHotkeyManager.fourCharCode("DrOv")
+
+    /// Currently registered combo. Defaults to Option+Space to match the
+    /// previous behavior; exposed via `register(keyCode:modifiers:)` so a
+    /// future Settings pane can let the user rebind it.
+    private var keyCode: UInt32 = UInt32(kVK_Space)
+    private var modifiers: UInt32 = UInt32(optionKey)
+
     func startMonitoring() {
         stopMonitoring()
-        
-        // Listen for Option + Space
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            self?.checkHotkey(event)
-        }
-        
-        localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if self?.checkHotkey(event) == true {
-                return nil // Consume event
-            }
-            return event
-        }
+        installEventHandler()
+        registerHotKey()
     }
-    
-    @discardableResult
-    private func checkHotkey(_ event: NSEvent) -> Bool {
-        // Space key is keyCode 49
-        let isSpaceKey = event.keyCode == 49
-        let hasOptionModifier = event.modifierFlags.contains(.option)
-        
-        if isSpaceKey && hasOptionModifier {
-            DispatchQueue.main.async { [weak self] in
-                self?.onHotkeyTriggered?()
-            }
-            return true
-        }
-        return false
-    }
-    
+
     func stopMonitoring() {
-        if let monitor = globalMonitor {
-            NSEvent.removeMonitor(monitor)
-            globalMonitor = nil
+        if let ref = hotKeyRef {
+            UnregisterEventHotKey(ref)
+            hotKeyRef = nil
         }
-        if let monitor = localMonitor {
-            NSEvent.removeMonitor(monitor)
-            localMonitor = nil
+        if let handler = eventHandlerRef {
+            RemoveEventHandler(handler)
+            eventHandlerRef = nil
         }
     }
-    
+
+    /// Rebinds the hotkey to a new key code / modifier combo and restarts
+    /// monitoring if it was already active. Modifiers use the Carbon masks
+    /// (`optionKey`, `cmdKey`, `shiftKey`, `controlKey`), key codes use the
+    /// `kVK_*` constants from Carbon.HIToolbox.
+    func register(keyCode: UInt32, modifiers: UInt32) {
+        self.keyCode = keyCode
+        self.modifiers = modifiers
+        if hotKeyRef != nil {
+            startMonitoring()
+        }
+    }
+
+    private func installEventHandler() {
+        var eventSpec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: OSType(kEventHotKeyPressed))
+        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+
+        InstallEventHandler(
+            GetApplicationEventTarget(),
+            { _, eventRef, userData -> OSStatus in
+                guard let userData, let eventRef else { return OSStatus(eventNotHandledErr) }
+                let manager = Unmanaged<GlobalHotkeyManager>.fromOpaque(userData).takeUnretainedValue()
+                manager.handleHotKeyEvent(eventRef)
+                return noErr
+            },
+            1,
+            &eventSpec,
+            selfPtr,
+            &eventHandlerRef
+        )
+    }
+
+    private func registerHotKey() {
+        let hotKeyID = EventHotKeyID(signature: hotKeySignature, id: 1)
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &ref)
+        if status == noErr {
+            hotKeyRef = ref
+        } else {
+            Log.hotkey.error("Failed to register global hotkey (status \(status)).")
+        }
+    }
+
+    private func handleHotKeyEvent(_ eventRef: EventRef) {
+        var receivedID = EventHotKeyID()
+        let error = GetEventParameter(
+            eventRef,
+            EventParamName(kEventParamDirectObject),
+            EventParamType(typeEventHotKeyID),
+            nil,
+            MemoryLayout<EventHotKeyID>.size,
+            nil,
+            &receivedID
+        )
+        guard error == noErr, receivedID.signature == hotKeySignature else { return }
+
+        DispatchQueue.main.async { [weak self] in
+            self?.onHotkeyTriggered?()
+        }
+    }
+
+    private static func fourCharCode(_ string: String) -> FourCharCode {
+        string.unicodeScalars.prefix(4).reduce(FourCharCode(0)) { ($0 << 8) + FourCharCode($1.value) }
+    }
+
     deinit {
         stopMonitoring()
     }
