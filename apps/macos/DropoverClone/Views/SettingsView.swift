@@ -10,6 +10,15 @@ struct SettingsView: View {
 
     @State private var stagingPath = (AppPreferences.stagingDirectoryOverride ?? ShelfStagingService.shared.root).path
 
+    @State private var permissionStates: [ShakePermission: Bool] = Self.currentPermissionStates()
+
+    /// The onboarding alert is shown at most once and never nags again, so
+    /// this pane is the standing way back to a permission that was dismissed
+    /// or later revoked. Polled rather than observed: TCC has no change
+    /// notification, and the window is only on screen while the user is
+    /// looking at it.
+    private let permissionPoll = Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()
+
     var body: some View {
         Form {
             Section("General") {
@@ -24,6 +33,26 @@ struct SettingsView: View {
             Section("Hotkey") {
                 HotkeyRecorderControl()
                 Text("Click Record, then press the key combo you want.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+
+            Section("Permissions") {
+                ForEach(ShakePermission.allCases) { permission in
+                    HStack {
+                        Image(systemName: (permissionStates[permission] ?? false) ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundColor((permissionStates[permission] ?? false) ? .green : .orange)
+                        Text(permission.displayName)
+                        Spacer()
+                        if permissionStates[permission] != true {
+                            Button("Grant…") {
+                                permission.requestPrompt()
+                                permission.openSystemSettings()
+                            }
+                        }
+                    }
+                }
+                Text("The shake gesture needs both — it's a CGEventTap, which stays silently inert while either is missing. The hotkey needs neither.")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
@@ -59,7 +88,14 @@ struct SettingsView: View {
             }
         }
         .padding(20)
-        .frame(width: 380, height: 460)
+        .frame(width: 380, height: 620)
+        .onReceive(permissionPoll) { _ in
+            permissionStates = Self.currentPermissionStates()
+        }
+    }
+
+    private static func currentPermissionStates() -> [ShakePermission: Bool] {
+        Dictionary(uniqueKeysWithValues: ShakePermission.allCases.map { ($0, $0.isTrusted) })
     }
 
     private var launchAtLoginBinding: Binding<Bool> {

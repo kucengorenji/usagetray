@@ -3,7 +3,6 @@ import SwiftUI
 
 class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem?
-    var statusBarMenu: NSMenu?
     let shelfManager = ShelfManager()
     private var shakeDetectorStarted = false
     private var clickOutsideMonitors: [Any] = []
@@ -11,7 +10,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// told apart from a plain click — see `startClickOutsideMonitor`.
     private var pendingClickOrigin: NSPoint?
     private var settingsWindow: NSWindow?
-    private var isCheckingShakePermissions = false
+    private var permissionPollTimer: Timer?
+    /// Permissions already alerted about since launch — one alert each, at
+    /// most, per run.
+    private var promptedPermissions: Set<ShakePermission> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Set app as accessory (UIElement / Agent App - no Dock icon)
@@ -35,76 +37,121 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // AND the separate Input Monitoring permission — either missing and
         // the tap still gets created successfully but simply never receives
         // real events, with no error of any kind. Gate it accordingly.
-        checkShakePermissions()
+        startShakePermissionFlow()
 
         Log.app.info("🚀 Dropover Clone Agent initialized!")
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        // Catches the case where the user granted a permission in System
-        // Settings and switched back to this app afterwards — from either
-        // pane, since checkShakePermissions() re-checks both in order.
-        if !shakeDetectorStarted {
-            checkShakePermissions()
-        }
+        // Silent, never prompting: catches the case where the user granted a
+        // permission in System Settings and switched straight back.
+        applyShakePermissionState()
     }
 
-    /// Guarded against re-entrancy: `showAccessibilityOnboarding`/
-    /// `showInputMonitoringOnboarding` call `NSApp.activate(...)` before
-    /// `runModal()`, which fires `applicationDidBecomeActive` — and since
-    /// that also calls this method, without the guard it would re-enter
-    /// here (permission still not granted, `shakeDetectorStarted` still
-    /// false) and show the *same* alert a second time, back to back,
-    /// before the first one's modal loop even starts.
-    private func checkShakePermissions() {
-        guard !isCheckingShakePermissions else { return }
-        isCheckingShakePermissions = true
-        defer { isCheckingShakePermissions = false }
+    // MARK: - Shake permissions
 
-        guard AccessibilityPermission.isTrusted else {
-            Log.app.warning("⚠️ Accessibility permission not granted — shake gesture disabled.")
-            showAccessibilityOnboarding()
-            return
+    /// Starts the shake detector if both permissions are already granted;
+    /// otherwise alerts about the first missing one (at most once) and waits
+    /// for it in the background.
+    ///
+    /// The alert deliberately doesn't repeat. This used to re-run the whole
+    /// check from `applicationDidBecomeActive`, so choosing "Later" meant the
+    /// same alert reappeared every single time the app was activated — and
+    /// because `NSApp.activate(...)` before `runModal()` itself fires
+    /// `applicationDidBecomeActive`, it could even re-enter and stack a
+    /// second identical alert before the first one's modal loop had started
+    /// (which is what the old re-entrancy guard was patching over). Now the
+    /// only repeating part is a silent poll, and the user's route back is
+    /// Settings → Permissions.
+    private func startShakePermissionFlow() {
+        guard !applyShakePermissionState() else { return }
+        promptForFirstMissingPermission()
+        startPermissionPolling()
+    }
+
+    /// Re-reads both permissions and starts the detector once they're both
+    /// there. Returns whether the gesture is now good to go. Never prompts.
+    @discardableResult
+    private func applyShakePermissionState() -> Bool {
+        // Seeing a permission granted clears any "Later" the user gave for
+        // it, so revoking it later still earns one fresh prompt.
+        for permission in ShakePermission.allCases where permission.isTrusted {
+            AppPreferences.setPermissionPromptDeclined(false, for: permission)
         }
-        guard InputMonitoringPermission.isTrusted else {
-            Log.app.warning("⚠️ Input Monitoring permission not granted — shake gesture disabled.")
-            showInputMonitoringOnboarding()
-            return
+
+        let missing = ShakePermission.missing
+        guard missing.isEmpty else {
+            Log.app.warning("⚠️ Shake gesture disabled — missing: \(missing.map(\.displayName).joined(separator: ", "), privacy: .public)")
+            return false
         }
+
         startShakeDetector()
+        return true
     }
 
-    private func showAccessibilityOnboarding() {
-        let alert = NSAlert()
-        alert.alertStyle = .informational
-        alert.messageText = "Accessibility Access Needed"
-        alert.informativeText = "Dropover Clone listens for the shake gesture and the Opt+Space hotkey in the background, which macOS only allows once Accessibility access is granted.\n\nGrant it in System Settings, then switch back to this app."
-        alert.addButton(withTitle: "Open System Settings")
-        alert.addButton(withTitle: "Later")
-
-        NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn {
-            AccessibilityPermission.requestPrompt()
-            AccessibilityPermission.openSystemSettings()
+    private func promptForFirstMissingPermission() {
+        guard let permission = ShakePermission.missing.first else { return }
+        guard !promptedPermissions.contains(permission) else { return }
+        guard !AppPreferences.isPermissionPromptDeclined(permission) else {
+            Log.app.info("Skipping \(permission.displayName, privacy: .public) prompt — previously dismissed.")
+            return
         }
+        promptedPermissions.insert(permission)
+        showOnboarding(for: permission)
     }
 
-    /// Separate from Accessibility — macOS requires this specifically for a
-    /// CGEventTap to actually receive events (the shake detector's
-    /// mechanism). Shown only after Accessibility is already granted, so the
-    /// two prompts don't compete for the user's attention at once.
-    private func showInputMonitoringOnboarding() {
+    /// Watches for the permission being granted in System Settings, without
+    /// requiring the user to switch back to this app (which is all
+    /// `applicationDidBecomeActive` can offer) and without any further UI.
+    /// Stops itself the moment the gesture is live.
+    private func startPermissionPolling() {
+        guard permissionPollTimer == nil else { return }
+
+        let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] timer in
+            guard let self else {
+                timer.invalidate()
+                return
+            }
+            guard applyShakePermissionState() else {
+                // Still missing something — if the user has just granted the
+                // first of the two, ask about the second one now.
+                promptForFirstMissingPermission()
+                return
+            }
+            timer.invalidate()
+            permissionPollTimer = nil
+        }
+        // .common so it keeps ticking while a menu is open or a drag is in
+        // progress, the same reason the shake detector's run loop source is
+        // registered that way.
+        RunLoop.main.add(timer, forMode: .common)
+        permissionPollTimer = timer
+    }
+
+    private func showOnboarding(for permission: ShakePermission) {
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = "Input Monitoring Access Needed"
-        alert.informativeText = "The shake gesture also needs Input Monitoring access — a separate permission from Accessibility — to actually detect mouse movement in the background.\n\nGrant it in System Settings, then switch back to this app."
+        alert.messageText = permission.onboardingTitle
+        alert.informativeText = permission.onboardingMessage
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Later")
 
         NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn {
-            InputMonitoringPermission.requestPrompt()
-            InputMonitoringPermission.openSystemSettings()
+        guard alert.runModal() == .alertFirstButtonReturn else {
+            AppPreferences.setPermissionPromptDeclined(true, for: permission)
+            Log.app.info("\(permission.displayName, privacy: .public) prompt dismissed — Settings → Permissions can still grant it.")
+            return
+        }
+
+        // requestPrompt() first: it's what registers the app in the TCC list,
+        // so System Settings has a row to switch on. Opening System Settings
+        // as well is a fallback for when that prompt doesn't appear (the app
+        // is already listed, just switched off) — deferred so the two don't
+        // stack on top of each other in the common case.
+        permission.requestPrompt()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            guard !permission.isTrusted else { return }
+            permission.openSystemSettings()
         }
     }
 
@@ -116,22 +163,38 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             button.target = self
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
+    }
 
+    /// Rebuilt each time it's shown, so the permission warning below
+    /// reflects the current state rather than whatever was true at launch.
+    ///
+    /// Deliberately NOT assigned to `statusItem.menu` up front: doing so
+    /// makes AppKit show the menu on every click and swallow
+    /// `button.action`, so a plain left-click could never reach
+    /// `statusBarButtonClicked`. We show it ourselves, only on right-click.
+    private func makeStatusMenu() -> NSMenu {
         let menu = NSMenu()
         menu.addItem(NSMenuItem(title: "Dropover Clone v0.9", action: nil, keyEquivalent: ""))
         menu.addItem(NSMenuItem.separator())
+
+        // The one visible sign that the shake gesture is inert — without it,
+        // dismissing the onboarding alert (which now never re-appears by
+        // itself) would leave no hint that anything is missing.
+        let missing = ShakePermission.missing
+        if !missing.isEmpty {
+            let item = NSMenuItem(title: "⚠️ Shake needs \(missing.map(\.displayName).joined(separator: " + "))…", action: #selector(openSettings), keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+            menu.addItem(NSMenuItem.separator())
+        }
+
         menu.addItem(NSMenuItem(title: "Show/Hide Shelf (Opt + Space)", action: #selector(toggleShelf), keyEquivalent: " "))
         menu.addItem(NSMenuItem(title: "Clear Shelf Items", action: #selector(clearShelfItems), keyEquivalent: ""))
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Quit Dropover Clone", action: #selector(quitApp), keyEquivalent: "q"))
-
-        // Deliberately NOT assigned to statusItem.menu: doing so makes AppKit
-        // show the menu on every click and swallow `button.action`, so a
-        // plain left-click could never reach `statusBarButtonClicked`.
-        // Instead we show it ourselves, only on right-click.
-        statusBarMenu = menu
+        return menu
     }
 
     private func startHotkey() {
@@ -227,11 +290,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func statusBarButtonClicked() {
-        guard NSApp.currentEvent?.type == .rightMouseUp, let menu = statusBarMenu else {
+        guard NSApp.currentEvent?.type == .rightMouseUp else {
             toggleShelf()
             return
         }
-        statusItem?.menu = menu
+        statusItem?.menu = makeStatusMenu()
         statusItem?.button?.performClick(nil)
         statusItem?.menu = nil // detach again so the next left-click reaches this action
     }
