@@ -13,6 +13,7 @@ enum AppPreferences {
         static let shakeEnabled = "shakeEnabled"
         static let shakeSensitivity = "shakeSensitivity"
         static let stagingDirectoryPath = "stagingDirectoryPath"
+        static let declinedPermissionPrompts = "declinedPermissionPrompts"
     }
 
     static var hotkeyKeyCode: UInt32 {
@@ -40,6 +41,32 @@ enum AppPreferences {
     static var shakeSensitivity: Double {
         get { defaults.object(forKey: Key.shakeSensitivity) as? Double ?? 0.5 }
         set { defaults.set(min(max(newValue, 0), 1), forKey: Key.shakeSensitivity) }
+    }
+
+    /// Permissions the user dismissed with "Later" in the onboarding alert.
+    ///
+    /// Persisted so the alert isn't shown again on the next launch either:
+    /// the previous version re-ran the whole check from
+    /// `applicationDidBecomeActive`, so declining once meant getting the
+    /// identical alert every single time the app was activated, forever. The
+    /// entry is cleared again as soon as the permission is seen granted, so
+    /// revoking it later still earns one fresh prompt.
+    static func isPermissionPromptDeclined(_ permission: ShakePermission) -> Bool {
+        declinedPermissionPrompts.contains(permission.rawValue)
+    }
+
+    static func setPermissionPromptDeclined(_ declined: Bool, for permission: ShakePermission) {
+        var stored = declinedPermissionPrompts
+        if declined {
+            guard stored.insert(permission.rawValue).inserted else { return }
+        } else {
+            guard stored.remove(permission.rawValue) != nil else { return }
+        }
+        defaults.set(Array(stored), forKey: Key.declinedPermissionPrompts)
+    }
+
+    private static var declinedPermissionPrompts: Set<String> {
+        Set(defaults.stringArray(forKey: Key.declinedPermissionPrompts) ?? [])
     }
 
     /// Custom staging root, if the user picked one — nil means the default
