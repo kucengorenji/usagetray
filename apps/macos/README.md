@@ -15,11 +15,19 @@ The Xcode project (`DropoverClone.xcodeproj`) is generated from `project.yml` an
 
 ## Building
 
+Once, before the first build — so the permission grants survive later rebuilds (see [Permissions](#permissions)):
+
+```sh
+./scripts/create-signing-cert.sh
+```
+
+Then, any time:
+
 ```sh
 ./build.sh
 ```
 
-This generates the Xcode project (if missing), builds a Release build via `xcodebuild`, and ad-hoc code-signs the result with a **stable bundle identifier** (`com.mikelrisyad.dropover-clone`) at `build/DropoverClone.app`. The stable identifier matters: it's what keeps the Accessibility permission grant (see below) from resetting every time you rebuild.
+This generates the Xcode project (if missing), builds a Release build via `xcodebuild`, and code-signs the result at `build/DropoverClone.app` with a **stable bundle identifier** (`com.mikelrisyad.dropover-clone`) and the local signing certificate above — falling back to an ad-hoc signature, with a warning, if that certificate doesn't exist.
 
 ```sh
 open build/DropoverClone.app
@@ -49,37 +57,70 @@ swiftformat --lint .   # add --lint to preview, drop it to apply
 
 ## Permissions
 
-On first launch, the app needs **two separate** permissions for the shake gesture to work — it's implemented as a `CGEventTap`, which needs both, and is silently inert (no crash, no error) with either one missing:
+The **shake gesture** needs **two separate** permissions — it's implemented as a `CGEventTap`, which needs both, and is silently inert (no crash, no error) with either one missing:
 
 1. **Accessibility** (System Settings → Privacy & Security → Accessibility)
-2. **Input Monitoring** (System Settings → Privacy & Security → Input Monitoring) — a distinct TCC category from Accessibility, specifically required for a `CGEventTap` to actually receive events, not just Accessibility trust
+2. **Input Monitoring** (System Settings → Privacy & Security → Input Monitoring) — a distinct TCC category, specifically required for a `CGEventTap` to actually *receive* events, not just be trusted
 
-The app shows an onboarding alert for each, one at a time (Accessibility first), with a button straight to the right pane; no relaunch is needed, switching back to the app after granting each is enough.
+The app asks for each one at most **once per launch**, and remembers a "Later" across launches rather than nagging. Once dismissed, the way back is the menu bar icon (which shows a "⚠️ Shake needs …" item while anything is missing) or **Settings → Permissions**, which shows live status and a Grant… button for each. Granting is picked up within a couple of seconds without switching back to the app or relaunching.
 
-The **hotkey** (Option+Space by default, rebindable in Settings) needs *neither* — it's registered via the Carbon Event Manager (`RegisterEventHotKey`), which works without any special permission and, unlike `NSEvent`-based approaches, can actually consume the keypress instead of leaking it through to whatever app is focused.
+**Run `./scripts/create-signing-cert.sh` once**, before anything else. macOS keys TCC grants to the app's *code identity*, and an ad-hoc signature (`codesign --sign -`) has no certificate behind it — the identity reduces to the code hash, which changes on every single rebuild, revoking both permissions every time you build. The script creates a local self-signed code-signing certificate (no paid Apple Developer account, never leaves this Mac); `build.sh` uses it automatically when it exists and falls back to ad-hoc with a warning when it doesn't. After the first signed build, remove the old Dropover Clone entries from both permission lists and grant them once more — the change of identity makes it a new app to macOS, and that's the last time you'll have to.
+
+Neither the **hotkey** (⌥Space by default, rebindable in Settings) nor the **menu bar / notch drop targets** need any permission at all. The hotkey is registered via the Carbon Event Manager (`RegisterEventHotKey`), which — unlike `NSEvent`-based approaches — can actually consume the keypress instead of leaking it through to whatever app is focused; the drop targets are ordinary AppKit drag destinations.
 
 ## Using it
 
+The shelf has two states. It opens **collapsed** — a small square card with a ✕ at the top left, an actions menu (⌄) at the top right, a grab bar between them, your items fanned in the middle, and a pill along the bottom ("5 Documents ›") that **expands** it into the full detail view: every item as a grid (or a list), with whatever's selected called out in the header.
+
 | Action | How |
 |---|---|
-| Summon/hide the shelf | Shake the cursor while holding a mouse button down (shaking with nothing held does nothing, by design — but any button held counts, not strictly "dragging a real file", see the design notes below), or press **⌥Space** any time |
-| Stage something | Drag a file, folder, text selection, image, or link onto the shelf |
-| Take something out | Drag a row out to Finder/Mail/Slack/a browser |
-| Move the shelf | Drag the empty header space between the shelf name and its buttons |
-| Select a row | Click it (Quick Look starts from whatever's selected) |
-| Multi-select | ⌘-click to toggle a row, ⇧-click to select a range |
-| Preview | Select a row, press **Space** (Quick Look) |
-| Rename | Right-click a row → Rename… |
-| Reveal / Open / Copy / Move to Folder / Share (AirDrop etc.) | Right-click a row |
-| Remove | Hover a row → ✕ (just that row), or right-click → Remove from Shelf (the whole selection, if more than one row is selected) |
-| Compress everything | Footer "ZIP" button, or drag the shelf's own header icon out (bundles the contents into a zip on the fly) |
-| Copy everything to the clipboard | Footer "Copy All" button |
-| Pin a shelf | Pin icon in the header — keeps it open and excludes it from the next shake, which opens a *new* shelf instead (this is how multiple shelves exist at once) |
-| Rename a shelf | Double-click its name in the header |
-| Close a shelf | ✕ in the header (also unpins it) |
+| Summon the shelf | Shake the cursor while holding a mouse button down (shaking with nothing held does nothing, by design — see the design notes), or press **⌥Space** any time |
+| Open a shelf from anywhere else | Drop files onto the **menu bar icon**, or onto the **notch** — each opens a *new* shelf with what you dropped. Both switchable in Settings → Shelf Activation |
+| Stage something | Drag a file, folder, text selection, image, or link onto the shelf, in either state |
+| Expand / collapse | The "N Documents ›" pill, and the ‹ button in the expanded header |
+| Grid or list | The two buttons in the expanded header |
+| Take something out | Drag an item out to Finder/Mail/Slack/a browser. The shelf gets out of the way afterwards — hold **⇧** while dragging to keep it open |
+| Take the whole shelf | Drag the fanned stack on the collapsed card (bundles the contents into a zip on the fly) |
+| Move the shelf | Drag the grab bar at the top |
+| Select | Click an item; **⌘-click** toggles one, **⇧-click** selects a range |
+| Preview | Select something, press **Space** (Quick Look) |
+| Reveal / Open / Rename / Copy / Move to Folder / Share (AirDrop etc.) | Right-click an item |
+| Remove | Hover an item → ✕ (just that one), or right-click → Remove from Shelf (the whole selection, if more than one is selected) |
+| Empty the shelf without closing it | **⌥-click** the ✕ |
+| Copy All / Compress to ZIP / Clear / Pin / Rename Shelf | The ⌄ actions menu |
+| Pin a shelf | ⌄ → Pin Shelf — keeps it open and excludes it from the next shake, which opens a *new* shelf instead (this is how multiple shelves exist at once) |
+| Close a shelf | ✕ (also unpins it) |
 | Quit / Settings / manual toggle | Menu bar icon (left-click toggles the default shelf, right-click for the menu) |
 
-Settings (Menu bar icon → Settings…) covers: Launch at Login, the hotkey combo (click Record, then press the combo you want), shake enable/sensitivity, and where items get staged.
+Settings (Menu bar icon → Settings…) covers: Launch at Login, the hotkey combo (click Record, then press the combo you want), the menu bar and notch drop targets, permission status, shake enable/sensitivity, and where items get staged.
+
+## Feature parity with Dropover
+
+Measured against [Dropover's tips](https://dropoverapp.com/tips) and the feature list on its overview page. This is a clone of the core interaction, not of the product.
+
+| Dropover feature | Status | Notes |
+|---|---|---|
+| Shake to open a shelf | ✅ | Both axes, sensitivity slider in Settings |
+| Keyboard shortcut to open a shelf | ✅ | ⌥Space, rebindable |
+| Drop to menu bar (Tip #1) | ✅ | Opens a new shelf |
+| Drop to notch (Tip #2) | ✅ | Notched displays only; toggle in Settings |
+| Select multiple files (Tip #8) | ✅ | ⌘-click and ⇧-click |
+| Keep shelf open while dragging out (Tip #10) | ✅ | Hold ⇧ |
+| Pin shelves (Tip #11) | ⚠️ Partial | Pinning works; pinned shelves aren't listed in the menu bar, and only the default shelf survives a relaunch |
+| Clear a shelf (Tip #13) | ✅ | ⌥-click the ✕ |
+| Quick Look | ✅ | Space, via `QLPreviewPanel` |
+| Built-in file actions | ⚠️ Partial | ZIP and OCR yes; image resizing no |
+| Share to Mail/Messages/AirDrop | ✅ | The system share sheet |
+| Clipboard support | ⚠️ Partial | Copy All / Copy yes; "new shelf from clipboard" (⌥⇧A, Tip #3) no |
+| Copy vs. move on drag out (Tip #9) | ❌ | Always copies |
+| Dock shelves to a screen edge (Tip #12) | ❌ | |
+| Recent shelves, shelf switcher (Tip #7) | ❌ | |
+| Watched folders (Tip #6) | ❌ | |
+| Custom scripts / actions (Tip #14) | ❌ | |
+| Terminal + Shortcuts integration (Tips #4, #5) | ❌ | No URL scheme, Shortcuts actions, share extension or Services entry |
+| Dropover Cloud, S3/Drive/OneDrive uploads | ❌ | Out of scope — this app never talks to a network |
+| Desktop widgets, Alfred/Raycast extensions | ❌ | |
+| Colour-coded shelves, app exclusions, localisation | ❌ | |
 
 ## Architecture
 
@@ -92,19 +133,31 @@ DropoverClone/
 │   ├── ShelfStore.swift       @Published items for one shelf; dedup, persistence, staging
 │   └── ShelfManager.swift     owns every open shelf (ManagedShelf); shake/pin logic
 ├── Views/
-│   ├── ShelfView.swift        the shelf's SwiftUI content
-│   ├── ShelfItemRow.swift     one row: selection, context menu, drag-out
+│   ├── ShelfView.swift        the shelf card: switches states, owns selection + drop handling
+│   ├── ShelfCollapsedView.swift  the small square card (default state)
+│   ├── ShelfDetailView.swift     the expanded grid/list view
+│   ├── ShelfItemTile.swift    one item as a grid tile
+│   ├── ShelfItemRow.swift     one item as a list row
+│   ├── ShelfItemInteractions.swift  tap/context-menu/drag shared by tile and row
+│   ├── ShelfItemSummary.swift  "11 Images", "Selected: 3 · 22,3 MB" — pure, unit-tested
+│   ├── ShelfActionsMenu.swift  the ⌄ menu (pin, rename, Copy All, ZIP, clear, close)
+│   ├── ShelfChrome.swift      sizes, round buttons, grab bar, summary pill
+│   ├── ShelfDropLoader.swift  turns providers/pasteboards into ShelfItems, in drag order
+│   ├── DropTargetView.swift   drag destination for the menu bar icon and the notch
 │   ├── SettingsView.swift     the Settings scene's content
 │   ├── HotkeyRecorderView.swift  small NSViewRepresentable for capturing a key combo
 │   └── WindowDragHandle.swift    small NSViewRepresentable for repositioning the shelf
 ├── Panels/
-│   └── FloatingPanel.swift    the borderless NSPanel that hosts a ShelfView; Quick Look glue
+│   └── FloatingPanel.swift    the borderless NSPanel that hosts a ShelfView; placement,
+│                              resize animation, Quick Look glue
 ├── Services/
 │   ├── GlobalHotkeyManager.swift     Carbon RegisterEventHotKey wrapper
 │   ├── CursorShakeDetector.swift     AppKit event glue for the shake gesture
 │   ├── ShakeGestureRecognizer.swift  the shake algorithm itself — pure, no AppKit, unit-tested
+│   ├── ShakePermission.swift         the two TCC permissions the gesture needs, as one type
 │   ├── AccessibilityPermission.swift wraps AXIsProcessTrusted
 │   ├── InputMonitoringPermission.swift wraps CGPreflightListenEventAccess
+│   ├── NotchDropTarget.swift         the notch's drop window + notch geometry (unit-tested)
 │   ├── LaunchAtLogin.swift           wraps SMAppService.mainApp
 │   ├── AppPreferences.swift          UserDefaults-backed settings
 │   ├── ShelfStagingService.swift     copies dropped items into our own staging dir
@@ -116,7 +169,7 @@ DropoverClone/
 **Where things live on disk** (`~/Library/Application Support/DropoverClone/`):
 - `shelf.json` — the default shelf's persisted items (extra shelves created by shake/pin are session-only, not persisted)
 - `Staging/<item-uuid>/` — each staged item's own resilient copy
-- `Archives/` — zips created via the footer "ZIP" button or the header drag-as-zip
+- `Archives/` — zips created via the ⌄ menu's Compress to ZIP, or by dragging the collapsed card's stack out
 
 ## Design notes worth knowing before touching this code
 
@@ -126,11 +179,18 @@ DropoverClone/
 - **The shake detector is a `CGEventTap`, not `NSEvent.addGlobalMonitorForEvents`** — NSEvent monitors are only delivered while the run loop is in `.default` mode, and macOS switches to `NSEventTrackingRunLoopMode` for the duration of any active drag-and-drop session — exactly the state the app's core gesture (shake while holding a dragged file) needs to work in. `CursorShakeDetector`'s tap adds its run loop source to `.commonModes` specifically so it keeps receiving events through that mode switch; don't go back to NSEvent monitors here, they silently stop firing during a drag.
 - **The hotkey is Carbon, not `NSEvent.addGlobalMonitorForEvents`** — the NSEvent approach can only observe a keypress, not consume it, so it leaked through to whatever app was focused. Unlike shake, the hotkey works regardless of whether a drag is in progress — it's a deliberate keypress, not a drag-based gesture.
 - **`FloatingPanel.isMovableByWindowBackground` is `false` on purpose** — with it on, dragging a row to drag an item *out* of the shelf kept getting interpreted as "drag the window" instead. Repositioning the shelf manually goes through `WindowDragHandle` instead — attached via `.background(...)` to a small grip icon in the header, using `NSWindow.performDrag(with:)`. It's deliberately attached to a small, explicitly-sized SwiftUI view rather than given a frame of its own (e.g. `.frame(maxWidth: .infinity, ...)`) — an `NSViewRepresentable` with no intrinsic content size and an unconstrained frame throws off the hosting content's fitting-size calculation (an earlier version did this and visibly inflated the whole header).
-- **`AppDelegate.checkShakePermissions()` guards against re-entrancy** — `showAccessibilityOnboarding`/`showInputMonitoringOnboarding` call `NSApp.activate(...)` before `runModal()`, which fires `applicationDidBecomeActive`, which also calls `checkShakePermissions()`. Without the `isCheckingShakePermissions` guard this re-enters mid-call (permission still ungranted, `shakeDetectorStarted` still false) and shows the exact same alert a second time before the first one's modal loop even starts.
-- **`build.sh`'s ad-hoc codesign uses a fixed identifier on purpose.** Accessibility grants in TCC are keyed by (roughly) code identity; an unsigned or inconsistently-signed rebuild resets the grant, which makes the shake gesture silently stop working after every rebuild if this ever regresses.
+- **`CGEvent.timestamp` is in mach absolute time units, not nanoseconds.** `CursorShakeDetector.seconds(fromMachTime:)` converts through `mach_timebase_info`; the obvious `/ 1_000_000_000.0` is only correct where the timebase is 1:1 (Intel). On Apple Silicon it's 125/3, so that division made every `dt` ~41.67× too small and defeated all three of the recognizer's time-based guards at once — the speed filter passed everything (and the Settings sensitivity slider did nothing observable), the 0.4s idle reset became ~9.6ms, and the 1.5s cooldown became ~36ms. Two earlier rounds of "fixing" the shake gating were chasing this. Don't reintroduce a bare division here.
+- **The click-outside dismissal acts on mouse *up*, not mouse down** — and only when the pointer barely moved. Dismissing on mouse down closed the shelf at the start of every drag that began anywhere else, which is every drag from Finder: the shelf disappeared before it could become a drop target at all.
+- **The shelf is placed *beside* the cursor (`PanelPlacement.beside`), never centred under it.** macOS draws the drag image down and to the right of the pointer, so a panel centred on the cursor appears underneath it — and starts out already drop-targeted, which flickers. The geometry is a pure function with tests, including one that sweeps the screen asserting the panel never covers the anchor.
+- **The notch drop window covers the notch and nothing more.** It sits above `.mainMenu` level, so any extra margin would swallow clicks on real menus; the notch itself is opaque hardware where a click can't land. The consequence is that a highlight drawn *in* that window would be invisible, which is why the drag indicator is a second window just below it, on screen only during a drag.
+- **Permission alerts are shown at most once per launch and never re-shown after a "Later"** (persisted). The old flow re-ran the whole check — alerts included — from `applicationDidBecomeActive`, so declining once meant getting the same alert on every activation forever; and because the alert calls `NSApp.activate(...)` before `runModal()`, it could re-enter and stack a second copy of itself. Everything that repeats now is a silent poll. If you add a permission, add it to `ShakePermission` rather than growing a third near-identical alert path.
+- **`build.sh` prefers a real signing identity over ad-hoc, and the identifier is fixed either way.** TCC keys grants to code identity; an ad-hoc signature has no certificate, so the identity comes down to the code hash and every rebuild revokes both permissions. `scripts/create-signing-cert.sh` creates the local self-signed certificate that fixes this.
 
 ## Known limitations
 
 - Extra shelves (spawned by shaking while the default shelf is pinned) don't survive quitting the app — only the default shelf is persisted. See `ShelfManager`'s doc comment for the reasoning.
+- Pinned shelves aren't listed in the menu bar the way Dropover's are, so a pinned shelf that's been closed can't be reopened from there.
 - Changing the staging directory in Settings takes effect after a restart; it doesn't migrate already-staged files for shelves that are currently open.
-- "Drag the whole shelf at once" is implemented as dragging the header icon, which lazily zips the shelf's contents — true multi-item drag (each row dragged simultaneously) would need the row list to be a SwiftUI `List` with a selection binding rather than the current hand-styled `ScrollView`/`LazyVStack`, which was judged a materially riskier rewrite than it was worth for this project's scope.
+- "Drag the whole shelf at once" is implemented as dragging the collapsed card's stack, which lazily zips the shelf's contents — true multi-item drag (each item dragged simultaneously) would need the item views to be a SwiftUI `List` with a selection binding rather than the current hand-styled grid/stack, which was judged a materially riskier rewrite than it was worth for this project's scope.
+- Dragging an item out always copies; Dropover's ⌥/⌘ copy-vs-move modifiers (Tip #9) aren't implemented.
+- The notch drop target only exists on a display that actually has a notch — there's no top-edge fallback for external monitors.
