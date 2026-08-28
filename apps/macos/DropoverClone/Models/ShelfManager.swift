@@ -81,6 +81,15 @@ final class ShelfManager {
         if let existing = shelves.last(where: { !$0.isPinned }) {
             return existing
         }
+        return createShelf()
+    }
+
+    /// Always a brand-new, session-only shelf, never a reused one — what the
+    /// menu bar and notch drop targets create. Dropping onto one of those is
+    /// an explicit "collect this somewhere new", unlike shake's "give me a
+    /// shelf", so it shouldn't land in whatever shelf happens to be open.
+    @discardableResult
+    func createShelf() -> ManagedShelf {
         let shelf = makeShelf(name: "Shelf \(nextShelfNumber)", persistent: false)
         nextShelfNumber += 1
         shelves.append(shelf)
