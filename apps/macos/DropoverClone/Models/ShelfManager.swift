@@ -1,12 +1,32 @@
 import AppKit
+import Combine
 import SwiftUI
+
+/// How the detail view lays its items out.
+enum ShelfViewMode: String {
+    case grid
+    case list
+}
 
 /// One open shelf: its own store, its own floating panel, and its own
 /// name/pin state.
 final class ManagedShelf: ObservableObject, Identifiable {
     let id = UUID()
     @Published var name: String
+    /// True once the user has renamed this shelf, so the detail header knows
+    /// to show that name instead of the generated "11 Images" summary.
+    @Published var hasCustomName: Bool = false
     @Published var isPinned: Bool = false
+    /// Collapsed card (the default) vs. the expanded detail view. The panel
+    /// resizes itself in response — see `ShelfManager.makeShelf`.
+    @Published var isExpanded: Bool = false
+    @Published var viewMode: ShelfViewMode = .grid
+    /// Set when a drag out of this shelf starts without Shift held, and
+    /// acted on by `AppDelegate` when the mouse comes back up (Dropover's
+    /// Tip #10: hold Shift to keep the shelf around after dragging out).
+    /// Deliberately not `@Published` — it's a one-shot handoff between two
+    /// event handlers, not view state.
+    var hidesAfterDragOut: Bool = false
     /// The full multi-selection (Cmd/Shift-click, see ShelfView.handleSelection).
     @Published var selectedItemIDs: Set<ShelfItem.ID> = []
     /// The most recently explicitly-clicked item — the anchor for Shift-click
@@ -14,6 +34,8 @@ final class ManagedShelf: ObservableObject, Identifiable {
     @Published var lastSelectedItemID: ShelfItem.ID?
     let store: ShelfStore
     private(set) var panel: FloatingPanel<ShelfView>!
+    /// Held here so the subscription dies with the shelf it drives.
+    fileprivate var cancellables: Set<AnyCancellable> = []
 
     init(name: String, store: ShelfStore) {
         self.name = name
@@ -145,6 +167,18 @@ final class ShelfManager {
             }
         )
         managed.attach(FloatingPanel(contentView: view))
+
+        // Expanding and collapsing changes the shelf's fixed size, and the
+        // panel has to follow. Driven from here rather than from inside
+        // ShelfView so the AppKit side stays out of the SwiftUI view, the
+        // same split the rest of this file already keeps.
+        managed.$isExpanded
+            .removeDuplicates()
+            .sink { [weak managed] expanded in
+                managed?.panel.animateResize(to: ShelfMetrics.size(expanded: expanded))
+            }
+            .store(in: &managed.cancellables)
+
         return managed
     }
 }

@@ -284,6 +284,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self?.pendingClickOrigin = NSEvent.mouseLocation
         }
         let handleMouseUp: (NSEvent) -> Void = { [weak self] _ in
+            self?.hideShelvesAfterDragOut()
             self?.dismissPanelIfClickedOutside(endingAt: NSEvent.mouseLocation)
         }
 
@@ -299,6 +300,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             NSEvent.addGlobalMonitorForEvents(matching: mouseDownMask, handler: handleMouseDown),
             NSEvent.addGlobalMonitorForEvents(matching: mouseUpMask, handler: handleMouseUp)
         ].compactMap { $0 }
+    }
+
+    /// Dropover's Tip #10: after dragging items out, the shelf gets out of
+    /// the way — unless Shift was held, which keeps it around for dropping
+    /// the same items somewhere else too. `ShelfView` flags the shelf when
+    /// the drag starts; the hiding waits until the mouse comes back up,
+    /// because ordering the panel out mid-drag would cancel the very drag
+    /// session it was started for.
+    private func hideShelvesAfterDragOut() {
+        for shelf in shelfManager.shelves where shelf.hidesAfterDragOut {
+            shelf.hidesAfterDragOut = false
+            guard !shelf.isPinned else { continue }
+            shelf.panel?.orderOut(nil)
+        }
     }
 
     /// How far the pointer may travel between mouse down and mouse up and

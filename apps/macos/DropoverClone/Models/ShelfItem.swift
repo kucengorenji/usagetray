@@ -106,10 +106,22 @@ struct ShelfItem: Identifiable, Hashable, Codable {
         }
     }
 
-    var fileSizeDescription: String {
-        guard let url = resolvedURL, let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let size = attrs[.size] as? Int64
+    /// Size on disk of whatever this item resolves to, or nil for an item
+    /// with no file behind it (a text snippet, a link). Split out from
+    /// `fileSizeDescription` so totals can be summed — see
+    /// `ShelfItemSummary`.
+    var sizeInBytes: Int64? {
+        guard let url = resolvedURL,
+              let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attributes[.size] as? Int64
         else {
+            return nil
+        }
+        return size
+    }
+
+    var fileSizeDescription: String {
+        guard let size = sizeInBytes else {
             if let text = textContent {
                 return "\(text.count) chars"
             }
