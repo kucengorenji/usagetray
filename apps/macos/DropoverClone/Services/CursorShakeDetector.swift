@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import Darwin
 
 /// AppKit/CG glue around `ShakeGestureRecognizer`: feeds it live cursor
 /// samples and fires `onShakeDetected` on the main thread when it reports a
@@ -65,6 +66,33 @@ class CursorShakeDetector {
         return minSpeedRange.upperBound - CGFloat(clamped) * span
     }
 
+    /// Queried once — the timebase is fixed for the lifetime of the machine,
+    /// and this sits on the event-tap callback path.
+    private static let machTimebase: mach_timebase_info_data_t = {
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        return info
+    }()
+
+    /// Converts a `CGEvent.timestamp` into seconds.
+    ///
+    /// `CGEvent.timestamp` is in **mach absolute time units**, not
+    /// nanoseconds — this used to be a plain `/ 1_000_000_000.0`, which is
+    /// only correct where the timebase happens to be 1:1. On Apple Silicon
+    /// it's 125/3 (one tick ≈ 41.67ns), so every `dt` handed to the
+    /// recognizer came out ~41.67x too small: the speed filter was
+    /// effectively disabled (every move looked 41x faster than it was, so
+    /// the Settings sensitivity slider did nothing at all), the 0.4s idle
+    /// reset became ~9.6ms (so the reversal streak never reset and counted
+    /// unrelated moves together), and the 1.5s cooldown became ~36ms (so one
+    /// gesture could fire repeatedly). Pure and static so it's unit-testable
+    /// without an event tap.
+    static func seconds(fromMachTime raw: UInt64) -> TimeInterval {
+        let info = machTimebase
+        guard info.denom != 0 else { return TimeInterval(raw) / 1_000_000_000.0 }
+        return TimeInterval(raw) * TimeInterval(info.numer) / TimeInterval(info.denom) / 1_000_000_000.0
+    }
+
     func startMonitoring() {
         stopMonitoring()
 
@@ -113,10 +141,13 @@ class CursorShakeDetector {
     }
 
     private func handle(eventType: CGEventType, event: CGEvent) {
-        // macOS disables a tap it judges too slow to keep up with; the
-        // documented recovery is to re-enable it immediately, otherwise the
-        // gesture goes silently dead for the rest of the session.
-        if eventType == .tapDisabledByTimeout {
+        // macOS disables a tap it judges too slow to keep up with
+        // (.tapDisabledByTimeout), and can also disable it on the user's
+        // behalf (.tapDisabledByUserInput); the documented recovery for both
+        // is to re-enable it immediately, otherwise the gesture goes
+        // silently dead for the rest of the session.
+        if eventType == .tapDisabledByTimeout || eventType == .tapDisabledByUserInput {
+            Log.shake.warning("Event tap disabled by the system (\(String(describing: eventType), privacy: .public)) — re-enabling.")
             if let eventTap {
                 CGEvent.tapEnable(tap: eventTap, enable: true)
             }
@@ -132,7 +163,7 @@ class CursorShakeDetector {
         // computed separately, from a fresh NSEvent.mouseLocation, at the
         // moment the shelf is actually shown (FloatingPanel.showNearMouse).
         let position = event.location
-        let timestamp = TimeInterval(event.timestamp) / 1_000_000_000.0
+        let timestamp = Self.seconds(fromMachTime: event.timestamp)
 
         if recognizer.feed(position: position, timestamp: timestamp) {
             DispatchQueue.main.async { [weak self] in
