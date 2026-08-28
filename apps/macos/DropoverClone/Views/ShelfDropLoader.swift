@@ -30,6 +30,34 @@ enum ShelfDropLoader {
         }
     }
 
+    /// The same job for an AppKit drag, which arrives as a pasteboard rather
+    /// than as `NSItemProvider`s — the menu bar icon and notch targets are
+    /// plain `NSView`s, not SwiftUI `.onDrop`.
+    ///
+    /// The class order matters and mirrors `loadItem(from:)`'s branches: a
+    /// file drag also carries a string representation of its path, and a
+    /// link dragged out of a browser also carries its title, so asking for
+    /// URLs first is what keeps those from being staged as text snippets.
+    /// `completion` runs on the main queue.
+    static func loadItems(from pasteboard: NSPasteboard, completion: @escaping ([ShelfItem]) -> Void) {
+        // Read on a background queue: ShelfItem(image:) writes the PNG into
+        // the staging directory synchronously.
+        DispatchQueue.global(qos: .userInitiated).async {
+            let objects = pasteboard.readObjects(forClasses: [NSURL.self, NSString.self, NSImage.self]) ?? []
+            let items: [ShelfItem] = objects.compactMap { object in
+                switch object {
+                case let url as URL: ShelfItem(url: url)
+                case let text as String: ShelfItem(text: text)
+                case let image as NSImage: ShelfItem(image: image)
+                default: nil
+                }
+            }
+            DispatchQueue.main.async {
+                completion(items)
+            }
+        }
+    }
+
     /// Turns one dropped provider into a `ShelfItem`, calling `completion`
     /// exactly once — including with `nil` for a provider carrying nothing
     /// we can stage, which the caller's `DispatchGroup` depends on to

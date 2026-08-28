@@ -14,6 +14,8 @@ enum AppPreferences {
         static let shakeSensitivity = "shakeSensitivity"
         static let stagingDirectoryPath = "stagingDirectoryPath"
         static let declinedPermissionPrompts = "declinedPermissionPrompts"
+        static let dropToMenuBarEnabled = "dropToMenuBarEnabled"
+        static let dropToNotchEnabled = "dropToNotchEnabled"
     }
 
     static var hotkeyKeyCode: UInt32 {
@@ -41,6 +43,19 @@ enum AppPreferences {
     static var shakeSensitivity: Double {
         get { defaults.object(forKey: Key.shakeSensitivity) as? Double ?? 0.5 }
         set { defaults.set(min(max(newValue, 0), 1), forKey: Key.shakeSensitivity) }
+    }
+
+    /// Whether dropping onto the menu bar icon creates a new shelf.
+    static var dropToMenuBarEnabled: Bool {
+        get { defaults.object(forKey: Key.dropToMenuBarEnabled) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Key.dropToMenuBarEnabled) }
+    }
+
+    /// Whether dropping onto the notch creates a new shelf. Has no effect on
+    /// a screen without a notch — `NotchDropTarget` installs nothing there.
+    static var dropToNotchEnabled: Bool {
+        get { defaults.object(forKey: Key.dropToNotchEnabled) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Key.dropToNotchEnabled) }
     }
 
     /// Permissions the user dismissed with "Later" in the onboarding alert.

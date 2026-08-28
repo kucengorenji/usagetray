@@ -6,6 +6,8 @@ struct SettingsView: View {
     @State private var launchAtLoginError: String?
 
     @State private var shakeEnabled = AppPreferences.shakeEnabled
+    @State private var dropToMenuBarEnabled = AppPreferences.dropToMenuBarEnabled
+    @State private var dropToNotchEnabled = AppPreferences.dropToNotchEnabled
     @State private var shakeSensitivity = AppPreferences.shakeSensitivity
 
     @State private var stagingPath = (AppPreferences.stagingDirectoryOverride ?? ShelfStagingService.shared.root).path
@@ -33,6 +35,27 @@ struct SettingsView: View {
             Section("Hotkey") {
                 HotkeyRecorderControl()
                 Text("Click Record, then press the key combo you want.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+
+            Section("Shelf Activation") {
+                Toggle("Drop on the Menu Bar Icon", isOn: $dropToMenuBarEnabled)
+                    .onChange(of: dropToMenuBarEnabled) { newValue in
+                        AppPreferences.dropToMenuBarEnabled = newValue
+                    }
+
+                // Hidden rather than disabled on a Mac without a notch:
+                // there's nothing to explain, the target simply can't exist.
+                if NotchGeometry.notchedScreen != nil {
+                    Toggle("Drop on the Notch", isOn: $dropToNotchEnabled)
+                        .onChange(of: dropToNotchEnabled) { newValue in
+                            AppPreferences.dropToNotchEnabled = newValue
+                            NotchDropTarget.shared.refresh()
+                        }
+                }
+
+                Text("Each one opens a new shelf with whatever you dropped.")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }

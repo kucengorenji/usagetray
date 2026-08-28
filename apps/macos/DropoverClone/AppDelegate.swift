@@ -11,6 +11,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var pendingClickOrigin: NSPoint?
     private var settingsWindow: NSWindow?
     private var permissionPollTimer: Timer?
+    /// Held so it stays alive alongside the status item's button.
+    private var menuBarDropView: DropTargetView?
     /// Permissions already alerted about since launch — one alert each, at
     /// most, per run.
     private var promptedPermissions: Set<ShakePermission> = []
@@ -26,6 +28,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Setup Menu Bar Status Item
         setupStatusBar()
+
+        // Dropover's other two ways to start a shelf: drop onto the menu bar
+        // icon, or onto the notch. Neither needs any permission — they're
+        // ordinary AppKit drag destinations, not event taps.
+        startNotchDropTarget()
 
         // The hotkey is registered via Carbon RegisterEventHotKey, which
         // needs no special permission, so it can start immediately.
@@ -157,12 +164,46 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setupStatusBar() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let button = statusItem?.button {
-            button.image = NSImage(systemSymbolName: "tray.and.arrow.down.fill", accessibilityDescription: "Dropover Clone")
-            button.action = #selector(statusBarButtonClicked)
-            button.target = self
-            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        guard let button = statusItem?.button else { return }
+
+        button.image = NSImage(systemSymbolName: "tray.and.arrow.down.fill", accessibilityDescription: "Dropover Clone")
+        button.action = #selector(statusBarButtonClicked)
+        button.target = self
+        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+
+        // Drag destination laid over the button. Deliberately doesn't
+        // override any mouse handling: NSView's default forwards mouseDown
+        // to its next responder, which is the button itself, so left/right
+        // clicks keep reaching `statusBarButtonClicked` exactly as before.
+        let dropView = DropTargetView(frame: button.bounds)
+        dropView.autoresizingMask = [.width, .height]
+        dropView.isEnabled = { AppPreferences.dropToMenuBarEnabled }
+        dropView.onHighlightChange = { [weak button] highlighted in
+            button?.highlight(highlighted)
         }
+        dropView.onDrop = { [weak self] items in
+            guard let self, let frame = statusItem?.button?.window?.frame else { return }
+            presentNewShelf(with: items, at: NSPoint(x: frame.midX, y: frame.minY))
+        }
+        button.addSubview(dropView)
+        menuBarDropView = dropView
+    }
+
+    private func startNotchDropTarget() {
+        NotchDropTarget.shared.onDrop = { [weak self] items, anchor in
+            self?.presentNewShelf(with: items, at: anchor)
+        }
+        NotchDropTarget.shared.start()
+    }
+
+    /// Both non-shelf drop targets end here: a fresh shelf, populated with
+    /// what was dropped, hanging directly below whatever it was dropped on.
+    private func presentNewShelf(with items: [ShelfItem], at anchor: NSPoint) {
+        let shelf = shelfManager.createShelf()
+        for item in items {
+            shelf.store.add(item)
+        }
+        shelf.panel.show(near: anchor, placement: .below)
     }
 
     /// Rebuilt each time it's shown, so the permission warning below
