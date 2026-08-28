@@ -258,45 +258,9 @@ struct ShelfView: View {
     }
 
     private func handleIncomingDrop(providers: [NSItemProvider]) {
-        for provider in providers {
-            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                    if let url {
-                        DispatchQueue.main.async {
-                            store.add(ShelfItem(url: url))
-                        }
-                    }
-                }
-            } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-                // A web link (dragged from a browser's address bar, a link
-                // in a page, etc.) conforms to .url but not .fileURL. Without
-                // this branch it fell through to the plainText case below and
-                // was staged as a plain text snippet instead of a URL item —
-                // ShelfItemType.url was reachable in code but never actually
-                // produced.
-                _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                    if let url {
-                        DispatchQueue.main.async {
-                            store.add(ShelfItem(url: url))
-                        }
-                    }
-                }
-            } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
-                _ = provider.loadObject(ofClass: String.self) { text, _ in
-                    if let text {
-                        DispatchQueue.main.async {
-                            store.add(ShelfItem(text: text))
-                        }
-                    }
-                }
-            } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-                provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
-                    if let data, let img = NSImage(data: data) {
-                        DispatchQueue.main.async {
-                            store.add(ShelfItem(image: img))
-                        }
-                    }
-                }
+        ShelfDropLoader.loadItems(from: providers) { items in
+            for item in items {
+                store.add(item)
             }
         }
     }
@@ -392,10 +356,15 @@ struct ShelfView: View {
     /// whatever else is installed) for this item. Anchored to the shelf's
     /// own content view — SwiftUI doesn't expose a per-row NSView to anchor
     /// more precisely without a materially larger AppKit bridge.
+    ///
+    /// Anchors to *this shelf's* panel rather than `NSApp.keyWindow`: the
+    /// panel is a `.nonactivatingPanel`, so it usually isn't key at all and
+    /// that lookup returned nil — the guard failed and Share… silently did
+    /// nothing.
     private func share(_ item: ShelfItem) {
-        guard let url = item.resolvedURL, let contentView = NSApp.keyWindow?.contentView else { return }
+        guard let url = item.resolvedURL, let anchorView = shelf.panel?.contentView else { return }
         let picker = NSSharingServicePicker(items: [url])
-        picker.show(relativeTo: contentView.bounds, of: contentView, preferredEdge: .minY)
+        picker.show(relativeTo: anchorView.bounds, of: anchorView, preferredEdge: .minY)
     }
 
     private func copyAllItems() {

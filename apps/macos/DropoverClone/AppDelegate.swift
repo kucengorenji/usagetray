@@ -6,8 +6,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var statusBarMenu: NSMenu?
     let shelfManager = ShelfManager()
     private var shakeDetectorStarted = false
-    private var localClickOutsideMonitor: Any?
-    private var globalClickOutsideMonitor: Any?
+    private var clickOutsideMonitors: [Any] = []
+    /// Where the in-flight mouse press started, so a press-and-drag can be
+    /// told apart from a plain click — see `startClickOutsideMonitor`.
+    private var pendingClickOrigin: NSPoint?
     private var settingsWindow: NSWindow?
     private var isCheckingShakePermissions = false
 
@@ -161,19 +163,55 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// in another app requires a global monitor, which — like the shake
     /// detector — only fires once Accessibility is granted. Both are safe
     /// to install unconditionally; the global one is simply inert until then.
+    ///
+    /// Deliberately acts on mouse *up*, and only when the pointer barely
+    /// moved since mouse down. Dismissing on mouse down instead (the
+    /// previous behaviour) closed the shelf at the very start of every drag
+    /// that originated anywhere else — which is every drag from Finder, i.e.
+    /// exactly the gesture the shelf exists to receive. The shelf vanished
+    /// before it could ever become a drop target. Waiting for a stationary
+    /// mouse up keeps "click elsewhere to dismiss" working while leaving
+    /// press-and-drag alone.
     private func startClickOutsideMonitor() {
-        let handleClick: (NSEvent) -> Void = { [weak self] _ in
-            self?.dismissPanelIfClickedOutside()
+        let mouseDownMask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
+        let mouseUpMask: NSEvent.EventTypeMask = [.leftMouseUp, .rightMouseUp]
+
+        let handleMouseDown: (NSEvent) -> Void = { [weak self] _ in
+            self?.pendingClickOrigin = NSEvent.mouseLocation
         }
-        localClickOutsideMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
-            handleClick(event)
-            return event
+        let handleMouseUp: (NSEvent) -> Void = { [weak self] _ in
+            self?.dismissPanelIfClickedOutside(endingAt: NSEvent.mouseLocation)
         }
-        globalClickOutsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: handleClick)
+
+        clickOutsideMonitors = [
+            NSEvent.addLocalMonitorForEvents(matching: mouseDownMask) { event in
+                handleMouseDown(event)
+                return event
+            },
+            NSEvent.addLocalMonitorForEvents(matching: mouseUpMask) { event in
+                handleMouseUp(event)
+                return event
+            },
+            NSEvent.addGlobalMonitorForEvents(matching: mouseDownMask, handler: handleMouseDown),
+            NSEvent.addGlobalMonitorForEvents(matching: mouseUpMask, handler: handleMouseUp)
+        ].compactMap { $0 }
     }
 
-    private func dismissPanelIfClickedOutside() {
-        let location = NSEvent.mouseLocation
+    /// How far the pointer may travel between mouse down and mouse up and
+    /// still count as a click rather than a drag.
+    private static let clickSlop: CGFloat = 5
+
+    private func dismissPanelIfClickedOutside(endingAt location: NSPoint) {
+        let origin = pendingClickOrigin
+        pendingClickOrigin = nil
+
+        // No recorded press (the press happened before we started watching,
+        // or belonged to another session) — treat it as a drag and leave the
+        // shelf alone rather than guessing.
+        guard let origin else { return }
+        let travel = hypot(location.x - origin.x, location.y - origin.y)
+        guard travel <= Self.clickSlop else { return }
+
         // Don't fight the status item's own click handling — otherwise a
         // click on it while a shelf is open would close-then-reopen instead
         // of the plain toggle the user expects.
@@ -183,7 +221,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             // Pinned shelves are meant to stay open through exactly this
             // kind of incidental interaction elsewhere.
             guard !shelf.isPinned, let panel = shelf.panel, panel.isVisible else { continue }
-            guard !panel.frame.contains(location) else { continue }
+            guard !panel.frame.contains(location) && !panel.frame.contains(origin) else { continue }
             panel.orderOut(nil)
         }
     }

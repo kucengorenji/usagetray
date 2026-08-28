@@ -2,6 +2,67 @@ import AppKit
 import Quartz
 import SwiftUI
 
+/// Where a panel should sit relative to the point it's summoned from, and
+/// the geometry that follows from it. A standalone type rather than a nested
+/// one so it can hold the shared metrics (a generic class can't have static
+/// stored properties) and so the rules stay testable without specialising
+/// `FloatingPanel` on some arbitrary content type.
+enum PanelPlacement {
+    /// Alongside the point, never underneath it — for the cursor.
+    case beside
+    /// Hanging below the point — for the menu bar icon or the notch.
+    case below
+
+    /// Gap between the anchor point and the panel's nearest edge.
+    static let anchorGap: CGFloat = 20
+    /// Minimum breathing room between the panel and the screen's edges.
+    static let screenMargin: CGFloat = 10
+
+    /// Pure geometry, split out so the placement rules are unit-testable
+    /// without a real screen or a live panel.
+    ///
+    /// `.beside` deliberately puts the panel *next to* the anchor rather than
+    /// centred underneath it (what this used to do). The shelf's whole
+    /// purpose is to appear mid-drag, and a panel centred on the cursor is
+    /// both covered by the drag image — which macOS renders down and to the
+    /// right of the pointer — and already under the pointer the instant it
+    /// appears, so it flickers straight into its drop-targeted state. Left of
+    /// the cursor keeps it clear of the drag image; it mirrors to the right
+    /// only when the left side has no room.
+    func origin(anchor: NSPoint, panelSize: NSSize, screenFrame: NSRect) -> NSPoint {
+        var x: CGFloat
+        var y: CGFloat
+
+        switch self {
+        case .beside:
+            x = anchor.x - Self.anchorGap - panelSize.width
+            if x < screenFrame.minX + Self.screenMargin {
+                x = anchor.x + Self.anchorGap
+            }
+            // Vertically centred on the anchor, so the shelf reads as
+            // sitting beside the pointer rather than above or below it.
+            y = anchor.y - (panelSize.height / 2)
+
+        case .below:
+            x = anchor.x - (panelSize.width / 2)
+            y = anchor.y - Self.anchorGap - panelSize.height
+        }
+
+        x = Self.clamp(x, min: screenFrame.minX + Self.screenMargin, max: screenFrame.maxX - panelSize.width - Self.screenMargin)
+        y = Self.clamp(y, min: screenFrame.minY + Self.screenMargin, max: screenFrame.maxY - panelSize.height - Self.screenMargin)
+
+        return NSPoint(x: x, y: y)
+    }
+
+    /// A screen smaller than the panel would give an inverted range, which
+    /// `min(max(...))` resolves silently but arbitrarily; pinning to the
+    /// lower bound keeps the panel's top-left corner on screen.
+    private static func clamp(_ value: CGFloat, min lower: CGFloat, max upper: CGFloat) -> CGFloat {
+        guard upper > lower else { return lower }
+        return Swift.min(Swift.max(value, lower), upper)
+    }
+}
+
 /// Supplies the URLs (and current selection) a `FloatingPanel` should show
 /// in Quick Look — implemented by `ManagedShelf`.
 protocol QuickLookProviding: AnyObject {
@@ -70,26 +131,23 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
     /// actually is on, and resizes it to match the SwiftUI content's current
     /// ideal size (the shelf's height changes between empty/populated states).
     func showNearMouse() {
+        show(near: NSEvent.mouseLocation, placement: .beside)
+    }
+
+    /// Positions the panel relative to `point` (in screen coordinates) and
+    /// orders it front.
+    func show(near point: NSPoint, placement: PanelPlacement = .beside) {
         // A torn-down panel (see teardownContent()) has nothing left to show;
         // ShelfManager also drops it from `shelves` when that happens, so
         // this only guards against a stray reference someone still holds.
         guard let hostingView else { return }
 
-        let mouseLoc = NSEvent.mouseLocation
-        let screenFrame = screen(containing: mouseLoc)?.visibleFrame
+        let screenFrame = screen(containing: point)?.visibleFrame
             ?? NSScreen.main?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
 
         setContentSize(hostingView.fittingSize)
-
-        var targetX = mouseLoc.x - (frame.width / 2)
-        var targetY = mouseLoc.y - frame.height - 20
-
-        // Keep window within screen bounds
-        targetX = max(screenFrame.minX + 10, min(targetX, screenFrame.maxX - frame.width - 10))
-        targetY = max(screenFrame.minY + 10, min(targetY, screenFrame.maxY - frame.height - 10))
-
-        setFrameOrigin(NSPoint(x: targetX, y: targetY))
+        setFrameOrigin(placement.origin(anchor: point, panelSize: frame.size, screenFrame: screenFrame))
 
         // orderFrontRegardless(), not NSApp.activate(): this panel is a
         // .nonactivatingPanel by design (so it never steals focus from the
