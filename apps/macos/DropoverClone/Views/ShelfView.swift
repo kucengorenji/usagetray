@@ -1,9 +1,14 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// The shelf itself: a card that switches between its collapsed and expanded
+/// states, owns the selection, and runs every action that touches the store.
+///
+/// Both states share this one drop target and this one card treatment, so
+/// dropping onto a shelf behaves identically whichever way it's being shown.
 struct ShelfView: View {
-    // Two separate ObservedObjects on purpose: `shelf` drives the name/pin
-    // controls, `store` drives the item list. A single @ObservedObject only
+    // Two separate ObservedObjects on purpose: `shelf` drives the header and
+    // selection, `store` drives the item list. A single @ObservedObject only
     // re-renders on *its own* objectWillChange, so subscribing to just
     // `shelf` would miss every change to `shelf.store.items`.
     @ObservedObject var shelf: ManagedShelf
@@ -24,237 +29,123 @@ struct ShelfView: View {
         store.items
     }
 
+    private var cornerRadius: CGFloat {
+        ShelfMetrics.cornerRadius(expanded: shelf.isExpanded)
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            // Header Bar
-            HStack {
-                Group {
-                    if items.isEmpty {
-                        Image(systemName: "tray.and.arrow.down.fill")
-                    } else {
-                        // Dragging the header icon bundles every item into a
-                        // zip on demand — the practical equivalent of "drag
-                        // the whole shelf at once" without needing a SwiftUI
-                        // List/multi-item-drag rewrite of this hand-styled
-                        // row layout. registerFileRepresentation's load
-                        // handler runs lazily (and off the main thread),
-                        // only once the destination actually accepts the
-                        // drop, so starting the drag itself never blocks on
-                        // building the archive.
-                        let capturedItems = items
-                        let capturedShelfName = shelf.name
-                        Image(systemName: "tray.and.arrow.down.fill")
-                            .help("Drag to take the whole shelf as one zip")
-                            .onDrag { () -> NSItemProvider in
-                                let provider = NSItemProvider()
-                                provider.suggestedName = "\(capturedShelfName).zip"
-                                provider.registerFileRepresentation(
-                                    forTypeIdentifier: UTType.zip.identifier,
-                                    fileOptions: [],
-                                    visibility: .all
-                                ) { completion in
-                                    DispatchQueue.global(qos: .userInitiated).async {
-                                        do {
-                                            let fileURLs = capturedItems.compactMap { $0.type == .url ? nil : $0.resolvedURL }
-                                            guard !fileURLs.isEmpty else {
-                                                throw NSError(domain: "DropoverClone", code: 400, userInfo: [NSLocalizedDescriptionKey: "No file items to compress"])
-                                            }
-                                            let zipURL = try InstantActionsService.compressSync(fileURLs: fileURLs)
-                                            completion(zipURL, false, nil)
-                                        } catch {
-                                            completion(nil, false, error)
-                                        }
-                                    }
-                                    return nil
-                                }
-                                return provider
-                            }
-                    }
-                }
-                .foregroundColor(.accentColor)
-                .font(.system(size: 14, weight: .bold))
-
-                if isEditingName {
-                    TextField("Shelf name", text: $shelf.name, onCommit: { isEditingName = false })
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 13, weight: .semibold))
-                } else {
-                    Text(shelf.name)
-                        .font(.system(size: 13, weight: .semibold))
-                        .help("Double-click to rename")
-                        .onTapGesture(count: 2) { isEditingName = true }
-                }
-
-                if !items.isEmpty {
-                    Text("(\(items.count))")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-
-                Spacer()
-
-                // A small, boundedly-sized grip — WindowDragHandle is
-                // attached via .background(), which sizes it to match this
-                // icon's own rendered bounds rather than asking it for an
-                // intrinsic size of its own. An earlier version applied
-                // .frame(maxWidth: .infinity, maxHeight: .infinity) directly
-                // to the NSViewRepresentable instead, which had no
-                // intrinsic size to report and threw off the whole header's
-                // fitting-size calculation (visibly: an oversized header,
-                // and hit-testing that no longer lined up with what was
-                // drawn). Bounding it to a real view's size avoids that.
-                Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
-                    .font(.system(size: 9))
-                    .foregroundColor(.secondary.opacity(0.5))
-                    .padding(6)
-                    .background(WindowDragHandle())
-                    .help("Drag to move the shelf")
-
-                // Pinning excludes this shelf from shake/hotkey reuse, so a
-                // subsequent shake opens a fresh shelf instead of fighting
-                // over this one — that's what lets more than one shelf exist
-                // at once.
-                Button(action: { shelf.isPinned.toggle() }) {
-                    Image(systemName: shelf.isPinned ? "pin.fill" : "pin")
-                        .font(.system(size: 11))
-                        .foregroundColor(shelf.isPinned ? .accentColor : .secondary)
-                }
-                .buttonStyle(.plain)
-                .help(shelf.isPinned ? "Unpin this shelf" : "Pin this shelf (keeps it open; shake opens a new one)")
-
-                if !items.isEmpty {
-                    Button(action: { store.clear() }) {
-                        Image(systemName: "trash")
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Clear All Items")
-                }
-
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Close Shelf")
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(Color.primary.opacity(0.05))
-
-            Divider()
-                .opacity(0.3)
-
-            // Notification Status Toast if any
-            if let msg = statusMessage {
-                HStack {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundColor(.green)
-                    Text(msg)
-                        .font(.system(size: 11))
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Color.green.opacity(0.15))
-                .transition(.move(edge: .top).combined(with: .opacity))
-            }
-
-            // Content Body
-            if items.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "arrow.down.doc.fill")
-                        .font(.system(size: 36))
-                        .foregroundColor(isDropTargeted ? .accentColor : .gray.opacity(0.6))
-
-                    Text("Drag & Drop Files Here")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(.primary.opacity(0.8))
-
-                    Text("Drop files, links, or text to stage them")
-                        .font(.system(size: 10))
-                        .foregroundColor(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.vertical, 30)
+        Group {
+            if shelf.isExpanded {
+                ShelfDetailView(
+                    shelf: shelf,
+                    items: items,
+                    isDropTargeted: isDropTargeted,
+                    actions: actions,
+                    isEditingName: $isEditingName,
+                    callbacks: callbacks(for:)
+                )
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 6) {
-                        ForEach(items) { item in
-                            ShelfItemRow(
-                                item: item,
-                                isSelected: shelf.selectedItemIDs.contains(item.id),
-                                onSelect: { action in handleSelection(of: item, action: action) },
-                                onDelete: {
-                                    store.remove(item)
-                                },
-                                onDeleteSelection: {
-                                    deleteSelectionOrJust(item)
-                                },
-                                onRename: { newName in
-                                    store.rename(item, to: newName)
-                                },
-                                onMoveToFolder: {
-                                    moveToFolder(item)
-                                },
-                                onShare: {
-                                    share(item)
-                                },
-                                onOCR: { text in
-                                    NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(text, forType: .string)
-                                    showStatus("Text extracted & copied to Clipboard!")
-                                }
-                            )
-                        }
-                    }
-                    .padding(8)
-                }
-            }
-
-            // Footer Instant Actions Bar
-            if !items.isEmpty {
-                Divider()
-                    .opacity(0.3)
-
-                HStack(spacing: 12) {
-                    // Copy All Action
-                    Button(action: copyAllItems) {
-                        Label("Copy All", systemImage: "doc.on.doc")
-                            .font(.system(size: 11))
-                    }
-                    .buttonStyle(.borderless)
-
-                    Spacer()
-
-                    // Compress to ZIP Action
-                    Button(action: compressToZip) {
-                        Label("ZIP", systemImage: "archivebox.fill")
-                            .font(.system(size: 11))
-                    }
-                    .buttonStyle(.borderless)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Color.primary.opacity(0.03))
+                ShelfCollapsedView(
+                    shelf: shelf,
+                    items: items,
+                    isDropTargeted: isDropTargeted,
+                    actions: actions,
+                    onCloseOrClear: closeOrClear,
+                    onDragStarted: noteDragStarted
+                )
             }
         }
-        .frame(width: 270, height: items.isEmpty ? 220 : 340)
-        .background(.ultraThinMaterial)
-        .cornerRadius(14)
+        .frame(width: ShelfMetrics.size(expanded: shelf.isExpanded).width, height: ShelfMetrics.size(expanded: shelf.isExpanded).height)
+        .background(.regularMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(isDropTargeted ? Color.accentColor : Color.primary.opacity(0.15), lineWidth: isDropTargeted ? 2 : 1)
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(isDropTargeted ? Color.accentColor : Color.primary.opacity(0.08), lineWidth: isDropTargeted ? 2 : 1)
         )
-        // Drag & Drop Receiver Handler
+        .overlay(alignment: .bottom) {
+            if let statusMessage {
+                statusToast(statusMessage)
+            }
+        }
+        // Drag & Drop receiver — shared by both states.
         .onDrop(of: [.fileURL, .url, .plainText, .image], isTargeted: $isDropTargeted) { providers in
             handleIncomingDrop(providers: providers)
             return true
         }
+        // Matches FloatingPanel.animateResize's duration, so the content and
+        // the window it lives in change size together rather than the
+        // content snapping ahead of the frame.
+        .animation(.easeInOut(duration: 0.18), value: shelf.isExpanded)
         // Esc is handled by FloatingPanel.cancelOperation(_:); clicking
         // outside the panel is handled by AppDelegate's click-outside monitor.
+    }
+
+    private func statusToast(_ message: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundColor(.green)
+            Text(message)
+                .font(.system(size: 11))
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(.thickMaterial))
+        .padding(.bottom, 10)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    // MARK: - Wiring
+
+    private var actions: ShelfActions {
+        ShelfActions(
+            onRenameShelf: {
+                shelf.isExpanded = true // the name is only shown (and editable) in the detail header
+                isEditingName = true
+                shelf.hasCustomName = true
+            },
+            onCopyAll: copyAllItems,
+            onCompress: compressToZip,
+            onClear: { store.clear() },
+            onClose: onClose
+        )
+    }
+
+    private func callbacks(for item: ShelfItem) -> ShelfItemCallbacks {
+        ShelfItemCallbacks(
+            onSelect: { action in handleSelection(of: item, action: action) },
+            onDelete: { store.remove(item) },
+            onDeleteSelection: { deleteSelectionOrJust(item) },
+            onRename: { newName in store.rename(item, to: newName) },
+            onMoveToFolder: { moveToFolder(item) },
+            onShare: { share(item) },
+            onOCR: { text in
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+                showStatus("Text extracted & copied!")
+            },
+            onDragStarted: noteDragStarted
+        )
+    }
+
+    /// Dropover's Tip #10: dragging items out normally gets the shelf out of
+    /// the way afterwards, unless Shift is held — useful for dropping the
+    /// same items in several places. The hiding itself happens on mouse up,
+    /// in AppDelegate: ordering the panel out here, mid-drag, would pull the
+    /// rug out from under the drag session that just started.
+    private func noteDragStarted() {
+        shelf.hidesAfterDragOut = !NSEvent.modifierFlags.contains(.shift)
+    }
+
+    /// ⌥-click empties the shelf and keeps it open (Tip #13); a plain click
+    /// closes it.
+    private func closeOrClear() {
+        guard NSEvent.modifierFlags.contains(.option), !items.isEmpty else {
+            onClose()
+            return
+        }
+        store.clear()
+        showStatus("Shelf emptied")
     }
 
     private func handleIncomingDrop(providers: [NSItemProvider]) {
@@ -266,9 +157,9 @@ struct ShelfView: View {
     }
 
     /// Cmd/Shift-click semantics, matching Finder: plain click replaces the
-    /// selection with just this row; Cmd-click toggles this row without
-    /// touching the rest; Shift-click selects the contiguous range from the
-    /// last explicitly-clicked row (the "anchor") to this one.
+    /// selection with just this item; Cmd-click toggles it without touching
+    /// the rest; Shift-click selects the contiguous range from the last
+    /// explicitly-clicked item (the "anchor") to this one.
     private func handleSelection(of item: ShelfItem, action: SelectionAction) {
         switch action {
         case .replace:
@@ -297,7 +188,7 @@ struct ShelfView: View {
         }
     }
 
-    /// If `item` is part of a multi-row selection, removes the whole
+    /// If `item` is part of a multi-item selection, removes the whole
     /// selection; otherwise just removes `item`.
     private func deleteSelectionOrJust(_ item: ShelfItem) {
         if shelf.selectedItemIDs.count > 1 && shelf.selectedItemIDs.contains(item.id) {
@@ -310,9 +201,9 @@ struct ShelfView: View {
         }
     }
 
-    /// Prompts for a destination folder and relocates the item's staged
-    /// file there, then removes it from the shelf — it's been moved out,
-    /// not just referenced. Only meaningful for `.file`/`.image` items.
+    /// Prompts for a destination folder and relocates the item's staged file
+    /// there, then removes it from the shelf — it's been moved out, not just
+    /// referenced. Only meaningful for `.file`/`.image` items.
     private func moveToFolder(_ item: ShelfItem) {
         guard item.type == .file || item.type == .image, let sourceURL = item.resolvedURL else { return }
 
@@ -337,7 +228,7 @@ struct ShelfView: View {
         }
     }
 
-    private static func uniqueDestination(forFilename filename: String, in directory: URL) -> URL {
+    static func uniqueDestination(forFilename filename: String, in directory: URL) -> URL {
         var candidate = directory.appendingPathComponent(filename)
         guard FileManager.default.fileExists(atPath: candidate.path) else { return candidate }
 
@@ -353,9 +244,7 @@ struct ShelfView: View {
     }
 
     /// Shows the standard macOS share sheet (Mail, Messages, AirDrop, and
-    /// whatever else is installed) for this item. Anchored to the shelf's
-    /// own content view — SwiftUI doesn't expose a per-row NSView to anchor
-    /// more precisely without a materially larger AppKit bridge.
+    /// whatever else is installed) for this item.
     ///
     /// Anchors to *this shelf's* panel rather than `NSApp.keyWindow`: the
     /// panel is a `.nonactivatingPanel`, so it usually isn't key at all and
@@ -369,26 +258,26 @@ struct ShelfView: View {
 
     private func copyAllItems() {
         InstantActionsService.shared.copyToPasteboard(items: items)
-        showStatus("Copied \(items.count) items to Clipboard!")
+        showStatus("Copied \(items.count) items!")
     }
 
     private func compressToZip() {
         // InstantActionsService guarantees this callback lands on the main
-        // thread, so no extra DispatchQueue.main.async wrapping is needed here.
+        // thread, so no extra DispatchQueue.main.async wrapping is needed.
         InstantActionsService.shared.compressToZip(items: items) { result in
             switch result {
             case let .success(zipURL):
                 store.add(ShelfItem(url: zipURL))
-                showStatus("Created ZIP: \(zipURL.lastPathComponent)")
-            case let .failure(err):
-                showStatus("Compression error: \(err.localizedDescription)")
+                showStatus("Created \(zipURL.lastPathComponent)")
+            case let .failure(error):
+                showStatus("Compression error: \(error.localizedDescription)")
             }
         }
     }
 
-    private func showStatus(_ msg: String) {
+    private func showStatus(_ message: String) {
         withAnimation {
-            statusMessage = msg
+            statusMessage = message
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
             withAnimation {

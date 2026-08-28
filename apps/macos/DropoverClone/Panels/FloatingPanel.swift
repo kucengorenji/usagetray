@@ -157,6 +157,39 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
         orderFrontRegardless()
     }
 
+    /// Animates between the collapsed card and the expanded detail view.
+    ///
+    /// Anchors the top-left corner so the shelf grows down and to the right
+    /// from where it already is, rather than appearing to jump, and re-clamps
+    /// afterwards so expanding near an edge doesn't push it off screen.
+    func animateResize(to contentSize: NSSize) {
+        guard isVisible else {
+            setContentSize(contentSize)
+            return
+        }
+
+        let currentFrame = frame
+        var target = NSRect(
+            x: currentFrame.minX,
+            y: currentFrame.maxY - contentSize.height,
+            width: contentSize.width,
+            height: contentSize.height
+        )
+
+        if let visibleFrame = screen?.visibleFrame {
+            target.origin.x = min(target.origin.x, visibleFrame.maxX - contentSize.width - PanelPlacement.screenMargin)
+            target.origin.x = max(target.origin.x, visibleFrame.minX + PanelPlacement.screenMargin)
+            target.origin.y = max(target.origin.y, visibleFrame.minY + PanelPlacement.screenMargin)
+            target.origin.y = min(target.origin.y, visibleFrame.maxY - contentSize.height - PanelPlacement.screenMargin)
+        }
+
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.18
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            animator().setFrame(target, display: true)
+        }
+    }
+
     func toggleNearMouse() {
         if isVisible {
             orderOut(nil)
