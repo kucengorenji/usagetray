@@ -1,0 +1,73 @@
+@testable import DropoverClone
+import SwiftUI
+import XCTest
+
+/// `PanelPlacement.origin(anchor:panelSize:screenFrame:)` is pure geometry,
+/// so the placement rules can be checked without a real screen or a live
+/// panel.
+final class FloatingPanelPlacementTests: XCTestCase {
+    private let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
+    private let panelSize = NSSize(width: 270, height: 340)
+
+    func testBesidePlacementSitsLeftOfTheAnchor() {
+        let anchor = NSPoint(x: 800, y: 500)
+        let origin = PanelPlacement.beside.origin(anchor: anchor, panelSize: panelSize, screenFrame: screen)
+
+        XCTAssertEqual(origin.x + panelSize.width, anchor.x - 20, accuracy: 0.001, "20pt gap to the left of the cursor")
+        XCTAssertEqual(origin.y + (panelSize.height / 2), anchor.y, accuracy: 0.001, "vertically centred on the cursor")
+    }
+
+    func testBesidePlacementNeverCoversTheAnchor() {
+        // The whole point of `.beside`: the cursor must stay outside the
+        // panel, so the shelf isn't hidden under the drag image and doesn't
+        // flicker into its drop-targeted state the moment it appears.
+        for x in stride(from: 0, through: 1440, by: 120) {
+            for y in stride(from: 0, through: 900, by: 120) {
+                let anchor = NSPoint(x: CGFloat(x), y: CGFloat(y))
+                let origin = PanelPlacement.beside.origin(anchor: anchor, panelSize: panelSize, screenFrame: screen)
+                let frame = NSRect(origin: origin, size: panelSize)
+                XCTAssertFalse(frame.contains(anchor), "panel covers the anchor at \(anchor)")
+            }
+        }
+    }
+
+    func testBesidePlacementMirrorsToTheRightWhenTheLeftHasNoRoom() {
+        let anchor = NSPoint(x: 60, y: 500)
+        let origin = PanelPlacement.beside.origin(anchor: anchor, panelSize: panelSize, screenFrame: screen)
+
+        XCTAssertEqual(origin.x, anchor.x + 20, accuracy: 0.001, "flips to the right of the cursor")
+    }
+
+    func testBelowPlacementHangsUnderTheAnchor() {
+        // What the menu bar icon and the notch use.
+        let anchor = NSPoint(x: 700, y: 880)
+        let origin = PanelPlacement.below.origin(anchor: anchor, panelSize: panelSize, screenFrame: screen)
+
+        XCTAssertEqual(origin.x + (panelSize.width / 2), anchor.x, accuracy: 0.001, "horizontally centred on the anchor")
+        XCTAssertEqual(origin.y + panelSize.height, anchor.y - 20, accuracy: 0.001, "20pt below the anchor")
+    }
+
+    func testPlacementStaysWithinTheScreenWithAMargin() {
+        for placement in [PanelPlacement.beside, .below] {
+            for anchor in [NSPoint(x: -200, y: -200), NSPoint(x: 1600, y: 1200), NSPoint(x: 0, y: 900)] {
+                let origin = placement.origin(anchor: anchor, panelSize: panelSize, screenFrame: screen)
+                let frame = NSRect(origin: origin, size: panelSize)
+
+                XCTAssertGreaterThanOrEqual(frame.minX, screen.minX + 10 - 0.001, "\(placement) at \(anchor)")
+                XCTAssertLessThanOrEqual(frame.maxX, screen.maxX - 10 + 0.001, "\(placement) at \(anchor)")
+                XCTAssertGreaterThanOrEqual(frame.minY, screen.minY + 10 - 0.001, "\(placement) at \(anchor)")
+                XCTAssertLessThanOrEqual(frame.maxY, screen.maxY - 10 + 0.001, "\(placement) at \(anchor)")
+            }
+        }
+    }
+
+    func testPanelTallerThanTheScreenPinsToTheLowerBound() {
+        // Degenerate range: clamping min > max would otherwise resolve
+        // arbitrarily and could push the panel's top-left off screen.
+        let oversized = NSSize(width: 2000, height: 1400)
+        let origin = PanelPlacement.beside.origin(anchor: NSPoint(x: 700, y: 400), panelSize: oversized, screenFrame: screen)
+
+        XCTAssertEqual(origin.x, screen.minX + 10, accuracy: 0.001)
+        XCTAssertEqual(origin.y, screen.minY + 10, accuracy: 0.001)
+    }
+}
