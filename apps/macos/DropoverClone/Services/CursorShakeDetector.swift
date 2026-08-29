@@ -23,9 +23,19 @@ class CursorShakeDetector {
     static let shared = CursorShakeDetector()
 
     var onShakeDetected: (() -> Void)?
+    /// Fired when the modifier-drag trigger opens a shelf. A separate
+    /// callback rather than reusing `onShakeDetected` so the two routes stay
+    /// distinguishable in logs and in the pipeline view.
+    var onModifierTriggered: (() -> Void)?
+    /// Whether the drag in progress started from one of our own shelves —
+    /// set by `ShelfView` when a drag out begins. The modifier trigger
+    /// ignores those, since a modifier held while dragging *out* already
+    /// means something else (Tip #10).
+    var isDraggingFromOwnShelf = false
     var isEnabled: Bool = AppPreferences.shakeEnabled
 
     private let recognizer = ShakeGestureRecognizer()
+    private let modifierTrigger = ModifierDragTrigger()
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
 
@@ -61,6 +71,11 @@ class CursorShakeDetector {
     private static let monitoredEventMask: CGEventMask =
         (1 << CGEventType.leftMouseDragged.rawValue)
             | (1 << CGEventType.rightMouseDragged.rawValue)
+            // Mouse-up carries no gesture information, but it is what marks
+            // the end of a drag — without it the modifier trigger's held-for
+            // timer would run on across separate drags.
+            | (1 << CGEventType.leftMouseUp.rawValue)
+            | (1 << CGEventType.rightMouseUp.rawValue)
 
     /// How many direction reversals inside the recognizer's window make a
     /// shake, at each end of the slider.
@@ -82,6 +97,16 @@ class CursorShakeDetector {
     /// it, so a gesture in progress isn't discarded.
     func applySensitivity(_ sensitivity: Double) {
         recognizer.configuration.requiredReversals = Self.requiredReversals(forSensitivity: sensitivity)
+    }
+
+    /// Live from Settings, like the sensitivity slider.
+    func applyModifierKey(_ key: ModifierDragTrigger.Key) {
+        modifierTrigger.configuration.key = key
+        modifierTrigger.reset()
+    }
+
+    var modifierTriggerOutcome: ModifierDragTrigger.Outcome {
+        modifierTrigger.lastOutcome
     }
 
     /// Pure so the mapping is testable without reaching into the recognizer.
@@ -180,6 +205,12 @@ class CursorShakeDetector {
         // behalf (.tapDisabledByUserInput); the documented recovery for both
         // is to re-enable it immediately, otherwise the gesture goes
         // silently dead for the rest of the session.
+        if eventType == .leftMouseUp || eventType == .rightMouseUp {
+            modifierTrigger.reset()
+            isDraggingFromOwnShelf = false
+            return
+        }
+
         if eventType == .tapDisabledByTimeout || eventType == .tapDisabledByUserInput {
             Log.shake.warning("Event tap disabled by the system (\(String(describing: eventType), privacy: .public)) — re-enabling.")
             if let eventTap {
@@ -200,6 +231,20 @@ class CursorShakeDetector {
         let timestamp = Self.seconds(fromEventTimestamp: event.timestamp)
 
         ShakeTraceRecorder.shared.record(position: position, timestamp: timestamp)
+
+        // Pulled into a local so the condition fits on one line: SwiftFormat
+        // wraps a long multi-clause `if` onto its own brace line and
+        // SwiftLint then objects to that brace.
+        let modifierFired = AppPreferences.modifierTriggerEnabled && modifierTrigger.feed(
+            flags: event.flags,
+            timestamp: timestamp,
+            isOwnDrag: isDraggingFromOwnShelf
+        )
+        if modifierFired {
+            DispatchQueue.main.async { [weak self] in
+                self?.onModifierTriggered?()
+            }
+        }
 
         let didFire = recognizer.feed(position: position, timestamp: timestamp)
         ShakeDiagnostics.shared.record(

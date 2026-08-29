@@ -14,6 +14,7 @@ enum ShakeStage: String, CaseIterable, Identifiable {
     case eventTap
     case eventsArriving
     case gestureRecognised
+    case modifierTrigger
 
     var id: String {
         rawValue
@@ -27,6 +28,7 @@ enum ShakeStage: String, CaseIterable, Identifiable {
         case .eventTap: "Event tap"
         case .eventsArriving: "Events arriving"
         case .gestureRecognised: "Gesture recognised"
+        case .modifierTrigger: "Hold-a-key trigger"
         }
     }
 
@@ -46,6 +48,8 @@ enum ShakeStage: String, CaseIterable, Identifiable {
             "Only mouse *drag* events count — shake is a mid-drag gesture, so a button has to be held."
         case .gestureRecognised:
             "Events are arriving but no sample clears the thresholds. Read the counters below."
+        case .modifierTrigger:
+            "The other way in: hold the key mid-drag. It needs no gesture recognition, so it works even when the one above doesn't."
         }
     }
 }
@@ -87,6 +91,8 @@ enum ShakePipeline {
         case .gestureRecognised:
             guard ShakeDiagnostics.shared.isRecording else { return .unknown }
             return diagnostics.fires > 0 ? .ok : .unknown
+        case .modifierTrigger:
+            return AppPreferences.modifierTriggerEnabled ? .ok : .blocked
         }
     }
 

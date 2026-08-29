@@ -6,6 +6,8 @@ struct SettingsView: View {
     @State private var launchAtLoginError: String?
 
     @State private var shakeEnabled = AppPreferences.shakeEnabled
+    @State private var modifierTriggerEnabled = AppPreferences.modifierTriggerEnabled
+    @State private var modifierTriggerKey = AppPreferences.modifierTriggerKey
     @State private var dropToMenuBarEnabled = AppPreferences.dropToMenuBarEnabled
     @State private var dropToNotchEnabled = AppPreferences.dropToNotchEnabled
     @State private var shakeSensitivity = AppPreferences.shakeSensitivity
@@ -40,6 +42,27 @@ struct SettingsView: View {
             }
 
             Section("Shelf Activation") {
+                Toggle("Hold a Key While Dragging", isOn: $modifierTriggerEnabled)
+                    .onChange(of: modifierTriggerEnabled) { newValue in
+                        AppPreferences.modifierTriggerEnabled = newValue
+                    }
+
+                Picker("Key", selection: $modifierTriggerKey) {
+                    ForEach(ModifierDragTrigger.Key.allCases) { key in
+                        Text(key.displayName).tag(key)
+                    }
+                }
+                .disabled(!modifierTriggerEnabled)
+                .onChange(of: modifierTriggerKey) { newValue in
+                    AppPreferences.modifierTriggerKey = newValue
+                    CursorShakeDetector.shared.applyModifierKey(newValue)
+                }
+
+                Text("Hold it for a moment mid-drag and a shelf opens. Unlike shake this recognises no gesture at all, so it keeps working when shake doesn't.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
                 Toggle("Drop on the Menu Bar Icon", isOn: $dropToMenuBarEnabled)
                     .onChange(of: dropToMenuBarEnabled) { newValue in
                         AppPreferences.dropToMenuBarEnabled = newValue
