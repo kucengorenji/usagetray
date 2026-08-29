@@ -4,13 +4,17 @@ The live task list. `PRD.md` says what we're building and what "done" means;
 `design.md` says how it's built and why. `TASKS.md` is the frozen historical
 log of T0.1–T4.6 and is not added to any more.
 
-**Status:** v2.0 · 2026-08-29 · branch `feature/foundation` · build clean ·
-153 tests green · lint clean · a pre-commit hook now enforces all three ·
+**Status:** v2.1 · 2026-08-29 · branch `feature/foundation` · build clean ·
+165 tests green · lint clean · a pre-commit hook now enforces all three ·
 PRD §7.1–§7.5 all met.
 
-**M1 and M2 complete, M3 complete.** The milestone that mattered most is met:
-**shake can be switched off entirely and the app stays fully usable**, which
-is the insurance four lost sessions argued for.
+**M1–M4 complete, and with them the whole P1 list.** This is the point the
+plan called "honestly a Dropover clone rather than the core of one".
+
+The milestone that mattered most is met: **shake can be switched off entirely
+and the app stays fully usable** — the insurance four lost sessions argued
+for. Remaining: M0 still needs hands on the keyboard (try it in use, and
+re-record the diagonal shake), then M5.
 
 **Definition of done, per task:** build succeeds + tests green + lint clean +
 surgical diff + one commit.
@@ -209,10 +213,10 @@ tip numbering.
       status-menu shelf list from T5.1.
 - [x] **T10.5 — New shelf from clipboard** (P1.11, Tip #3). The item
       initialisers and hotkey infrastructure already exist.
-- [ ] **T10.6 — Default shelf position** (P1.14): near cursor, four corners,
+- [x] **T10.6 — Default shelf position** (P1.14): near cursor, four corners,
       centre. `PanelPlacement` already holds the geometry; this is a
       preference and two more cases.
-- [ ] **T10.7 — Per-shelf keyboard actions** (P1.15). Dropover registers
+- [x] **T10.7 — Per-shelf keyboard actions** (P1.15). Dropover registers
       `close`, `quickLook`, `clearContents`, `copyContents`, `pasteContents`,
       `actionMenu`. We have Esc and Space; the rest is wiring.
 

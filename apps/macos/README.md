@@ -119,6 +119,13 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 
 Settings (Menu bar icon → Settings…) covers: Launch at Login, the hotkey combo (click Record, then press the combo you want), the menu bar and notch drop targets, permission status, shake enable/sensitivity, and where items get staged.
 
+## What's new in 2.1
+
+- **Shelves can appear in a fixed place** — any corner or the centre — instead
+  of following the cursor. Settings → Shelf Activation.
+- **Keyboard commands while a shelf is focused**: ⌘C copies it, ⌘V pastes into
+  it, ⌘⌫ clears it, alongside Space for Quick Look and Esc to close.
+
 ## What's new in 2.0
 
 - **A second way to open a shelf.** Hold ⌃ (or ⌥/⌘/⇧) while dragging and a
