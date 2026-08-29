@@ -185,6 +185,8 @@ class CursorShakeDetector {
         let position = event.location
         let timestamp = Self.seconds(fromEventTimestamp: event.timestamp)
 
+        ShakeTraceRecorder.shared.record(position: position, timestamp: timestamp)
+
         let didFire = recognizer.feed(position: position, timestamp: timestamp)
         ShakeDiagnostics.shared.record(
             outcome: recognizer.lastOutcome,
