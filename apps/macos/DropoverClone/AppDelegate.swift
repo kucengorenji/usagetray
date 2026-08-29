@@ -198,7 +198,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         dropView.onDrop = { [weak self] items in
             guard let self, let frame = statusItem?.button?.window?.frame else { return }
-            presentNewShelf(with: items, at: NSPoint(x: frame.midX, y: frame.minY))
+            presentDroppedItems(items, at: NSPoint(x: frame.midX, y: frame.minY))
         }
         button.addSubview(dropView)
         menuBarDropView = dropView
@@ -206,22 +206,38 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func startNotchDropTarget() {
         NotchDropTarget.shared.onDrop = { [weak self] items, anchor in
-            self?.presentNewShelf(with: items, at: anchor)
+            self?.presentDroppedItems(items, at: anchor)
         }
         NotchDropTarget.shared.start()
     }
 
-    /// Both non-shelf drop targets end here: a fresh shelf, populated with
-    /// what was dropped, hanging directly below whatever it was dropped on.
-    private func presentNewShelf(with items: [ShelfItem], at anchor: NSPoint) {
-        let shelf = shelfManager.createShelf()
+    /// Both non-shelf drop targets end here: the items land on the shelf you
+    /// already have, and a shelf is created only when there isn't one to add
+    /// to.
+    ///
+    /// These used to call `createShelf()` unconditionally, on the reasoning
+    /// that dropping onto the menu bar or the notch is an explicit "collect
+    /// this somewhere new". In use that's wrong: it means every single drop
+    /// starts another shelf, so adding three files one at a time leaves them
+    /// on three different shelves that then have to be hunted down. Reusing
+    /// matches what shake already does, and pinning stays the deliberate way
+    /// to say "keep this one, start me a new shelf" — which is the whole
+    /// point of pinning existing.
+    private func presentDroppedItems(_ items: [ShelfItem], at anchor: NSPoint) {
+        let shelf = shelfManager.summonShelf()
         for item in items {
             shelf.store.add(item)
         }
-        // So the hotkey and a later click on the menu bar icon reopen *this*
-        // shelf — the one now holding what was just dropped.
         shelfManager.markActive(shelf)
-        shelf.panel.show(near: anchor, placement: .below)
+
+        // A shelf that's already on screen stays where the user put it —
+        // yanking it under the menu bar just because that's where the drop
+        // landed would move it out from under them mid-workflow.
+        if shelf.panel.isVisible {
+            shelf.panel.orderFrontRegardless()
+        } else {
+            shelf.panel.show(near: anchor, placement: .below)
+        }
     }
 
     private func startHotkey() {

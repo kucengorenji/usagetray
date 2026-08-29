@@ -96,6 +96,17 @@ final class ShelfManager {
     private(set) var shelves: [ManagedShelf] = []
     private var nextShelfNumber = 2 // the default shelf is just "Shelf"
 
+    /// Where the default shelf persists to. Injectable purely so tests can
+    /// pass `nil`: the shared service writes to the *real*
+    /// ~/Library/Application Support/DropoverClone/shelf.json, so a test that
+    /// built a default shelf was reading — and overwriting — whatever the
+    /// user actually had on their shelf.
+    private let persistence: ShelfPersistenceService?
+
+    init(persistence: ShelfPersistenceService? = .shared) {
+        self.persistence = persistence
+    }
+
     /// The shelf the user last summoned or dropped onto.
     ///
     /// Without this, the three ways of asking for a shelf disagreed about
@@ -140,10 +151,13 @@ final class ShelfManager {
         return createShelf()
     }
 
-    /// Always a brand-new, session-only shelf, never a reused one — what the
-    /// menu bar and notch drop targets create. Dropping onto one of those is
-    /// an explicit "collect this somewhere new", unlike shake's "give me a
-    /// shelf", so it shouldn't land in whatever shelf happens to be open.
+    /// A brand-new, session-only shelf.
+    ///
+    /// Only reached through `summonShelf()` now — when every existing shelf
+    /// is pinned. The menu bar and notch drop targets used to call this
+    /// directly, on the reasoning that dropping there means "collect this
+    /// somewhere new"; in practice that started a shelf per drop and
+    /// scattered items across shelves nobody could find again.
     @discardableResult
     func createShelf() -> ManagedShelf {
         let shelf = makeShelf(name: "Shelf \(nextShelfNumber)", persistent: false)
@@ -187,7 +201,7 @@ final class ShelfManager {
     }
 
     private func makeShelf(name: String, persistent: Bool) -> ManagedShelf {
-        let store = ShelfStore(persistence: persistent ? .shared : nil)
+        let store = ShelfStore(persistence: persistent ? persistence : nil)
         let managed = ManagedShelf(name: name, store: store)
 
         let view = ShelfView(

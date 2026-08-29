@@ -13,9 +13,8 @@ final class ShelfSelectionPruningTests: XCTestCase {
     }
 
     private func makeShelfWithTwoItems() -> Fixture {
-        let manager = ShelfManager()
+        let manager = ShelfManager(persistence: nil)
         let shelf = manager.createDefaultShelf()
-        shelf.store.clear()
 
         let first = ShelfItem(text: "first")
         let second = ShelfItem(text: "second")
