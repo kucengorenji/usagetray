@@ -97,8 +97,26 @@ struct SettingsView: View {
                         CursorShakeDetector.shared.isEnabled = newValue
                     }
 
+                // The single most common first misunderstanding: shake is a
+                // *mid-drag* gesture, and waving the cursor with nothing held
+                // is deliberately ignored. It was only ever said in a code
+                // comment.
+                Text("Shake while you're dragging something. Waving the cursor on its own won't open a shelf.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Sensitivity")
+                    HStack {
+                        Text("Sensitivity")
+                        Spacer()
+                        // Says what the slider actually does, in the units it
+                        // works in. It spent its whole life until now mapped
+                        // onto a threshold nothing could feel.
+                        Text("\(CursorShakeDetector.requiredReversals(forSensitivity: shakeSensitivity)) direction changes")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
                     Slider(value: $shakeSensitivity, in: 0 ... 1)
                         .onChange(of: shakeSensitivity) { newValue in
                             AppPreferences.shakeSensitivity = newValue
