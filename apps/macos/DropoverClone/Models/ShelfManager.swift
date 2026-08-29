@@ -268,37 +268,50 @@ final class ShelfManager {
 
         let view = ShelfView(
             shelf: managed,
-            onClose: { [weak self, weak managed] in
-                // Closing releases a pin too: otherwise a pinned shelf
-                // hidden via its own close button would become unreachable
-                // (summonShelf() deliberately skips pinned shelves, and
-                // there's no separate shelf switcher to bring it back).
-                managed?.isPinned = false
-                if let managed {
-                    self?.noteClosing(managed)
-                }
-                managed?.panel.orderOut(nil)
-                // Deferred so this shelf's own close button finishes
-                // handling its tap before we potentially tear down the view
-                // hierarchy it's part of.
-                DispatchQueue.main.async {
-                    guard let managed else { return }
-                    self?.discardIfEmpty(managed)
-                }
-            },
-            onMoveToNewShelf: { [weak self, weak managed] moving in
-                guard let self, let managed else { return }
-                let destination = createShelf()
-                for item in moving {
-                    destination.store.add(item)
-                    managed.store.remove(item)
-                }
-                markActive(destination)
-                destination.panel.show(anchor: NSEvent.mouseLocation, contextual: .beside)
-            }
+            onClose: closeHandler(for: managed),
+            onMoveToNewShelf: moveHandler(from: managed)
         )
         managed.attach(FloatingPanel(contentView: view))
+        observe(managed)
+        return managed
+    }
 
+    /// Closing releases a pin too: otherwise a pinned shelf hidden via its
+    /// own close button would become unreachable — `summonShelf()`
+    /// deliberately skips pinned shelves.
+    private func closeHandler(for managed: ManagedShelf) -> () -> Void {
+        { [weak self, weak managed] in
+            managed?.isPinned = false
+            if let managed {
+                self?.noteClosing(managed)
+            }
+            managed?.panel.orderOut(nil)
+            // Deferred so this shelf's own close button finishes handling
+            // its tap before we potentially tear down the view hierarchy it
+            // is part of.
+            DispatchQueue.main.async {
+                guard let managed else { return }
+                self?.discardIfEmpty(managed)
+            }
+        }
+    }
+
+    private func moveHandler(from managed: ManagedShelf) -> ([ShelfItem]) -> Void {
+        { [weak self, weak managed] moving in
+            guard let self, let managed else { return }
+            let destination = createShelf()
+            for item in moving {
+                destination.store.add(item)
+                managed.store.remove(item)
+            }
+            markActive(destination)
+            destination.panel.show(anchor: NSEvent.mouseLocation, contextual: .beside)
+        }
+    }
+
+    /// The subscriptions that keep a shelf's panel, selection and saved copy
+    /// in step with its contents.
+    private func observe(_ managed: ManagedShelf) {
         // Expanding and collapsing changes the shelf's fixed size, and the
         // panel has to follow. Driven from here rather than from inside
         // ShelfView so the AppKit side stays out of the SwiftUI view, the
@@ -344,7 +357,5 @@ final class ShelfManager {
                 managed?.panel.animateResize(to: ShelfMetrics.size(expanded: expanded))
             }
             .store(in: &managed.cancellables)
-
-        return managed
     }
 }
