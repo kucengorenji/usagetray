@@ -75,12 +75,52 @@ struct ShelfItemInteractions: ViewModifier {
             }
             .onDrag {
                 callbacks.onDragStarted()
+                // Read at the moment the drag begins, which is the only point
+                // the modifier is meaningful — by the drop it may be released.
+                ShelfItemDrag.pendingOperation = DragOutOperation.current()
                 return ShelfItemDrag.provider(for: item)
             }
     }
 }
 
+/// Whether dragging an item out copies it or moves it.
+///
+/// Dropover keeps both as first-class file operations rather than a
+/// preference alone. The modifier is read when the drag *starts*: by the time
+/// it is dropped the key may already be released, and the destination app
+/// gets no say either way.
+enum DragOutOperation: String, CaseIterable, Identifiable {
+    case copy
+    case move
+
+    var id: String {
+        rawValue
+    }
+
+    var displayName: String {
+        switch self {
+        case .copy: "Copy — the item stays on the shelf"
+        case .move: "Move — the item leaves the shelf"
+        }
+    }
+
+    /// The default, plus the modifier that inverts it for one drag: ⌘ asks
+    /// for the opposite of whatever the preference says, matching how ⌥ and
+    /// ⌘ work in Finder.
+    static func current(
+        default preference: DragOutOperation = AppPreferences.dragOutOperation,
+        modifiers: NSEvent.ModifierFlags = NSEvent.modifierFlags
+    ) -> DragOutOperation {
+        guard modifiers.contains(.command) else { return preference }
+        return preference == .copy ? .move : .copy
+    }
+}
+
 enum ShelfItemDrag {
+    /// What the drag now in flight should do when it lands. Set as the drag
+    /// starts; read by the shelf once the mouse comes back up.
+    static var pendingOperation: DragOutOperation = .copy
+
     /// Enables drag-out to Finder, Mail, Slack, a browser. Files and images
     /// use `NSItemProvider(contentsOf:)` — a real file-backed representation
     /// with its UTI inferred from the extension — rather than wrapping a

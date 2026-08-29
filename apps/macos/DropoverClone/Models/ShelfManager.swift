@@ -69,6 +69,10 @@ final class ManagedShelf: ObservableObject, Identifiable {
     /// Deliberately not `@Published` — it's a one-shot handoff between two
     /// event handlers, not view state.
     var hidesAfterDragOut: Bool = false
+    /// Items whose drag out asked for a move — removed once the mouse comes
+    /// back up, never before, since ordering them away mid-drag would cancel
+    /// the drag session carrying them.
+    var itemsToRemoveAfterDragOut: Set<ShelfItem.ID> = []
     /// The full multi-selection (Cmd/Shift-click, see ShelfView.handleSelection).
     @Published var selectedItemIDs: Set<ShelfItem.ID> = []
     /// The most recently explicitly-clicked item — the anchor for Shift-click
