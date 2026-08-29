@@ -240,6 +240,51 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
         }
     }
 
+    /// Parks the shelf against an edge and slides it there.
+    func dock(to edge: ShelfDock.Edge) {
+        guard let visibleFrame = screen?.visibleFrame ?? NSScreen.main?.visibleFrame else { return }
+        let target = ShelfDock.dockedOrigin(
+            edge: edge,
+            panelSize: frame.size,
+            currentOrigin: frame.origin,
+            screenFrame: visibleFrame
+        )
+        animate(to: target)
+    }
+
+    /// Slides a docked shelf mostly off screen, leaving a strip to grab.
+    func retract(to edge: ShelfDock.Edge) {
+        guard let visibleFrame = screen?.visibleFrame ?? NSScreen.main?.visibleFrame else { return }
+        let target = ShelfDock.retractedOrigin(
+            edge: edge,
+            panelSize: frame.size,
+            currentOrigin: frame.origin,
+            screenFrame: visibleFrame
+        )
+        animate(to: target)
+    }
+
+    private func animate(to origin: NSPoint) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.22
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            animator().setFrameOrigin(origin)
+        }
+    }
+
+    /// The frame the shelf occupies while retracted, for hit-testing the
+    /// pointer against the strip that's left showing.
+    func retractedFrame(for edge: ShelfDock.Edge) -> NSRect? {
+        guard let visibleFrame = screen?.visibleFrame ?? NSScreen.main?.visibleFrame else { return nil }
+        let origin = ShelfDock.retractedOrigin(
+            edge: edge,
+            panelSize: frame.size,
+            currentOrigin: frame.origin,
+            screenFrame: visibleFrame
+        )
+        return NSRect(origin: origin, size: frame.size)
+    }
+
     func toggleNearMouse() {
         if isVisible {
             orderOut(nil)

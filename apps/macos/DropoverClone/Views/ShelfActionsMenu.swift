@@ -8,6 +8,7 @@ import SwiftUI
 struct ShelfActions {
     let onRenameShelf: () -> Void
     let onSetColour: (ShelfColour) -> Void
+    let onSetDock: (ShelfDock.Edge?) -> Void
     let onCopyAll: () -> Void
     let onCompress: () -> Void
     let onClear: () -> Void
@@ -39,6 +40,21 @@ struct ShelfActionsMenu: View {
                     } label: {
                         Text(shelf.colour == colour ? "✓ \(colour.displayName)" : colour.displayName)
                     }
+                }
+            }
+
+            // Parking a shelf against the side of the screen: out of the
+            // way, still droppable, one nudge from coming back.
+            Menu("Dock") {
+                Button(shelf.dockedEdge == .left ? "✓ Left edge" : "Left edge") {
+                    actions.onSetDock(.left)
+                }
+                Button(shelf.dockedEdge == .right ? "✓ Right edge" : "Right edge") {
+                    actions.onSetDock(.right)
+                }
+                if shelf.dockedEdge != nil {
+                    Divider()
+                    Button("Undock", action: { actions.onSetDock(nil) })
                 }
             }
 

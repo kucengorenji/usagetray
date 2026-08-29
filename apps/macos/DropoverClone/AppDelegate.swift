@@ -13,6 +13,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// Owns everything about whether the shake gesture has the permissions it
     /// needs — asking, remembering a "Later", noticing a revocation, polling.
     private let shakePermissions = ShakePermissionCoordinator()
+    /// Drives docked shelves pulling in and sliding back out.
+    private var dockRetractionTimer: Timer?
     /// Held so it stays alive alongside the status item's button.
     private var menuBarDropView: DropTargetView?
 
@@ -52,6 +54,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         startHotkey()
 
         startClickOutsideMonitor()
+        startDockRetractionTimer()
 
         // The shake gesture uses a CGEventTap, which needs both Accessibility
         // AND the separate Input Monitoring permission — either missing and
@@ -217,6 +220,30 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// before it could ever become a drop target. Waiting for a stationary
     /// mouse up keeps "click elsewhere to dismiss" working while leaving
     /// press-and-drag alone.
+    /// Any shelf that was just dragged snaps to an edge if it was let go
+    /// close enough to one.
+    private func snapDraggedShelves() {
+        for shelf in shelfManager.shelves where shelf.panel?.isVisible ?? false {
+            shelfManager.snapIfNearEdge(shelf)
+        }
+    }
+
+    /// Docked shelves pull themselves in when the pointer leaves, and slide
+    /// back out when it returns to their strip.
+    ///
+    /// Polled rather than driven by mouse-moved events: a global mouse-moved
+    /// monitor needs Accessibility, and docking has no business being one
+    /// more thing that stops working when a permission lapses.
+    private func startDockRetractionTimer() {
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            guard shelfManager.shelves.contains(where: { $0.dockedEdge != nil }) else { return }
+            shelfManager.updateRetraction(pointer: NSEvent.mouseLocation)
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        dockRetractionTimer = timer
+    }
+
     private func startClickOutsideMonitor() {
         let mouseDownMask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
         let mouseUpMask: NSEvent.EventTypeMask = [.leftMouseUp, .rightMouseUp]
@@ -227,6 +254,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let handleMouseUp: (NSEvent) -> Void = { [weak self] _ in
             self?.hideShelvesAfterDragOut()
             self?.dismissPanelIfClickedOutside(endingAt: NSEvent.mouseLocation)
+            // A shelf let go near an edge parks itself there.
+            self?.snapDraggedShelves()
         }
 
         clickOutsideMonitors = [
