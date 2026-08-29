@@ -65,7 +65,17 @@ final class ShakeGestureRecognizer {
             lastDirection = nil
         }
 
-        guard timestamp >= cooldownUntil else { return false }
+        guard timestamp >= cooldownUntil else {
+            // Drop the direction history as well as ignoring the sample.
+            // Returning early *before* updating `lastDirection` meant the
+            // first move accepted once the cooldown expired was compared
+            // against a direction from up to `cooldown` seconds earlier —
+            // an unrelated move, handed to the next gesture as a free
+            // reversal.
+            lastDirection = nil
+            reversals = 0
+            return false
+        }
 
         let dx = position.x - previous.x
         let dy = position.y - previous.y
