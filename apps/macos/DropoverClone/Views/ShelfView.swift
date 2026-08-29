@@ -14,15 +14,23 @@ struct ShelfView: View {
     @ObservedObject var shelf: ManagedShelf
     @ObservedObject var store: ShelfStore
     var onClose: () -> Void
+    /// Owned by `ShelfManager`, which is the only thing that can make a
+    /// shelf — the view shouldn't know how.
+    var onMoveToNewShelf: ([ShelfItem]) -> Void
 
     @State private var isDropTargeted = false
     @State private var statusMessage: String?
     @State private var isEditingName = false
 
-    init(shelf: ManagedShelf, onClose: @escaping () -> Void) {
+    init(
+        shelf: ManagedShelf,
+        onClose: @escaping () -> Void,
+        onMoveToNewShelf: @escaping ([ShelfItem]) -> Void = { _ in }
+    ) {
         self.shelf = shelf
         store = shelf.store
         self.onClose = onClose
+        self.onMoveToNewShelf = onMoveToNewShelf
     }
 
     private var items: [ShelfItem] {
@@ -134,6 +142,7 @@ struct ShelfView: View {
             onDeleteSelection: { deleteSelectionOrJust(item) },
             onRename: { newName in store.rename(item, to: newName) },
             onMoveToFolder: { moveToFolder(item) },
+            onMoveToNewShelf: { moveToNewShelf(item) },
             onShare: { share(item) },
             onOCR: { text in
                 NSPasteboard.general.clearContents()
@@ -239,6 +248,19 @@ struct ShelfView: View {
     /// Prompts for a destination folder and relocates the item's staged file
     /// there, then removes it from the shelf — it's been moved out, not just
     /// referenced. Only meaningful for `.file`/`.image` items.
+    /// Lifts an item — or the whole selection, if this item is part of one —
+    /// onto a shelf of its own. For splitting a pile that turned out to be
+    /// two errands.
+    ///
+    /// A move rather than a copy, because that is what the menu item says.
+    private func moveToNewShelf(_ item: ShelfItem) {
+        let moving = shelf.selectedItemIDs.count > 1 && shelf.selectedItemIDs.contains(item.id)
+            ? items.filter { shelf.selectedItemIDs.contains($0.id) }
+            : [item]
+
+        onMoveToNewShelf(moving)
+    }
+
     private func moveToFolder(_ item: ShelfItem) {
         guard item.type == .file || item.type == .image else { return }
 

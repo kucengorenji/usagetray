@@ -285,6 +285,16 @@ final class ShelfManager {
                     guard let managed else { return }
                     self?.discardIfEmpty(managed)
                 }
+            },
+            onMoveToNewShelf: { [weak self, weak managed] moving in
+                guard let self, let managed else { return }
+                let destination = createShelf()
+                for item in moving {
+                    destination.store.add(item)
+                    managed.store.remove(item)
+                }
+                markActive(destination)
+                destination.panel.show(anchor: NSEvent.mouseLocation, contextual: .beside)
             }
         )
         managed.attach(FloatingPanel(contentView: view))

@@ -22,6 +22,9 @@ struct ShelfItemCallbacks {
     let onDeleteSelection: () -> Void
     let onRename: (String) -> Void
     let onMoveToFolder: () -> Void
+    /// Lifts this item onto a shelf of its own — for splitting a collection
+    /// that turned out to be two errands.
+    let onMoveToNewShelf: () -> Void
     let onShare: () -> Void
     let onOCR: ((String) -> Void)?
     /// Fired when a drag out of the shelf begins, so the shelf can decide
@@ -69,6 +72,7 @@ struct ShelfItemInteractions: ViewModifier {
                 if item.type == .file || item.type == .image {
                     Button("Move to Folder…", action: callbacks.onMoveToFolder)
                 }
+                Button("Move to New Shelf", action: callbacks.onMoveToNewShelf)
                 Button("Share…", action: callbacks.onShare)
                 Divider()
                 Button("Remove from Shelf", role: .destructive, action: callbacks.onDeleteSelection)
