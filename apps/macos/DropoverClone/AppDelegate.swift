@@ -306,6 +306,32 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         shelf.panel.showNearMouse()
     }
 
+    /// Brings back what was on the last shelf that was closed.
+    @objc func reopenLastClosedShelf() {
+        guard let shelf = shelfManager.reopenLastClosed() else { return }
+        shelf.panel.showNearMouse()
+    }
+
+    @objc func closeAllShelves() {
+        shelfManager.closeAll()
+    }
+
+    /// A shelf holding whatever is on the clipboard right now.
+    @objc func newShelfFromClipboard() {
+        ShelfDropLoader.loadItems(from: NSPasteboard.general) { [weak self] items in
+            guard let self, !items.isEmpty else {
+                NSSound.beep()
+                return
+            }
+            let shelf = shelfManager.createShelf()
+            for item in items {
+                shelf.store.add(item)
+            }
+            shelfManager.markActive(shelf)
+            shelf.panel.showNearMouse()
+        }
+    }
+
     @objc func clearShelfItems() {
         shelfManager.shelfToReopen?.store.clear()
     }

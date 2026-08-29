@@ -159,6 +159,58 @@ final class ShelfManagerTests: XCTestCase {
         XCTAssertEqual(names.count, DropDestination.allCases.count)
     }
 
+    // MARK: - Getting a shelf back
+
+    func testReopeningBringsBackWhatWasOnTheClosedShelf() {
+        let manager = ShelfManager(persistence: nil)
+        manager.createDefaultShelf()
+        let shelf = manager.createShelf()
+        shelf.store.add(ShelfItem(text: "one"))
+        shelf.store.add(ShelfItem(text: "two"))
+
+        manager.noteClosing(shelf)
+        let reopened = manager.reopenLastClosed()
+
+        XCTAssertEqual(reopened?.store.items.count, 2)
+        XCTAssertTrue(manager.shelfToReopen === reopened)
+    }
+
+    func testAnEmptyShelfIsNotWorthReopening() {
+        let manager = ShelfManager(persistence: nil)
+        let shelf = manager.createDefaultShelf()
+
+        manager.noteClosing(shelf)
+
+        XCTAssertFalse(manager.canReopenLastClosed)
+        XCTAssertNil(manager.reopenLastClosed())
+    }
+
+    func testReopeningOnlyWorksOnce() {
+        let manager = ShelfManager(persistence: nil)
+        manager.createDefaultShelf()
+        let shelf = manager.createShelf()
+        shelf.store.add(ShelfItem(text: "one"))
+        manager.noteClosing(shelf)
+
+        XCTAssertNotNil(manager.reopenLastClosed())
+        XCTAssertNil(manager.reopenLastClosed(), "the same contents must not come back twice")
+    }
+
+    func testClosingAllLeavesPinnedShelvesAlone() {
+        let manager = ShelfManager(persistence: nil)
+        let pinned = manager.createDefaultShelf()
+        pinned.store.add(ShelfItem(text: "keep"))
+        pinned.isPinned = true
+        let extra = manager.createShelf()
+        extra.store.add(ShelfItem(text: "close me"))
+
+        manager.closeAll()
+
+        XCTAssertTrue(manager.shelves.contains { $0 === pinned })
+        XCTAssertEqual(pinned.store.items.count, 1, "a pinned shelf keeps its contents")
+        XCTAssertTrue(manager.canReopenLastClosed, "what was closed is still recoverable")
+    }
+
     // MARK: - discardIfEmpty
 
     func testDiscardIfEmptyKeepsAShelfWithADropStillLoading() {

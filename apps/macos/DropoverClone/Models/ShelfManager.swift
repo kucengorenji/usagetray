@@ -230,6 +230,48 @@ final class ShelfManager {
         shelves.first
     }
 
+    /// What the most recently closed shelf held, so it can be brought back.
+    ///
+    /// Contents rather than the shelf object: a closed empty shelf is torn
+    /// down outright (see `discardIfEmpty`), so there may be nothing left to
+    /// reopen — but what was on it is still worth having.
+    private(set) var lastClosedContents: [ShelfItem] = []
+
+    var canReopenLastClosed: Bool {
+        !lastClosedContents.isEmpty
+    }
+
+    /// Remembers a shelf's contents as it closes.
+    func noteClosing(_ shelf: ManagedShelf) {
+        guard !shelf.store.items.isEmpty else { return }
+        lastClosedContents = shelf.store.items
+    }
+
+    /// Brings back what was on the last shelf to be closed.
+    @discardableResult
+    func reopenLastClosed() -> ManagedShelf? {
+        guard !lastClosedContents.isEmpty else { return nil }
+        let shelf = createShelf()
+        for item in lastClosedContents {
+            shelf.store.add(item)
+        }
+        lastClosedContents = []
+        markActive(shelf)
+        return shelf
+    }
+
+    /// Hides every shelf that isn't pinned, and discards the ones left empty.
+    func closeAll() {
+        for shelf in shelves {
+            guard !shelf.isPinned else { continue }
+            noteClosing(shelf)
+            shelf.panel?.orderOut(nil)
+        }
+        for shelf in shelves {
+            discardIfEmpty(shelf)
+        }
+    }
+
     /// Removes an empty, non-default shelf and tears down its panel.
     ///
     /// Extra shelves used to just hide forever on close and stay in
@@ -268,6 +310,9 @@ final class ShelfManager {
                 // (summonShelf() deliberately skips pinned shelves, and
                 // there's no separate shelf switcher to bring it back).
                 managed?.isPinned = false
+                if let managed {
+                    self?.noteClosing(managed)
+                }
                 managed?.panel.orderOut(nil)
                 // Deferred so this shelf's own close button finishes
                 // handling its tap before we potentially tear down the view
