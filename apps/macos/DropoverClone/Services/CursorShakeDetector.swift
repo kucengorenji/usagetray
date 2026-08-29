@@ -62,26 +62,40 @@ class CursorShakeDetector {
         (1 << CGEventType.leftMouseDragged.rawValue)
             | (1 << CGEventType.rightMouseDragged.rawValue)
 
-    private static let minSpeedRange: ClosedRange<CGFloat> = 200 ... 800 // least...most sensitive
+    /// How many direction reversals inside the recognizer's window make a
+    /// shake, at each end of the slider.
+    ///
+    /// These are the numbers the recorded corpus separates on
+    /// (`design.md` §10.6): a brisk shake produces 7 reversals in 0.6s and a
+    /// gentle one 3, while every recorded drag tops out at 2. So 3 admits
+    /// both shakes and 5 admits only the deliberate one, with every piece of
+    /// ordinary work rejected at either setting.
+    private static let reversalRange = 3 ... 5 // most...least sensitive
 
     init() {
         applySensitivity(AppPreferences.shakeSensitivity)
     }
 
-    /// `sensitivity` is 0 (needs a bigger, faster shake) ... 1 (triggers on a
-    /// gentler one) — maps onto the recognizer's speed threshold. Safe to
-    /// call live from Settings; it mutates the recognizer's configuration in
-    /// place rather than recreating it, so an in-progress shake isn't reset.
+    /// `sensitivity` is 0 (needs a bigger, more deliberate shake) ... 1
+    /// (triggers on a gentler one). Safe to call live from Settings; it
+    /// mutates the recognizer's configuration in place rather than recreating
+    /// it, so a gesture in progress isn't discarded.
     func applySensitivity(_ sensitivity: Double) {
-        recognizer.configuration.minSpeed = Self.minSpeed(forSensitivity: sensitivity)
+        recognizer.configuration.requiredReversals = Self.requiredReversals(forSensitivity: sensitivity)
     }
 
-    /// Pulled out as a pure function so the mapping itself is unit-testable
-    /// without reaching into the recognizer's private state.
-    static func minSpeed(forSensitivity sensitivity: Double) -> CGFloat {
+    /// Pure so the mapping is testable without reaching into the recognizer.
+    ///
+    /// This replaced a mapping onto a *speed* threshold, which the corpus
+    /// showed did nothing at all: `minDistance` demanded 12 x the polling
+    /// rate in pt/s — 948 pt/s on this Mac — while the slider only spanned
+    /// 200...800 pt/s, so the hardcoded gate dominated at every position and
+    /// the control was decorative (`design.md` §10.2). Reversal count is
+    /// something the user can feel, and nothing else overrides it.
+    static func requiredReversals(forSensitivity sensitivity: Double) -> Int {
         let clamped = min(max(sensitivity, 0), 1)
-        let span = minSpeedRange.upperBound - minSpeedRange.lowerBound
-        return minSpeedRange.upperBound - CGFloat(clamped) * span
+        let span = Double(reversalRange.upperBound - reversalRange.lowerBound)
+        return reversalRange.upperBound - Int((clamped * span).rounded())
     }
 
     /// Converts a `CGEvent.timestamp` into seconds.
@@ -190,7 +204,7 @@ class CursorShakeDetector {
         let didFire = recognizer.feed(position: position, timestamp: timestamp)
         ShakeDiagnostics.shared.record(
             outcome: recognizer.lastOutcome,
-            measurement: recognizer.lastMeasurement,
+            strokeLength: recognizer.lastStrokeLength,
             eventTimestamp: timestamp
         )
 

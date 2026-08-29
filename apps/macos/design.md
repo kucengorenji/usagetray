@@ -483,3 +483,98 @@ the window drag does. It is left in the corpus, labelled and unmodified,
 rather than quietly reclassified — a corpus is only evidence for as long as
 nobody edits it to agree with them. It needs re-recording as a genuinely
 rapid diagonal shake before it can assert anything.
+
+### 10.7 The rewrite, and what the corpus verified
+
+Fase 8 replaced the sample-based recognizer with a stroke-based one. The
+thresholds are not guesses — every one of them comes from the twelve recorded
+gestures.
+
+**Direction is sampled per unit of travel, not per event.** Raw movement
+accumulates until it reaches `directionQuantum` (6 pt) before a direction is
+taken from it. At 1000 Hz that takes many samples and at 60 Hz it takes one,
+but either way a direction arrives every 6 pt. This is what removes the
+polling rate from the algorithm entirely: there is no longer any threshold
+measured between two consecutive events.
+
+**A stroke has to be plausible.** A completed stroke under 25 pt is jitter;
+over 400 pt it is travel rather than oscillation. Those bounds sit in the gap
+the recordings left:
+
+```
+median stroke length
+   gentle shake    140 pt
+   brisk shake     165 pt
+   slow drag       183 pt
+  ─────────────────────────  400 pt
+   Finder drags    305…551 pt
+   window drags   1255…2102 pt
+   "diagonal"     1509 pt
+```
+
+**Reversals only count together if they are close in time.** This is the
+bound the old version lacked completely, and the reason a window drag
+summoned a shelf: `requiredReversals = 3` with no window, and an idle reset
+that only fired on a 0.4 s gap between *samples* — which during a continuous
+drag never happens. Counting reversals inside a 0.6 s window separates the
+corpus cleanly:
+
+```
+counted reversals in the busiest 0.6 s
+   brisk shake     7   ← fires
+   gentle shake    3   ← fires
+  ─────────────────────
+   slow drag       2
+   window drags    0…2
+   Finder drags    0…1
+   "diagonal"      0
+```
+
+**The slider finally controls something.** It maps onto `requiredReversals`,
+3…5. At maximum sensitivity a gentle shake (3) is enough; at minimum only a
+deliberate one (7) is. Every recorded piece of ordinary work tops out at 2,
+so no setting turns work into a shelf — which is the property that makes it a
+sensitivity control rather than a false-positive dial.
+
+What the corpus verified, as assertions rather than intuitions: two shakes
+fire, ten drags stay silent, one recorded gesture gives the same verdict
+replayed at 60, 125 and 1000 Hz, and the slider changes which shakes count
+without changing which drags do.
+
+**The `diagonal-shake` trace does not fire, and that is correct.** Its median
+stroke is 1509 pt and it produces one direction change every 0.7 s — by every
+measure that separates a shake from a drag, it is a drag. It fired under the
+old recognizer for precisely the reason a window drag did. It stays in the
+corpus, unedited, asserted as it actually behaves; a real rapid diagonal
+shake still needs recording before anything here proves diagonal shakes work.
+
+### 10.8 What the four sessions actually cost, and why
+
+Five bugs, one symptom, in strict order of discovery:
+
+1. Ad-hoc signing pinned each TCC grant to a cdhash every rebuild invalidated
+2. `tccutil reset` re-granted to a still-running old binary
+3. A persisted "Later" suppressed the prompt entirely after a reset
+4. `CGEvent.timestamp` was multiplied by the mach timebase it was already in
+5. Three reversals with no time bound made any wandering drag a shake
+
+Each was invisible behind the next. Fixing 1–3 changed nothing observable
+because 4 was also broken; fixing 4 revealed 5 rather than fixing the
+feature. Four separate rounds of reasoning produced four wrong answers,
+because the pipeline could not say where it stopped.
+
+Two instruments ended it, and neither was a fix:
+
+- **`clockRatio`** — the conversion compared against a clock we did not
+  derive. It read 41.671 and settled a question that documentation,
+  reasoning, and a green test suite had all got wrong.
+- **the recorded corpus** — real gestures, replayed. It overturned the
+  prediction in §10.2, found a false positive nobody had reported, and
+  supplied every threshold in the rewrite.
+
+The generalisation is in `PRD.md` Q1 and Q2, and it is the only part of this
+worth carrying to another project: **a feature that can fail in many places
+must report which one, and an algorithm fed by hardware must be tested
+against a recording of that hardware.** Both times the tests were green, they
+were green because they were built from the same assumption the code was
+wrong about.

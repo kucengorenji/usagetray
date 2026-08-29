@@ -85,11 +85,9 @@ final class ShakeTraceTests: XCTestCase {
             recorded.resampled(to: rate).replay(into: ShakeGestureRecognizer()) > 0
         }
 
-        XCTExpectFailure("Fase 8 (T8.1, T8.3): per-event thresholds make the verdict depend on the polling rate") {
-            XCTAssertTrue(
-                verdicts.allSatisfy { $0 == verdicts[0] },
-                "same recorded gesture, different rates: 60Hz=\(verdicts[0]) 125Hz=\(verdicts[1]) 1000Hz=\(verdicts[2])"
-            )
-        }
+        XCTAssertTrue(
+            verdicts.allSatisfy { $0 == verdicts[0] },
+            "same recorded gesture, different rates: 60Hz=\(verdicts[0]) 125Hz=\(verdicts[1]) 1000Hz=\(verdicts[2])"
+        )
     }
 }

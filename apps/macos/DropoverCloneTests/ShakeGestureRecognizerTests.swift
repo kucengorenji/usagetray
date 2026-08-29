@@ -1,152 +1,118 @@
+import CoreGraphics
 @testable import DropoverClone
 import XCTest
 
-/// Drives ShakeGestureRecognizer with synthetic position/timestamp samples
-/// — it's deliberately AppKit-free, so no real mouse events or a running
-/// app are needed to exercise the actual shake-detection algorithm.
+/// Algebraic properties of the recognizer, driven by synthetic input.
+///
+/// **These prove nothing about whether the feature works.** That is what
+/// `ShakeTraceCorpusTests` is for, and the distinction is the whole lesson of
+/// `design.md` §10.3: the version of this file that existed before fed one
+/// sample per direction change — a 100 Hz square wave no pointing device
+/// produces — and passed with complete confidence while the gesture was
+/// unusable. Synthetic input can only confirm the assumptions that built it.
+///
+/// What remains here are properties that are true by construction and worth
+/// pinning: cooldown, idle handling, symmetry between axes. Anything that
+/// depends on what a real gesture looks like belongs in the corpus.
 final class ShakeGestureRecognizerTests: XCTestCase {
-    func testFastLeftRightShakeTriggers() {
-        let recognizer = ShakeGestureRecognizer()
-        var t: TimeInterval = 0
-        var x: CGFloat = 0
-        var results: [Bool] = []
-
-        for dx: CGFloat in [20, -20, 20, -20, 20] {
-            x += dx
-            t += 0.01 // 20pt / 10ms = 2000pt/s, comfortably above minSpeed
-            results.append(recognizer.feed(position: CGPoint(x: x, y: 0), timestamp: t))
-        }
-
-        XCTAssertTrue(results.contains(true), "a fast back-and-forth shake should trigger")
-    }
-
-    func testSlowDeliberateDragNeverTriggers() {
-        let recognizer = ShakeGestureRecognizer()
-        var t: TimeInterval = 0
-        var x: CGFloat = 0
-        var results: [Bool] = []
-
-        for dx: CGFloat in [20, -20, 20, -20, 20] {
-            x += dx
-            t += 0.5 // 20pt / 500ms = 40pt/s, well under minSpeed
-            results.append(recognizer.feed(position: CGPoint(x: x, y: 0), timestamp: t))
-        }
-
-        XCTAssertFalse(results.contains(true), "a slow deliberate drag (e.g. a slider) must not be mistaken for a shake")
-    }
-
-    func testVerticalShakeTriggersJustLikeHorizontal() {
-        // The original detector only ever looked at horizontal movement;
-        // this is what verifies the 2D dot-product rewrite actually fixed that.
-        let recognizer = ShakeGestureRecognizer()
-        var t: TimeInterval = 0
-        var y: CGFloat = 0
-        var results: [Bool] = []
-
-        for dy: CGFloat in [20, -20, 20, -20, 20] {
-            y += dy
-            t += 0.01
-            results.append(recognizer.feed(position: CGPoint(x: 0, y: y), timestamp: t))
-        }
-
-        XCTAssertTrue(results.contains(true))
-    }
-
-    func testCooldownPreventsImmediateRetrigger() {
-        let recognizer = ShakeGestureRecognizer()
-        var t: TimeInterval = 0
-        var x: CGFloat = 0
-        var fireCount = 0
-
-        for _ in 0 ..< 3 {
-            for dx: CGFloat in [20, -20, 20, -20, 20] {
-                x += dx
-                t += 0.01
-                if recognizer.feed(position: CGPoint(x: x, y: 0), timestamp: t) {
-                    fireCount += 1
-                }
+    /// A smooth oscillation of the given amplitude, sampled at `rate`.
+    /// Closer to reality than a square wave, and still not evidence.
+    private func oscillate(
+        into recognizer: ShakeGestureRecognizer,
+        amplitude: CGFloat,
+        cycles: Double,
+        rate: Double = 80,
+        period: Double = 0.18,
+        startingAt start: TimeInterval = 0,
+        vertical: Bool = false
+    ) -> (fires: Int, endTime: TimeInterval) {
+        var fires = 0
+        var t = 0.0
+        while t < period * cycles {
+            let offset = CGFloat(sin(2 * Double.pi * t / period)) * amplitude / 2
+            let point = vertical ? CGPoint(x: 0, y: offset) : CGPoint(x: offset, y: 0)
+            if recognizer.feed(position: point, timestamp: start + t) {
+                fires += 1
             }
+            t += 1.0 / rate
         }
-
-        XCTAssertEqual(fireCount, 1, "repeating the same shake pattern within the cooldown window should only fire once")
+        return (fires, start + t)
     }
 
-    func testShakeCanFireAgainAfterCooldownElapses() {
+    func testAnOscillationOfPlausibleAmplitudeFires() {
         let recognizer = ShakeGestureRecognizer()
-        var t: TimeInterval = 0
-        var x: CGFloat = 0
-        var fireCount = 0
 
-        func performShake() {
-            for dx: CGFloat in [20, -20, 20, -20, 20] {
-                x += dx
-                t += 0.01
-                if recognizer.feed(position: CGPoint(x: x, y: 0), timestamp: t) {
-                    fireCount += 1
-                }
-            }
-        }
+        let result = oscillate(into: recognizer, amplitude: 300, cycles: 4)
 
-        performShake()
-        t += 2.0 // past the default 1.5s cooldown
-        performShake()
-
-        XCTAssertEqual(fireCount, 2)
+        XCTAssertGreaterThan(result.fires, 0)
     }
 
-    func testCooldownDoesNotHandTheNextGestureAFreeReversal() {
+    func testAVerticalOscillationFiresJustLikeAHorizontalOne() {
+        // The recognizer works on both axes; this is what pins that.
+        let horizontal = oscillate(into: ShakeGestureRecognizer(), amplitude: 300, cycles: 4)
+        let vertical = oscillate(into: ShakeGestureRecognizer(), amplitude: 300, cycles: 4, vertical: true)
+
+        XCTAssertEqual(horizontal.fires, vertical.fires)
+        XCTAssertGreaterThan(vertical.fires, 0)
+    }
+
+    func testTheCooldownSwallowsAnImmediateRepeat() {
+        let recognizer = ShakeGestureRecognizer()
+        let first = oscillate(into: recognizer, amplitude: 300, cycles: 4)
+        XCTAssertEqual(first.fires, 1, "precondition: one gesture, one fire")
+
+        // Straight back into it, well inside the 1.5s cooldown.
+        let second = oscillate(into: recognizer, amplitude: 300, cycles: 4, startingAt: first.endTime)
+
+        XCTAssertEqual(second.fires, 0)
+    }
+
+    func testAShakeFiresAgainOnceTheCooldownHasElapsed() {
+        let recognizer = ShakeGestureRecognizer()
+        let first = oscillate(into: recognizer, amplitude: 300, cycles: 4)
+
+        let cooldown = ShakeGestureRecognizer.Configuration.default.cooldown
+        let second = oscillate(into: recognizer, amplitude: 300, cycles: 4, startingAt: first.endTime + cooldown + 0.1)
+
+        XCTAssertEqual(first.fires, 1)
+        XCTAssertEqual(second.fires, 1)
+    }
+
+    /// Rate independence, stated as an algebraic property rather than
+    /// measured from a recording — the corpus checks the real version.
+    func testTheSameOscillationFiresAtAnyPollingRate() {
+        let verdicts = [60.0, 125.0, 500.0, 1000.0].map { rate in
+            oscillate(into: ShakeGestureRecognizer(), amplitude: 300, cycles: 4, rate: rate).fires > 0
+        }
+
+        XCTAssertTrue(verdicts.allSatisfy { $0 }, "verdicts by rate: \(verdicts)")
+    }
+
+    /// Explicit positions rather than the oscillator: resuming an
+    /// oscillation mid-phase jumps the cursor, and that jump is itself a
+    /// reversal — which would test the harness, not the rule.
+    func testALongPauseAbandonsTheGestureInProgress() {
         var configuration = ShakeGestureRecognizer.Configuration.default
-        configuration.requiredReversals = 3
+        configuration.requiredReversals = 4
         let recognizer = ShakeGestureRecognizer(configuration: configuration)
 
-        // A full shake, ending in cooldown.
-        var time: TimeInterval = 0
-        var x: CGFloat = 0
-        var didFire = false
-        for step in 0 ..< 8 {
-            x += step.isMultiple(of: 2) ? 40 : -40
-            time += 0.02
-            didFire = recognizer.feed(position: CGPoint(x: x, y: 0), timestamp: time) || didFire
+        var fired = false
+        var time = 0.0
+
+        // Three counted reversals — one short of a shake.
+        for step in 0 ..< 4 {
+            time += 0.05
+            fired = recognizer.feed(position: CGPoint(x: step.isMultiple(of: 2) ? 120 : 0, y: 0), timestamp: time) || fired
         }
-        XCTAssertTrue(didFire, "precondition: the first gesture should have fired")
+        XCTAssertFalse(fired, "precondition: three reversals must not be enough")
 
-        // One move during the cooldown, pointing left.
-        time += 0.1
-        x -= 40
-        XCTAssertFalse(recognizer.feed(position: CGPoint(x: x, y: 0), timestamp: time))
-
-        // Cooldown over. Two reversals is one short of a shake — it must not
-        // be topped up by that stale pre-cooldown direction.
-        time += configuration.cooldown
-        for step in 0 ..< 3 {
-            x += step.isMultiple(of: 2) ? 40 : -40
-            time += 0.02
-            XCTAssertFalse(
-                recognizer.feed(position: CGPoint(x: x, y: 0), timestamp: time),
-                "a direction from before the cooldown must not count toward the next shake"
-            )
-        }
-    }
-
-    func testIdleGapResetsTheReversalStreak() {
-        let recognizer = ShakeGestureRecognizer()
-        var t: TimeInterval = 0
-        var x: CGFloat = 0
-
-        // Two reversals, then a long pause, then only one more reversal —
-        // should NOT trigger, since the streak reset during the pause.
-        for dx: CGFloat in [20, -20, 20] {
-            x += dx
-            t += 0.01
-            recognizer.feed(position: CGPoint(x: x, y: 0), timestamp: t)
+        // A pause longer than the idle interval, then three more.
+        time += configuration.idleResetInterval + 0.1
+        for step in 0 ..< 4 {
+            time += 0.05
+            fired = recognizer.feed(position: CGPoint(x: step.isMultiple(of: 2) ? 120 : 0, y: 0), timestamp: time) || fired
         }
 
-        t += 1.0 // exceeds idleResetInterval (0.4s)
-
-        x -= 20
-        t += 0.01
-        let result = recognizer.feed(position: CGPoint(x: x, y: 0), timestamp: t)
-
-        XCTAssertFalse(result)
+        XCTAssertFalse(fired, "the reversals before the pause must not carry over into the ones after it")
     }
 }
