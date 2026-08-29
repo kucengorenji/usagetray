@@ -18,7 +18,9 @@ set -euo pipefail
 # Then:       ./build.sh   (picks the identity up automatically)
 
 CERT_NAME="${CERT_NAME:-DropoverCloneDev}"
-KEYCHAIN="${HOME}/Library/Keychains/login.keychain-db"
+# Overridable so the import can be exercised against a throwaway keychain
+# rather than the real login one.
+KEYCHAIN="${KEYCHAIN:-${HOME}/Library/Keychains/login.keychain-db}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 XCCONFIG="${REPO_ROOT}/Signing.xcconfig"
 
@@ -50,23 +52,49 @@ openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes \
   -addext "extendedKeyUsage=critical,codeSigning" \
   2>/dev/null
 
+# The PBE algorithms are pinned rather than left to openssl's defaults.
+#
+# OpenSSL 3 defaults PKCS#12 to AES-256-CBC with a SHA-256 MAC, and macOS's
+# Security framework cannot read that — `security import` fails with
+# "MAC verification failed during PKCS12 import (wrong password?)", which
+# reads like a password problem and isn't one. Homebrew's openssl usually
+# comes first in PATH, so this bites even though the system's LibreSSL would
+# have produced a readable file. 3DES + a SHA-1 MAC is what macOS expects,
+# and every openssl that matters here can still write it.
+#
+# A real (ephemeral, never stored) password rather than an empty one: an
+# empty-password p12 is its own source of import quirks, and there's no
+# benefit to it when the file is deleted seconds later.
+P12_PASSWORD="$(openssl rand -hex 16)"
 openssl pkcs12 -export \
   -inkey "${WORK_DIR}/key.pem" \
   -in "${WORK_DIR}/cert.pem" \
   -out "${WORK_DIR}/identity.p12" \
   -name "$CERT_NAME" \
-  -passout pass:
+  -certpbe PBE-SHA1-3DES \
+  -keypbe PBE-SHA1-3DES \
+  -macalg sha1 \
+  -passout "pass:${P12_PASSWORD}"
 
 echo "📥 Importing it into your login keychain..."
 # -A plus an explicit -T for codesign: without it, every build stops on a
 # "codesign wants to use your keychain" dialog.
-security import "${WORK_DIR}/identity.p12" -k "$KEYCHAIN" -P "" -A -T /usr/bin/codesign >/dev/null
+if ! security import "${WORK_DIR}/identity.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -A -T /usr/bin/codesign >/dev/null; then
+  echo "❌ Import failed. If this says \"MAC verification failed\", the p12 was written"
+  echo "   in a format macOS can't read — check that the -certpbe/-keypbe/-macalg"
+  echo "   flags above survived, and that \`openssl\` is one that honours them:"
+  echo "     $(command -v openssl) -> $(openssl version)"
+  exit 1
+fi
 
 # Newer macOS also gates key use behind a partition list; updating it needs
 # the login keychain password. Not fatal if it's skipped — you'd just get a
 # one-time "Always Allow" dialog on the first build instead.
 echo "🔓 Authorising codesign to use the key (your *login password* — press Return to skip)..."
-read -r -s -p "   Login password: " KEYCHAIN_PASSWORD
+# `|| true`: read returns non-zero at EOF, which under `set -e` would kill
+# the script here rather than take the documented skip path.
+KEYCHAIN_PASSWORD=""
+read -r -s -p "   Login password: " KEYCHAIN_PASSWORD || true
 echo
 if [ -n "$KEYCHAIN_PASSWORD" ]; then
   security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null 2>&1 \
