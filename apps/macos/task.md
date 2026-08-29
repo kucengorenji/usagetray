@@ -4,9 +4,13 @@ The live task list. `PRD.md` says what we're building and what "done" means;
 `design.md` says how it's built and why. `TASKS.md` is the frozen historical
 log of T0.1–T4.6 and is not added to any more.
 
-**Status:** 2026-08-29 · branch `feature/foundation` · last commit `d1caa77`
-· build clean · 125 tests green, 0 expected-failures outstanding · SwiftLint
-+ SwiftFormat clean · PRD §7.1–§7.5 all met.
+**Status:** v2.0 · 2026-08-29 · branch `feature/foundation` · build clean ·
+153 tests green · lint clean · a pre-commit hook now enforces all three ·
+PRD §7.1–§7.5 all met.
+
+**M1 and M2 complete, M3 complete.** The milestone that mattered most is met:
+**shake can be switched off entirely and the app stays fully usable**, which
+is the insurance four lost sessions argued for.
 
 **Definition of done, per task:** build succeeds + tests green + lint clean +
 surgical diff + one commit.
@@ -61,8 +65,8 @@ before we change what we're doing.**
       version of the slider that changes anything.
 - [x] **T8.3** — rate invariance proven against resampled recordings.
 - [x] **T8.4** — square-wave tests retired.
-- [ ] **T8.5** — say in Settings that shake needs a mouse button held (C1.4).
-      Still only a code comment, and it is the first thing a user gets wrong.
+- [x] **T8.5** — Settings says shake is a mid-drag gesture, and the slider
+      shows how many direction changes it is asking for.
 - [ ] **T8.6** — re-record `diagonal-shake`. The existing trace is a drag by
       every measure (median stroke 1509pt, one direction change per 0.7s), so
       nothing currently proves diagonal shakes work.
@@ -73,17 +77,17 @@ before we change what we're doing.**
 
 Small, and every item here has already cost real time once.
 
-- [ ] **T9.1 — Pre-commit hook**: `swiftformat --lint`, `swiftlint`, and the
+- [x] **T9.1 — Pre-commit hook**: `swiftformat --lint`, `swiftlint`, and the
       test suite. A compile error reached a commit because SwiftFormat's
       `--self remove` stripped a `self.` an `os.Logger` autoclosure needed,
       and nothing ran before the commit.
-- [ ] **T9.2 — `Signing.xcconfig` churn.** It's committed, machine-specific,
+- [x] **T9.2 — `Signing.xcconfig`** — generated from a tracked template, gitignored. It's committed, machine-specific,
       and rewritten in place by `build.sh`. Either gitignore it and generate
       from a template, or accept the diff noise — but decide.
-- [ ] **T9.3 — Audit remaining real-data reach in tests** (Q3). T5.6 fixed
+- [x] **T9.3 — Test isolation finished** (Q3). T5.6 fixed
       `ShelfManager` and the archive sweep; `ShelfStagingService.shared` is
       still a singleton pointing at the real staging directory.
-- [ ] **T9.4 — A persisted "Later" hides the permission prompt entirely.**
+- [x] **T9.4 — A persisted "Later" hides the permission prompt entirely.**
       After a `tccutil reset` the app goes silent with no alert — correct by
       design, baffling in practice. Re-prompt when a permission goes from
       granted back to missing.
@@ -186,24 +190,24 @@ Re-ordered on 2026-08-29 after reading the shipped app's public bundle
 metadata (`PRD.md` §10). Ordered by value per unit of work, not by Dropover's
 tip numbering.
 
-- [ ] **T10.1 — Modifier key as a second trigger** (P1.8). Hold ⇧ (or ⌃/⌘)
+- [x] **T10.1 — Modifier key as a second trigger** (P1.8). Hold ⇧ (or ⌃/⌘)
       while dragging and a shelf opens. Dropover ships this **on by default**,
       alongside shake. The event tap already sees the flags, so this is
       small — and four sessions were lost to shake being the only gesture
       path, which is the argument for having a second one that needs no
       recognition at all.
-- [ ] **T10.2 — Adding-files behaviour as a setting** (P1.9). Dropover's
+- [x] **T10.2 — Adding-files behaviour as a setting** (P1.9). Dropover's
       three options: *Add to Last Active Shelf* (what T5.6 made us do),
       *Add to Visible Shelf*, *Create new shelf for each file* (what we did
       before T5.6). We have the two ends already; this is exposing the
       choice.
-- [ ] **T10.3 — Copy vs. move on drag out** (P1.10, Tip #9). Dropover keeps
+- [x] **T10.3 — Copy vs. move on drag out** (P1.10, Tip #9). Dropover keeps
       both as first-class file operations (`file_op_copy`, `file_op_move`).
       Small and mechanical.
-- [ ] **T10.4 — Reopen last closed shelf** (P1.12) and **Close all shelves**
+- [x] **T10.4 — Reopen last closed shelf** (P1.12) and **Close all shelves**
       (P1.13). Cheap, and the first is the natural completion of the
       status-menu shelf list from T5.1.
-- [ ] **T10.5 — New shelf from clipboard** (P1.11, Tip #3). The item
+- [x] **T10.5 — New shelf from clipboard** (P1.11, Tip #3). The item
       initialisers and hotkey infrastructure already exist.
 - [ ] **T10.6 — Default shelf position** (P1.14): near cursor, four corners,
       centre. `PanelPlacement` already holds the geometry; this is a
@@ -239,8 +243,8 @@ cloud features; the bundle shows they are a much cheaper class.
 
 ## Backlog — known, unscheduled
 
-- Whole-shelf drag is a lazy zip, not true simultaneous multi-item drag; it
-  fails outright on a text-or-links-only shelf ("No file items to compress").
+- Whole-shelf drag is a lazy zip, not true simultaneous multi-item drag. A
+  text-or-links-only shelf now drags as text instead of failing.
 - The notch target only exists on a screen that has a notch — no top-edge
   fallback for external displays. (Dropover ships notch-highlight behaviour
   options, so it treats the notch as a first-class target too.)

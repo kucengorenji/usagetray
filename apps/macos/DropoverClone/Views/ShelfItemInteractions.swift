@@ -157,6 +157,17 @@ enum ShelfItemDrag {
     /// main thread), only once the destination actually accepts the drop, so
     /// starting the drag never blocks on building the archive.
     static func zipProvider(for items: [ShelfItem], shelfName: String) -> NSItemProvider {
+        // A shelf holding only text and links has no files to archive, and
+        // zipping it failed with "No file items to compress" *after* the drop
+        // had already been accepted — the destination got an error instead of
+        // anything droppable. Hand over the text itself, which is what
+        // dragging a pile of snippets somewhere should do anyway.
+        let fileURLs = items.compactMap { $0.type == .url ? nil : $0.resolvedURL }
+        if fileURLs.isEmpty {
+            let text = items.compactMap(\.textForDragOut).joined(separator: "\n")
+            return NSItemProvider(object: (text.isEmpty ? shelfName : text) as NSString)
+        }
+
         let provider = NSItemProvider()
         provider.suggestedName = "\(shelfName).zip"
         provider.registerFileRepresentation(forTypeIdentifier: UTType.zip.identifier, fileOptions: [], visibility: .all) { completion in
