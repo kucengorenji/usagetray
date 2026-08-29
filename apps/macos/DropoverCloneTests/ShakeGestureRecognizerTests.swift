@@ -94,6 +94,40 @@ final class ShakeGestureRecognizerTests: XCTestCase {
         XCTAssertEqual(fireCount, 2)
     }
 
+    func testCooldownDoesNotHandTheNextGestureAFreeReversal() {
+        var configuration = ShakeGestureRecognizer.Configuration.default
+        configuration.requiredReversals = 3
+        let recognizer = ShakeGestureRecognizer(configuration: configuration)
+
+        // A full shake, ending in cooldown.
+        var time: TimeInterval = 0
+        var x: CGFloat = 0
+        var didFire = false
+        for step in 0 ..< 8 {
+            x += step.isMultiple(of: 2) ? 40 : -40
+            time += 0.02
+            didFire = recognizer.feed(position: CGPoint(x: x, y: 0), timestamp: time) || didFire
+        }
+        XCTAssertTrue(didFire, "precondition: the first gesture should have fired")
+
+        // One move during the cooldown, pointing left.
+        time += 0.1
+        x -= 40
+        XCTAssertFalse(recognizer.feed(position: CGPoint(x: x, y: 0), timestamp: time))
+
+        // Cooldown over. Two reversals is one short of a shake — it must not
+        // be topped up by that stale pre-cooldown direction.
+        time += configuration.cooldown
+        for step in 0 ..< 3 {
+            x += step.isMultiple(of: 2) ? 40 : -40
+            time += 0.02
+            XCTAssertFalse(
+                recognizer.feed(position: CGPoint(x: x, y: 0), timestamp: time),
+                "a direction from before the cooldown must not count toward the next shake"
+            )
+        }
+    }
+
     func testIdleGapResetsTheReversalStreak() {
         let recognizer = ShakeGestureRecognizer()
         var t: TimeInterval = 0
