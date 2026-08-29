@@ -30,7 +30,7 @@ struct ShelfItemTile: View {
                             .font(.system(size: 13))
                             .foregroundColor(isSelected ? .white : .secondary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ShelfControlStyle())
                     .help("Remove from shelf")
                 }
             }
@@ -60,7 +60,7 @@ struct ShelfItemTile: View {
                 .fill(isSelected ? Color.accentColor : (isHovered ? Color.primary.opacity(0.07) : Color.clear))
         )
         .onHover { hovering in
-            withAnimation(.easeInOut(duration: 0.15)) {
+            withAnimation(Motion.control) {
                 isHovered = hovering
             }
         }

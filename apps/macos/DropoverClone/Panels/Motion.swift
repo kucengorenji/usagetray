@@ -62,6 +62,12 @@ enum Motion {
         isReduced ? nil : .easeOut(duration: duration)
     }
 
+    /// A control acknowledging the pointer or a press. Very short: this has
+    /// to feel like the button responding, not like it animating.
+    static var control: Animation? {
+        isReduced ? nil : .easeOut(duration: 0.11)
+    }
+
     /// Items arriving on and leaving a shelf. Slightly springy — things being
     /// dropped somewhere should feel like they landed.
     static var items: Animation? {

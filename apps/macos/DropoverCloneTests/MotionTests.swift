@@ -54,3 +54,67 @@ final class MotionTests: XCTestCase {
         XCTAssertLessThan(Motion.appearScale, 1.0)
     }
 }
+
+/// The receiving indicator: shown when a drop is slow, never when it is fast.
+final class DropFeedbackTests: XCTestCase {
+    private func makeShelf() -> ManagedShelf {
+        ShelfManager(persistence: nil).createDefaultShelf()
+    }
+
+    /// Most drops finish in well under a frame, and a spinner that flashes
+    /// for 40ms is worse than no spinner at all.
+    func testAnInstantDropNeverShowsTheIndicator() {
+        let shelf = makeShelf()
+
+        shelf.pendingDropCount += 1
+        shelf.pendingDropCount -= 1
+
+        let settled = expectation(description: "past the delay")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { settled.fulfill() }
+        wait(for: [settled], timeout: 2)
+
+        XCTAssertFalse(shelf.isReceivingDrop, "a drop that finished immediately should never have said anything")
+    }
+
+    func testADropStillRunningDoesSayItIsWorking() {
+        let shelf = makeShelf()
+
+        shelf.pendingDropCount += 1
+
+        let settled = expectation(description: "past the delay")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { settled.fulfill() }
+        wait(for: [settled], timeout: 2)
+
+        XCTAssertTrue(shelf.isReceivingDrop)
+    }
+
+    func testTheIndicatorClearsWhenTheDropLands() {
+        let shelf = makeShelf()
+        shelf.pendingDropCount += 1
+
+        let shown = expectation(description: "shown")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { shown.fulfill() }
+        wait(for: [shown], timeout: 2)
+        XCTAssertTrue(shelf.isReceivingDrop)
+
+        shelf.pendingDropCount -= 1
+
+        XCTAssertFalse(shelf.isReceivingDrop)
+    }
+
+    func testOverlappingDropsKeepTheIndicatorUntilTheLastOne() {
+        let shelf = makeShelf()
+        shelf.pendingDropCount += 1
+        shelf.pendingDropCount += 1
+
+        let shown = expectation(description: "shown")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { shown.fulfill() }
+        wait(for: [shown], timeout: 2)
+
+        shelf.pendingDropCount -= 1
+        XCTAssertTrue(shelf.isReceivingDrop, "one drop finishing shouldn't clear another still running")
+
+        shelf.pendingDropCount -= 1
+        XCTAssertFalse(shelf.isReceivingDrop)
+    }
+}

@@ -30,7 +30,38 @@ final class ManagedShelf: ObservableObject, Identifiable {
     /// discard the shelf out from under the load, and for everything that
     /// was just dropped to be added to a store nothing can reach any more.
     /// Deliberately not `@Published`: it gates teardown, it isn't view state.
-    var pendingDropCount = 0
+    var pendingDropCount = 0 {
+        didSet { updateReceivingIndicator() }
+    }
+
+    /// Whether a drop has been waiting long enough to be worth saying so.
+    ///
+    /// `pendingDropCount` gates teardown; this is the same fact as *view*
+    /// state, with one difference. Loading a drop is asynchronous, and the
+    /// gap between letting go and the items appearing used to be silent —
+    /// which is exactly the moment a drop feels like it missed. But most
+    /// drops finish in well under a frame, and a spinner that flashes for
+    /// 40ms is worse than no spinner at all. So this only turns on once a
+    /// drop has actually taken long enough to notice.
+    @Published private(set) var isReceivingDrop = false
+
+    /// Long enough that an instant drop never shows a spinner, short enough
+    /// that a slow one isn't silent.
+    private static let receivingIndicatorDelay: TimeInterval = 0.18
+
+    private func updateReceivingIndicator() {
+        guard pendingDropCount > 0 else {
+            isReceivingDrop = false
+            return
+        }
+        guard !isReceivingDrop else { return }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.receivingIndicatorDelay) { [weak self] in
+            guard let self, pendingDropCount > 0 else { return }
+            isReceivingDrop = true
+        }
+    }
+
     /// Set when a drag out of this shelf starts without Shift held, and
     /// acted on by `AppDelegate` when the mouse comes back up (Dropover's
     /// Tip #10: hold Shift to keep the shelf around after dragging out).

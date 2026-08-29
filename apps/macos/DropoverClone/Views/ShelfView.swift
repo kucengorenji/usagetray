@@ -92,13 +92,21 @@ struct ShelfView: View {
         // The border is the shelf's answer to "will this land here?", so it
         // has to arrive quickly — but snapping between two colours mid-drag
         // reads as a flicker rather than as feedback.
+        // The card lifts to meet a drag rather than only changing colour —
+        // a target that rises is an invitation; a border that changes hue is
+        // a status light.
+        .scaleEffect(isDropTargeted ? 1.025 : 1)
+        .shadow(color: .black.opacity(isDropTargeted ? 0.22 : 0), radius: isDropTargeted ? 18 : 0, y: isDropTargeted ? 6 : 0)
         .animation(Motion.swiftUI(0.12), value: isDropTargeted)
         .animation(Motion.swiftUI(Motion.appear), value: shelf.colour)
         .overlay(alignment: .bottom) {
             if let statusMessage {
                 statusToast(statusMessage)
+            } else if shelf.isReceivingDrop {
+                receivingIndicator
             }
         }
+        .animation(Motion.swiftUI(Motion.appear), value: shelf.isReceivingDrop)
         // Drag & Drop receiver — shared by both states.
         .onDrop(of: [.fileURL, .url, .plainText, .image], isTargeted: $isDropTargeted) { providers in
             handleIncomingDrop(providers: providers)
@@ -110,6 +118,23 @@ struct ShelfView: View {
         .animation(.easeInOut(duration: 0.18), value: shelf.isExpanded)
         // Esc is handled by FloatingPanel.cancelOperation(_:); clicking
         // outside the panel is handled by AppDelegate's click-outside monitor.
+    }
+
+    /// Shown while a drop is still being read. Loading is asynchronous, and
+    /// the gap between letting go and the items appearing used to be silent
+    /// — which is exactly the moment a drop feels like it missed.
+    private var receivingIndicator: some View {
+        HStack(spacing: 6) {
+            ProgressView()
+                .controlSize(.small)
+            Text("Adding…")
+                .font(.system(size: 11))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(.thickMaterial))
+        .padding(.bottom, 10)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
     private func statusToast(_ message: String) -> some View {
