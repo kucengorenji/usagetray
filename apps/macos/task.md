@@ -88,6 +88,98 @@ Small, and every item here has already cost real time once.
       design, baffling in practice. Re-prompt when a permission goes from
       granted back to missing.
 
+## Execution plan
+
+Milestones, in order. Each is one sitting's work and ends in a state worth
+committing. `→ you` marks the steps I cannot do — they need hands on the
+keyboard or a gesture performed.
+
+### M0 — Close out shake before starting anything new
+
+The recognizer is verified against recordings but not against a person.
+
+| | Task | Notes |
+|---|---|---|
+| → you | **T8.7** try it in use | Shake while dragging; then drag a window around and confirm no shelf appears. This is the only claim not yet backed by evidence. |
+| me | **T8.5** say shake needs a button held | One line in Settings. It's the first thing a new user gets wrong, and it's currently only a code comment. |
+| → you | **T8.6** re-record `diagonal-shake` | The current trace is a drag by every measure, so nothing proves diagonal shakes work. |
+
+**Risk if skipped:** we build five features on top of a gesture nobody has
+confirmed feels right.
+
+### M1 — Stop the bleeding (Fase 9)
+
+Cheap, and every item has already cost real time once. Do this before the
+feature work, not after.
+
+- **T9.1 pre-commit hook** — first, and the highest-leverage thing on this
+  whole list. A compile error reached a commit because SwiftFormat's
+  `--self remove` stripped a `self.` an `os.Logger` autoclosure needed. Tests
+  and lint must gate the commit, not depend on me remembering.
+- **T9.4** re-prompt when a permission goes granted → missing. A persisted
+  "Later" made the app silent after a `tccutil reset`, which cost most of one
+  session.
+- **T9.2** decide `Signing.xcconfig`: gitignore + template, or accept churn.
+- **T9.3** finish the test-isolation audit — `ShelfStagingService.shared`
+  still points at the real staging directory.
+
+**Done when:** a deliberately broken commit is refused by the hook.
+
+### M2 — A second trigger, and where drops land
+
+The two highest-value items from the teardown, and they pair naturally.
+
+- **T10.1 modifier key** — hold ⇧/⌃/⌘ while dragging to open a shelf. The
+  tap already receives `event.flags` on the drag events it watches, so this
+  needs no new permission and no gesture recognition.
+  **Known conflict:** we already use ⇧ during a drag *out of* a shelf to keep
+  it open (Tip #10). Dragging out with ⇧ held must not also summon a shelf —
+  either default the trigger to ⌃, or suppress it while the drag originated
+  from one of our own shelves. Decide with the behaviour in front of us.
+- **T10.2 adding-files behaviour** — expose *Last Active* / *Visible* /
+  *New each time*. Two of the three already exist as code paths
+  (`summonShelf` and `createShelf`); *Visible* is a third lookup.
+
+**Done when:** shake can be switched off entirely and the app is still fully
+usable. That is the real test of M2 — and the insurance the last four
+sessions argued for.
+
+### M3 — Drag-out and getting a shelf back
+
+- **T10.3 copy vs. move on drag out** — small, mechanical, used constantly.
+- **T10.4 reopen last closed shelf + close all** — the natural completion of
+  the status-menu shelf list from T5.1.
+- **T10.5 new shelf from clipboard** — item initialisers and hotkey
+  infrastructure already exist.
+
+### M4 — Placement and keyboard
+
+- **T10.6 default shelf position** — near cursor, four corners, centre.
+  `PanelPlacement` already holds the geometry.
+- **T10.7 per-shelf keyboard actions** — `close`, `clearContents`,
+  `copyContents`, `pasteContents`, `actionMenu`. Esc and Space exist.
+
+**After M4 the P1 list is done**, which is the point at which this is
+honestly "a Dropover clone" rather than "the core of one".
+
+### M5 / M6 — Bigger parity, then integrations
+
+Fase 11 (dock to edge, colour/icon per shelf, persist every shelf, action
+menu) and Fase 12 (Services entry, URL scheme, share extension, App Intents).
+Not planned in detail yet — M2–M4 will change what matters here.
+
+### Rules carried from the last four sessions
+
+1. **One task, one commit**, build + tests + lint green.
+2. **Anything driven by hardware gets a recorded trace**, never synthetic
+   input (`PRD.md` Q2).
+3. **Anything that can fail silently reports which stage failed** (Q1). New
+   triggers in M2 go into `ShakePipeline` too.
+4. **No test touches real user data** (Q3).
+5. When a measurement disagrees with my reasoning, **the measurement wins** —
+   that is how §10.5 and §10.6 were found, and both times my reasoning was
+   confidently wrong.
+
 ## Fase 10 — Parity, re-derived from Dropover 5.2.5
 
 Re-ordered on 2026-08-29 after reading the shipped app's public bundle
