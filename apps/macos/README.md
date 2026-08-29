@@ -119,6 +119,25 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 
 Settings (Menu bar icon → Settings…) covers: Launch at Login, the hotkey combo (click Record, then press the combo you want), the menu bar and notch drop targets, permission status, shake enable/sensitivity, and where items get staged.
 
+## What's new in 3.3
+
+The drop itself, refined. Three things were breaking it apart:
+
+- **Items landed in one frame.** Five files dropped together were added
+  inside a single runloop turn, so they appeared as one lump. They now arrive
+  a beat apart — a cascade rather than a jump cut. A large drop still lands
+  together; the stagger exists to make a handful feel like a handful, not to
+  make fifty files slow.
+- **Nothing acknowledged the catch.** The shelf gives under each item and
+  settles with a little overshoot, which is what reads as weight.
+- **The two halves were disconnected.** Loading is asynchronous, so releasing
+  dropped the card back to rest *before* the items existed, and the give then
+  read as an unrelated bounce afterwards. The shelf now holds its lifted pose
+  until the drop has actually been read, so the whole thing is one gesture.
+
+Icons landing on the collapsed card drop in from above, slightly turned, onto
+the pile they are joining.
+
 ## What's new in 3.2
 
 More motion, aimed at the two places the app still felt inert.

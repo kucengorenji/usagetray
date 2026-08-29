@@ -23,6 +23,8 @@ struct ShelfView: View {
     @State private var isDropTargeted = false
     @State private var statusMessage: String?
     @State private var isEditingName = false
+    /// Driven by `noteCatch()` — the shelf's give as an item lands.
+    @State private var catchScale: CGFloat = 1
 
     init(
         shelf: ManagedShelf,
@@ -39,6 +41,21 @@ struct ShelfView: View {
 
     private var items: [ShelfItem] {
         store.items
+    }
+
+    /// The shelf's pose across a whole drop: lifted to meet the drag, held
+    /// there while the drop is still being read, then giving under each item
+    /// as it lands and settling.
+    ///
+    /// Holding the lift is what joins the two halves. Loading is
+    /// asynchronous, so releasing used to drop the card back to rest before
+    /// the items existed — and the give then read as an unrelated bounce
+    /// some time later rather than as the shelf catching what you threw.
+    private var dropScale: CGFloat {
+        if isDropTargeted || shelf.hasDropInFlight {
+            return 1.025
+        }
+        return catchScale
     }
 
     /// A drop in progress always wins the border — it is momentary and it
@@ -95,9 +112,10 @@ struct ShelfView: View {
         // The card lifts to meet a drag rather than only changing colour —
         // a target that rises is an invitation; a border that changes hue is
         // a status light.
-        .scaleEffect(isDropTargeted ? 1.025 : 1)
+        .scaleEffect(dropScale)
         .shadow(color: .black.opacity(isDropTargeted ? 0.22 : 0), radius: isDropTargeted ? 18 : 0, y: isDropTargeted ? 6 : 0)
         .animation(Motion.swiftUI(0.12), value: isDropTargeted)
+        .animation(Motion.settle, value: shelf.hasDropInFlight)
         .animation(Motion.swiftUI(Motion.appear), value: shelf.colour)
         .overlay(alignment: .bottom) {
             if let statusMessage {
@@ -230,10 +248,59 @@ struct ShelfView: View {
     private func handleIncomingDrop(providers: [NSItemProvider]) {
         shelf.pendingDropCount += 1
         ShelfDropLoader.loadItems(from: providers) { items in
+            addInSequence(items)
+        }
+    }
+
+    /// Adds dropped items one after another rather than all at once.
+    ///
+    /// They used to go in inside a single runloop turn, so five files dropped
+    /// together appeared in the same frame — one lump, rather than a handful
+    /// of things arriving. Landing them a beat apart turns that into a
+    /// cascade, and lets the shelf give a little under each one.
+    ///
+    /// Recursive so `pendingDropCount` comes back down exactly once, however
+    /// many items there were.
+    private func addInSequence(_ remaining: [ShelfItem]) {
+        guard let next = remaining.first else {
             shelf.pendingDropCount -= 1
-            for item in items {
+            return
+        }
+
+        store.add(next)
+        noteCatch()
+
+        let rest = Array(remaining.dropFirst())
+        guard !rest.isEmpty else {
+            shelf.pendingDropCount -= 1
+            return
+        }
+
+        // A big drop lands together: the stagger is there to make a handful
+        // of files feel like a handful, not to make fifty of them slow.
+        guard !Motion.isReduced, remaining.count <= Motion.maxStaggeredArrivals else {
+            for item in rest {
                 store.add(item)
             }
+            shelf.pendingDropCount -= 1
+            return
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.arrivalStagger) {
+            addInSequence(rest)
+        }
+    }
+
+    /// The shelf giving under something landing on it, then settling.
+    ///
+    /// Set outside the animation and released inside it, so the give is
+    /// instant and only the recovery is animated — a squash that eases *in*
+    /// reads as the shelf deflating rather than as catching.
+    private func noteCatch() {
+        guard !Motion.isReduced else { return }
+        catchScale = Motion.catchSquash
+        withAnimation(Motion.settle) {
+            catchScale = 1
         }
     }
 

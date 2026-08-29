@@ -34,11 +34,13 @@ struct ShelfCollapsedView: View {
             Group {
                 if items.isEmpty {
                     emptyState
+                        .transition(.scale(scale: 0.9).combined(with: .opacity))
                 } else {
                     itemStack
+                        .transition(.scale(scale: 0.9).combined(with: .opacity))
                 }
             }
-            .animation(Motion.swiftUI(Motion.appear), value: items.isEmpty)
+            .animation(Motion.items, value: items.isEmpty)
 
             Spacer(minLength: 0)
 
@@ -89,6 +91,17 @@ struct ShelfCollapsedView: View {
                     .rotationEffect(.degrees(Double(index - 1) * 6))
                     .offset(x: CGFloat(index - 1) * 15, y: CGFloat(1 - index) * 2)
                     .zIndex(Double(index))
+                    // Dropped onto the pile from above, slightly turned —
+                    // the icons are already a fanned stack, so arriving
+                    // straight and square looks like they were always there.
+                    .transition(
+                        .asymmetric(
+                            insertion: .scale(scale: 0.6)
+                                .combined(with: .opacity)
+                                .combined(with: .offset(y: -14)),
+                            removal: .scale(scale: 0.8).combined(with: .opacity)
+                        )
+                    )
             }
         }
         .frame(height: 62)

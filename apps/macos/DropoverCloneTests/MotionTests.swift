@@ -118,3 +118,35 @@ final class DropFeedbackTests: XCTestCase {
         XCTAssertFalse(shelf.isReceivingDrop)
     }
 }
+
+/// How dropped items arrive: a beat apart rather than all in one frame.
+final class DropArrivalTests: XCTestCase {
+    func testTheStaggerIsShortEnoughToReadAsOneGesture() {
+        // Eight files at 45ms each is about a third of a second — a cascade,
+        // not a queue.
+        let longest = Motion.arrivalStagger * Double(Motion.maxStaggeredArrivals)
+
+        XCTAssertLessThan(longest, 0.5)
+    }
+
+    /// The stagger exists to make a handful feel like a handful. It must not
+    /// make a large drop slow, which would be a worse problem than the one it
+    /// solves.
+    func testALargeDropIsNotStaggered() {
+        XCTAssertLessThanOrEqual(Motion.maxStaggeredArrivals, 10)
+    }
+
+    func testTheCatchIsAGiveNotACollapse() {
+        // Deep enough to see, shallow enough not to look like a glitch.
+        XCTAssertGreaterThan(Motion.catchSquash, 0.95)
+        XCTAssertLessThan(Motion.catchSquash, 1.0)
+    }
+
+    func testTheSettleIsRemovedUnderReducedMotion() {
+        if Motion.isReduced {
+            XCTAssertNil(Motion.settle)
+        } else {
+            XCTAssertNotNil(Motion.settle)
+        }
+    }
+}
