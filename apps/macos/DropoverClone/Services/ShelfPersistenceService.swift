@@ -41,10 +41,10 @@ final class ShelfPersistenceService {
     /// Loads every persisted shelf, dropping items whose backing file has
     /// vanished, and shelves left with nothing in them.
     func loadShelves() -> [PersistedShelf] {
-        if let data = try? Data(contentsOf: fileURL),
-           let shelves = try? JSONDecoder().decode([PersistedShelf].self, from: data)
-        {
-            return shelves
+        let stored = (try? Data(contentsOf: fileURL))
+            .flatMap { try? JSONDecoder().decode([PersistedShelf].self, from: $0) }
+        if let stored {
+            return stored
                 .map { shelf in
                     var shelf = shelf
                     shelf.items = shelf.items.filter(Self.stillExists)
