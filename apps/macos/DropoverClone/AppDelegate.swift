@@ -203,6 +203,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         for item in items {
             shelf.store.add(item)
         }
+        // So the hotkey and a later click on the menu bar icon reopen *this*
+        // shelf — the one now holding what was just dropped.
+        shelfManager.markActive(shelf)
         shelf.panel.show(near: anchor, placement: .below)
     }
 
@@ -231,11 +234,40 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(NSMenuItem(title: "Show/Hide Shelf (Opt + Space)", action: #selector(toggleShelf), keyEquivalent: " "))
         menu.addItem(NSMenuItem(title: "Clear Shelf Items", action: #selector(clearShelfItems), keyEquivalent: ""))
+        addShelfList(to: menu)
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Quit Dropover Clone", action: #selector(quitApp), keyEquivalent: "q"))
         return menu
+    }
+
+    /// Every open shelf, so none of them can become unreachable.
+    ///
+    /// A pinned shelf is skipped by `summonShelf()` by design, and a shelf
+    /// that isn't the most recent one isn't what the hotkey opens — between
+    /// them, a shelf holding real files could end up with no gesture that
+    /// brings it back. This is the way back, and it's also what tells the
+    /// user their drop went *somewhere* rather than nowhere.
+    private func addShelfList(to menu: NSMenu) {
+        let shelves = shelfManager.shelves
+        guard shelves.count > 1 || shelves.contains(where: { !$0.store.items.isEmpty }) else { return }
+
+        menu.addItem(NSMenuItem.separator())
+        let header = NSMenuItem(title: "Shelves", action: nil, keyEquivalent: "")
+        header.isEnabled = false
+        menu.addItem(header)
+
+        for shelf in shelves {
+            let summary = shelf.store.items.isEmpty
+                ? "empty"
+                : ShelfItemSummary.title(for: shelf.store.items)
+            let item = NSMenuItem(title: "   \(shelf.name) — \(summary)", action: #selector(showShelf(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = shelf
+            item.state = shelf === shelfManager.activeShelf ? .on : .off
+            menu.addItem(item)
+        }
     }
 
     private func startHotkey() {
@@ -356,14 +388,23 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func toggleShelf() {
-        // The hotkey and menu bar item always target the default shelf
-        // specifically — a predictable destination regardless of how many
-        // extra shelves shake has spun up.
-        shelfManager.defaultShelf?.panel.toggleNearMouse()
+        // The shelf last summoned or dropped onto, not `shelves.first`.
+        // Targeting the default specifically meant that dropping files onto
+        // the menu bar icon (which opens a new shelf) and then clicking that
+        // same icon to get them back opened the empty default shelf instead
+        // — the drop looked lost. See ShelfManager.activeShelf.
+        shelfManager.shelfToReopen?.panel.toggleNearMouse()
+    }
+
+    /// Brings one specific shelf back, from the status menu's list.
+    @objc private func showShelf(_ sender: NSMenuItem) {
+        guard let shelf = sender.representedObject as? ManagedShelf else { return }
+        shelfManager.markActive(shelf)
+        shelf.panel.showNearMouse()
     }
 
     @objc private func clearShelfItems() {
-        shelfManager.defaultShelf?.store.clear()
+        shelfManager.shelfToReopen?.store.clear()
     }
 
     /// Manages its own NSWindow rather than relying on SwiftUI's Settings
