@@ -119,6 +119,20 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 
 Settings (Menu bar icon → Settings…) covers: Launch at Login, the hotkey combo (click Record, then press the combo you want), the menu bar and notch drop targets, permission status, shake enable/sensitivity, and where items get staged.
 
+## What's new in 3.2
+
+More motion, aimed at the two places the app still felt inert.
+
+- **Dropping feels received.** The card lifts to meet an incoming drag
+  instead of only changing colour, an empty shelf leans toward the file, and
+  a drop that takes a moment to read says "Adding…" — the gap between letting
+  go and the items appearing used to be silent, which is exactly when a drop
+  feels like it missed. Fast drops still say nothing.
+- **Every control responds.** Buttons lift under the pointer and give way
+  when pressed; the grab handle widens; hover controls slide in from the edge
+  they live on. On a panel that never takes focus, that feedback is the only
+  confirmation a click landed.
+
 ## What's new in 3.1
 
 Motion. Everything visible used to happen instantly — a shelf appeared and

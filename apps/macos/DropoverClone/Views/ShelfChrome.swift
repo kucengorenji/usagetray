@@ -39,6 +39,40 @@ extension View {
     }
 }
 
+/// The press-and-hover behaviour every control on a shelf shares.
+///
+/// Nothing here had any: `.buttonStyle(.plain)` throughout, so a button gave
+/// no sign it was under the pointer and none that it had been pressed. On a
+/// floating panel that never takes focus, that feedback is the only thing
+/// telling you the click landed.
+///
+/// Deliberately restrained. The shelf appears mid-drag over whatever the
+/// user is really doing, so its controls should acknowledge a press, not
+/// perform.
+struct ShelfControlStyle: ButtonStyle {
+    /// Filled controls dim on press; ghost ones brighten. Same gesture,
+    /// opposite direction, because they start at opposite weights.
+    var isFilled = false
+
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.92 : (isHovered ? 1.04 : 1))
+            .opacity(pressedOpacity(configuration.isPressed))
+            .animation(Motion.control, value: configuration.isPressed)
+            .animation(Motion.control, value: isHovered)
+            .onHover { hovering in
+                isHovered = hovering
+            }
+    }
+
+    private func pressedOpacity(_ isPressed: Bool) -> Double {
+        guard isPressed else { return 1 }
+        return isFilled ? 0.7 : 1
+    }
+}
+
 /// One of the shelf's round chrome buttons.
 struct CircleGhostButton: View {
     let systemName: String
@@ -50,7 +84,7 @@ struct CircleGhostButton: View {
             Image(systemName: systemName)
                 .circleGhostChrome()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ShelfControlStyle(isFilled: true))
         .help(help)
     }
 }
@@ -62,13 +96,17 @@ struct CircleGhostButton: View {
 /// content size and an unconstrained frame throws off the hosting view's
 /// fitting-size calculation.
 struct ShelfGrabHandle: View {
+    @State private var isHovered = false
+
     var body: some View {
         Capsule()
-            .fill(Color.secondary.opacity(0.35))
-            .frame(width: 38, height: 5)
+            .fill(Color.secondary.opacity(isHovered ? 0.6 : 0.35))
+            .frame(width: isHovered ? 46 : 38, height: 5)
             .padding(.vertical, 6)
             .padding(.horizontal, 20)
             .background(WindowDragHandle())
+            .animation(Motion.control, value: isHovered)
+            .onHover { isHovered = $0 }
             .help("Drag to move the shelf")
     }
 }
@@ -91,7 +129,7 @@ struct ShelfSummaryPill: View {
             .padding(.vertical, 7)
             .background(Capsule().fill(Color.primary.opacity(0.06)))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ShelfControlStyle(isFilled: true))
         .help("Show every item")
     }
 }

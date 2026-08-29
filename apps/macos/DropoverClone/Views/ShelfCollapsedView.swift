@@ -51,6 +51,10 @@ struct ShelfCollapsedView: View {
                     shelf.isExpanded = true
                 }
                 .padding(.bottom, 14)
+                // The label changes as items land ("2 Images" → "3 Images");
+                // crossfading it keeps that from reading as a flicker.
+                .id(ShelfItemSummary.title(for: items))
+                .transition(.opacity)
             }
         }
     }
@@ -60,11 +64,16 @@ struct ShelfCollapsedView: View {
             Image(systemName: "arrow.down.doc.fill")
                 .font(.system(size: 30))
                 .foregroundColor(isDropTargeted ? .accentColor : .secondary.opacity(0.45))
-            Text("Drag & Drop")
+                // Leans toward the incoming file rather than only lighting
+                // up, so an empty shelf reads as reaching for the drop.
+                .scaleEffect(isDropTargeted ? 1.16 : 1)
+                .offset(y: isDropTargeted ? 3 : 0)
+            Text(isDropTargeted ? "Drop it here" : "Drag & Drop")
                 .font(.system(size: 12, weight: .medium))
-                .foregroundColor(.secondary)
+                .foregroundColor(isDropTargeted ? .accentColor : .secondary)
         }
         .padding(.bottom, 6)
+        .animation(Motion.items, value: isDropTargeted)
     }
 
     /// The newest items fanned out, newest on top — and draggable as one

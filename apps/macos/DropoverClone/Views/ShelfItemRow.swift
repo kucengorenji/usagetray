@@ -47,7 +47,7 @@ struct ShelfItemRow: View {
                             Image(systemName: "text.viewfinder")
                                 .font(.system(size: 11))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ShelfControlStyle())
                         .help("Extract Text (OCR)")
                     }
 
@@ -56,7 +56,7 @@ struct ShelfItemRow: View {
                             Image(systemName: "arrow.up.forward.square")
                                 .font(.system(size: 11))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ShelfControlStyle())
                         .help("Open File")
                     }
 
@@ -66,10 +66,13 @@ struct ShelfItemRow: View {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 12))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ShelfControlStyle())
                     .help("Remove from shelf")
                 }
                 .foregroundColor(isSelected ? .white.opacity(0.9) : .secondary)
+                // From the trailing edge, which is where they live — a fade
+                // alone reads as them blinking on rather than sliding out.
+                .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
         .padding(.horizontal, 10)
@@ -78,8 +81,9 @@ struct ShelfItemRow: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(isSelected ? Color.accentColor : (isHovered ? Color.primary.opacity(0.08) : Color.primary.opacity(0.035)))
         )
+        .animation(Motion.control, value: isSelected)
         .onHover { hovering in
-            withAnimation(.easeInOut(duration: 0.15)) {
+            withAnimation(Motion.control) {
                 isHovered = hovering
             }
         }

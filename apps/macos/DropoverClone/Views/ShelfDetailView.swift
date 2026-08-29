@@ -91,7 +91,7 @@ struct ShelfDetailView: View {
                 .background(Circle().fill(Color.primary.opacity(shelf.viewMode == mode ? 0.12 : 0.07)))
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ShelfControlStyle())
         .help(help)
     }
 
