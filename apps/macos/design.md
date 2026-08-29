@@ -1,0 +1,263 @@
+# Design — Dropover Clone
+
+A menu-bar-only macOS app (no Dock icon) that reimplements Dropover's shelf:
+a floating card you summon mid-drag, drop files onto, and drag back out
+somewhere else. macOS 13+, SwiftUI for the shelf's contents, AppKit for
+everything that has to sit above other apps.
+
+This document is the *why*. `README.md` is the *how to run it*, and
+`task.md` is what's left to do.
+
+---
+
+## 1. Shape of the app
+
+```
+DropoverCloneApp (@main, Settings scene only — never actually shown)
+└── AppDelegate                    app lifetime, permissions, global input
+    ├── ShelfManager               owns every open shelf
+    │   └── ManagedShelf           one shelf: name, pin, expand state, selection
+    │       ├── ShelfStore         the items (@Published, single source of truth)
+    │       └── FloatingPanel      the NSPanel it lives in
+    │           └── ShelfView      SwiftUI: collapsed card ⇄ expanded detail
+    ├── CursorShakeDetector        CGEventTap → ShakeGestureRecognizer
+    ├── GlobalHotkeyManager        Carbon RegisterEventHotKey
+    ├── DropTargetView (menu bar)  drag destination over the status button
+    └── NotchDropTarget            borderless window over the notch
+```
+
+Services that don't belong to a shelf are singletons with one job each:
+`ShelfStagingService` (copies), `ShelfPersistenceService` (shelf.json),
+`InstantActionsService` (zip, pasteboard, OCR), `AppPreferences`
+(UserDefaults), `ShakePermission` + friends (TCC).
+
+### The layer rule
+
+AppKit facts stay out of SwiftUI views, and SwiftUI stays out of the
+services. Where the two have to meet, the seam is `ShelfManager.makeShelf`:
+it subscribes to `ManagedShelf.$isExpanded` and drives
+`FloatingPanel.animateResize` from there, rather than letting `ShelfView`
+reach for its own window. Same reasoning behind `ShelfDropLoader` (providers
+and pasteboards → `ShelfItem`s, no view state) and
+`ShakeGestureRecognizer` (pure geometry + a clock, no CGEvent).
+
+That split is also what makes 73 unit tests possible on a project whose
+headline feature is a global mouse gesture: the parts worth testing —
+placement geometry, notch geometry, shake recognition, drop ordering, zip
+path flattening, dedup, filename sanitizing — are all reachable without a
+window, a screen, or a permission.
+
+---
+
+## 2. The four ways to open a shelf
+
+| Trigger | Mechanism | Permission | Target shelf |
+|---|---|---|---|
+| Shake the cursor while dragging | `CGEventTap` (session-level, listen-only) | Accessibility **and** Input Monitoring | reuses the last unpinned shelf, else a new one |
+| Hotkey (⌥Space, rebindable) | Carbon `RegisterEventHotKey` | none | always the default shelf |
+| Drop on the menu bar icon | `DropTargetView` over the status button | none | always a brand-new shelf |
+| Drop on the notch | borderless window at `.statusBar` level | none | always a brand-new shelf |
+
+Shake *reuses*, the drop targets *create*. Dropping onto the notch is an
+explicit "collect this somewhere new"; shaking is "give me a shelf", and the
+one already on screen is a fine answer.
+
+### Why a CGEventTap and not NSEvent monitors
+
+`NSEvent.addGlobalMonitorForEvents` is only delivered while the run loop is
+in `.default` mode, and macOS switches to `NSEventTrackingRunLoopMode` for
+the entire duration of a drag session — i.e. exactly the gesture this app
+exists for. The tap's run loop source is added to `.commonModes` and keeps
+firing through the switch. A session-level tap also sees our own windows and
+every other app's, so there's no local/global split to keep in sync.
+
+The tap is `.listenOnly` and only watches `.leftMouseDragged` /
+`.rightMouseDragged`. `.mouseMoved` is excluded on purpose: waving the
+cursor with nothing held shouldn't summon anything. There is no way for a
+background process to see into another app's `NSDraggingSession` — an
+earlier attempt at reading `NSPasteboard(name: .drag)` always read empty,
+because that pasteboard is visible only to the drag's own source and target,
+and it took shake detection out entirely. "Some button is held" is the
+closest reliable approximation available.
+
+### Why Carbon for the hotkey
+
+`NSEvent`'s global monitor can only *observe* a keypress; it can't consume
+it, so ⌥Space kept typing a non-breaking space into whatever was focused.
+`RegisterEventHotKey` claims the combo at the OS level, consumes it, and —
+unlike the NSEvent route — needs no Accessibility grant at all.
+
+---
+
+## 3. Timing, permissions, and the two bugs that were invisible
+
+Two failures in this app's history looked identical from the outside (the
+shake gesture silently does nothing) and had nothing to do with the gesture
+code. Both are now load-bearing comments in the source.
+
+**`CGEvent.timestamp` is mach absolute time, not nanoseconds.** Dividing by
+1e9 is only correct where the timebase is 1:1; on Apple Silicon it's 125/3,
+so every `dt` came out ~41.67× too small. The speed filter passed everything
+(so the sensitivity slider did nothing), the 0.4 s idle reset became ~9.6 ms
+(so unrelated moves accumulated into a "shake"), and the 1.5 s cooldown
+became ~36 ms (so one gesture fired repeatedly).
+`CursorShakeDetector.seconds(fromMachTime:)` converts via
+`mach_timebase_info` and is a static pure function so a test can prove it.
+
+**A TCC switch being on is not the same as the grant applying.** macOS stores
+each grant against the app's *designated requirement*. Under an ad-hoc
+signature (`codesign --sign -`) there's no certificate, so that requirement
+degrades to a literal `cdhash H"…"` — one exact binary. Rebuild and the
+switch still reads on while `AXIsProcessTrusted()` returns false. The fix is
+a real code-signing identity, even a local self-signed one:
+`scripts/create-signing-cert.sh` creates it, writes it into
+`Signing.xcconfig` so `build.sh` **and** Xcode produce the same identity, and
+`build.sh` resolves it *before* `xcodebuild` runs — signing only the staged
+copy afterwards left DerivedData's product (the one Xcode runs) ad-hoc, so
+the two bundles disagreed. `CodeSignature.isAdHoc` detects the remaining
+case at runtime and says so in the alert and in Settings, because that
+contradiction is otherwise unguessable from the UI.
+
+### The permission flow
+
+Both permissions are one enum, `ShakePermission`, so the onboarding alert,
+the "don't ask again" memory and the Settings pane all iterate rather than
+special-case. Rules:
+
+- **At most one alert per permission per launch**, and a "Later" is
+  persisted. The old code re-ran the whole check from
+  `applicationDidBecomeActive`, so declining once meant the same alert on
+  every activation, forever — and since the alert calls `NSApp.activate`
+  before `runModal()`, it could re-enter and stack a second copy of itself.
+- **Everything that repeats is silent**: a 2 s poll on `.common` mode,
+  which stops itself once the gesture is live.
+- **The standing way back** is Settings → Permissions, plus a
+  "⚠️ Shake needs …" row in the status menu while anything is missing.
+
+---
+
+## 4. The floating panel
+
+`FloatingPanel<Content: View>` is an `NSPanel` with
+`[.borderless, .nonactivatingPanel]` — `.utilityWindow` and `.hudWindow`
+both imply a titled window and quietly contradict `.borderless`. It's shown
+with `orderFrontRegardless()`, never `NSApp.activate()`: activating mid-drag
+cancels the drag session the user is in the middle of, which is the one
+moment this panel exists for.
+
+`isMovableByWindowBackground` is **off**. AppKit's window-background drag
+wins the race against a SwiftUI `.onDrag`, so dragging a row *out* of the
+shelf got reinterpreted as dragging the window. `WindowDragHandle` gives the
+convenience back through one small bounded area (the grab bar) via
+`performDrag(with:)`.
+
+Placement is `PanelPlacement`, a standalone enum holding pure geometry so
+it's testable without a screen:
+
+- `.beside` (cursor) puts the panel *left of* the anchor, not centred on it.
+  macOS renders the drag image down-and-right of the pointer, so a centred
+  panel is both covered by it and instantly in its own drop-targeted state.
+  It mirrors right only when the left has no room.
+- `.below` (menu bar icon, notch) hangs it under the anchor.
+- Both clamp to the screen the *cursor* is on — `NSScreen.main` is whichever
+  screen owns the key window, which on a multi-monitor setup is usually the
+  wrong one.
+
+Both states are **explicitly sized** (`ShelfMetrics`) rather than sized to
+fit. The panel animates between them, and a content view whose fitting size
+the panel has to chase is what produced the oversized-header bug documented
+on `WindowDragHandle`.
+
+Esc is `cancelOperation(_:)`; Space is `keyDown` → Quick Look, which reaches
+the window override only after the first responder declines it, so typing a
+space into the rename field still types a space.
+
+---
+
+## 5. Items, staging, persistence
+
+A `ShelfItem` is a `Codable` value with a type (`file` / `text` / `url` /
+`image`), a name, an optional original `url`, and an optional `stagedURL`.
+`resolvedURL` prefers the staged copy.
+
+**Everything that touches disk gets a private copy.** `ShelfStagingService`
+copies each dropped file into
+`~/Library/Application Support/DropoverClone/Staging/<item-uuid>/`. Sources
+disappear — a Mail attachment's temp file, a cleaned-up download — and
+without a copy there'd be nothing to persist or drag back out. Files are
+staged **asynchronously** (a dropped folder can be large); images are staged
+synchronously as PNG at init, since there's no other source to fall back to.
+
+`ShelfPersistenceService` writes `shelf.json` after every mutation and drops
+entries whose file has since vanished on load. Only the **default** shelf is
+persisted — extra shelves exist to give you another surface to drag into
+right now, not another permanent fixture.
+
+Two consequences of the async staging are live bugs, not design: a rename
+guards on `stagedURL` but "Move to Folder…" doesn't, and clearing a shelf
+mid-copy orphans the copy. See `task.md` B-1 and B-2.
+
+**Drops are collected before any of them is added.** `ShelfDropLoader` fans
+the providers out, indexes the results, and hands back one ordered array —
+adding each from its own callback meant the row order was whatever the
+concurrent loads happened to finish in. Provider class order
+(`NSURL` → `NSString` → `NSImage`) matters too: a file drag also carries its
+path as a string, and a browser link also carries its title.
+
+Dedup is by **content**, not identity: same file URL, same text, same image
+bytes.
+
+---
+
+## 6. Multi-shelf and lifetime
+
+`summonShelf()` returns the last **unpinned** shelf, or creates one. Pinning
+is therefore the whole multi-shelf gesture: pin what you have, shake again,
+get a second surface.
+
+Closing a shelf **releases its pin** — `summonShelf` skips pinned shelves
+and there's no shelf switcher, so a pinned-then-closed shelf would be
+unreachable. An **empty** non-default shelf on close is discarded outright
+and `teardownContent()` breaks the `FloatingPanel → NSHostingView →
+ShelfView → ManagedShelf` chain; without that, every pin-then-shake cycle
+leaked a whole NSPanel and SwiftUI tree for the rest of the run. A shelf
+with items is only hidden, so shaking again still finds it.
+
+---
+
+## 7. Dismissal
+
+A `.nonactivatingPanel` doesn't get "close when you click elsewhere" for
+free. Four `NSEvent` monitors (local + global, down + up) drive it, and the
+rules are deliberate:
+
+- **Act on mouse *up*, not down.** Dismissing on mouse down closed the shelf
+  at the start of every drag originating elsewhere — i.e. every drag from
+  Finder, the exact gesture the shelf exists to receive. It vanished before
+  it could become a drop target.
+- **Only if the pointer barely moved** (5 pt) between down and up, so
+  press-and-drag is left alone.
+- **Never over the status button**, whose own click handling would otherwise
+  close-then-reopen instead of toggling.
+- **Never a pinned shelf.**
+
+The same mouse-up is where a shelf that was dragged out of hides itself
+(Dropover's Tip #10 — hold ⇧ to keep it). Ordering the panel out from the
+drag's start would cancel that very drag.
+
+---
+
+## 8. Build
+
+XcodeGen (`project.yml` → `.xcodeproj`, not tracked); `build.sh` wraps
+`xcodebuild`, resolves the signing identity first, keeps `Signing.xcconfig`
+in step, and re-signs the staged copy with the fixed bundle identifier and
+entitlements. SwiftLint + SwiftFormat configs are checked in. The app is
+**not sandboxed** — an event tap and arbitrary file staging both rule it out.
+
+## 9. Deliberate non-goals
+
+Sandboxing and notarization; iCloud/network sync; persisting extra shelves;
+a shelf switcher UI; true simultaneous multi-item drag (would mean rewriting
+the item views as a `List` with a selection binding — a materially riskier
+change than the lazy-zip approach it would replace).

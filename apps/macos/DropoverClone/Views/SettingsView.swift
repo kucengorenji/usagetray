@@ -78,6 +78,16 @@ struct SettingsView: View {
                 Text("The shake gesture needs both — it's a CGEventTap, which stays silently inert while either is missing. The hotkey needs neither.")
                     .font(.caption)
                     .foregroundColor(.secondary)
+
+                // The only way a row here can read "missing" while System
+                // Settings shows the switch on: the grant is pinned to an
+                // older build's code hash. Shown alongside the rows, since
+                // that's exactly where the contradiction is noticed.
+                if CodeSignature.isAdHoc, permissionStates.values.contains(false) {
+                    Text(CodeSignature.adHocWarning)
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                }
             }
 
             Section("Shake Gesture") {

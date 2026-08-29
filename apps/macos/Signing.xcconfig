@@ -1,0 +1,13 @@
+// Code-signing identity for local builds, read by both Xcode and build.sh.
+//
+// It lives in its own file, outside project.yml, because it's the one build
+// setting that has to change on a given machine: ./scripts/create-signing-cert.sh
+// rewrites the line below once the local certificate exists.
+//
+// Why it matters: macOS keys TCC grants (Accessibility, Input Monitoring) to
+// the app's designated requirement. An ad-hoc signature ("-") has no
+// certificate, so that requirement is just this binary's code hash — every
+// rebuild revokes both permissions, and the shake gesture goes silently dead
+// while System Settings still shows the switches on. A certificate, even a
+// self-signed local one, keeps the requirement stable across rebuilds.
+LOCAL_CODE_SIGN_IDENTITY = -

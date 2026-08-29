@@ -10,8 +10,9 @@ CONFIGURATION="${CONFIGURATION:-Release}"
 BUILD_DIR="build"
 DERIVED_DATA_DIR="${BUILD_DIR}/DerivedData"
 BUNDLE_ID="com.mikelrisyad.dropover-clone"
+XCCONFIG="Signing.xcconfig"
 # A local self-signed identity, if ./scripts/create-signing-cert.sh has been
-# run. See the signing step at the bottom for why it matters.
+# run. See the signing step below for why it matters.
 CERT_NAME="${CERT_NAME:-DropoverCloneDev}"
 
 if [ ! -d "$PROJECT" ]; then
@@ -19,33 +20,18 @@ if [ ! -d "$PROJECT" ]; then
   xcodegen generate
 fi
 
-echo "🔨 Building Dropover Clone (${CONFIGURATION})..."
-
-xcodebuild \
-  -project "$PROJECT" \
-  -scheme "$SCHEME" \
-  -configuration "$CONFIGURATION" \
-  -derivedDataPath "$DERIVED_DATA_DIR" \
-  CODE_SIGN_IDENTITY="-" \
-  CODE_SIGNING_REQUIRED=NO \
-  CODE_SIGNING_ALLOWED=YES \
-  build
-
-APP_SRC="${DERIVED_DATA_DIR}/Build/Products/${CONFIGURATION}/${SCHEME}.app"
-APP_DEST="${BUILD_DIR}/${SCHEME}.app"
-
-rm -rf "$APP_DEST"
-cp -R "$APP_SRC" "$APP_DEST"
-
-# Sign with the local self-signed identity when it exists, ad-hoc otherwise.
+# Resolved *before* the build, not after it: xcodebuild has to sign the
+# product with the real identity too. Signing only the staged copy left the
+# bundle inside DerivedData ad-hoc — and that's the one Xcode runs — so a
+# grant given to either bundle never applied to the other.
 #
 # macOS keys TCC grants (Accessibility, Input Monitoring) to the app's code
 # identity. An ad-hoc signature has no certificate behind it, so that identity
 # reduces to the code hash — which changes on every rebuild, revoking both
-# grants and leaving the shake gesture silently dead until they're given
-# again. A real certificate, even a self-signed local one, keeps the
-# designated requirement stable across rebuilds. The identifier stays fixed
-# either way.
+# grants and leaving the shake gesture silently dead while System Settings
+# still shows the switches on. A real certificate, even a self-signed local
+# one, keeps the designated requirement stable across rebuilds. The identifier
+# stays fixed either way.
 if security find-identity -v -p codesigning | grep -q "$CERT_NAME"; then
   echo "🔏 Signing with '${CERT_NAME}' (permissions persist across rebuilds)."
   SIGN_IDENTITY="$CERT_NAME"
@@ -56,10 +42,58 @@ else
   SIGN_IDENTITY="-"
 fi
 
+# Keep the Xcode path in step: Signing.xcconfig is what a build started from
+# Xcode reads, and a stale value there is invisible until a permission
+# quietly stops applying.
+CONFIGURED_IDENTITY="$(sed -n 's/^LOCAL_CODE_SIGN_IDENTITY *= *//p' "$XCCONFIG" | tail -1)"
+if [ "$CONFIGURED_IDENTITY" != "$SIGN_IDENTITY" ]; then
+  echo "✏️  ${XCCONFIG}: ${CONFIGURED_IDENTITY:-(unset)} -> ${SIGN_IDENTITY}"
+  sed -i '' "s/^LOCAL_CODE_SIGN_IDENTITY *=.*/LOCAL_CODE_SIGN_IDENTITY = ${SIGN_IDENTITY}/" "$XCCONFIG"
+fi
+
+echo "🔨 Building Dropover Clone (${CONFIGURATION})..."
+
+xcodebuild \
+  -project "$PROJECT" \
+  -scheme "$SCHEME" \
+  -configuration "$CONFIGURATION" \
+  -derivedDataPath "$DERIVED_DATA_DIR" \
+  CODE_SIGN_IDENTITY="$SIGN_IDENTITY" \
+  CODE_SIGNING_REQUIRED=NO \
+  CODE_SIGNING_ALLOWED=YES \
+  build
+
+APP_SRC="${DERIVED_DATA_DIR}/Build/Products/${CONFIGURATION}/${SCHEME}.app"
+APP_DEST="${BUILD_DIR}/${SCHEME}.app"
+
+rm -rf "$APP_DEST"
+cp -R "$APP_SRC" "$APP_DEST"
+
+# Re-signed rather than left as xcodebuild produced it: this is what pins the
+# stable bundle identifier and the entitlements onto the staged copy.
 codesign --force --deep --sign "$SIGN_IDENTITY" \
   --identifier "$BUNDLE_ID" \
   --entitlements "DropoverClone/DropoverClone.entitlements" \
   "$APP_DEST"
+
+# The signature is verified on the *product*, not inferred from the identity
+# we asked for: CODE_SIGNING_REQUIRED=NO means every signing failure above is
+# non-fatal, so a build can quietly end up ad-hoc even when the certificate
+# exists. An ad-hoc designated requirement is a bare `cdhash H"..."`, and it
+# is the single thing that makes a granted permission read back as denied —
+# so it gets said here, loudly, rather than discovered later as a dead shake
+# gesture.
+if codesign -d -r- "$APP_DEST" 2>&1 | grep -q 'designated => cdhash'; then
+  echo
+  echo "⚠️  ${APP_DEST} is AD-HOC SIGNED."
+  echo "    Accessibility + Input Monitoring will stop applying on the next build,"
+  echo "    while System Settings keeps showing the switches on. Fix it once with:"
+  echo
+  echo "      ./scripts/create-signing-cert.sh && ./build.sh"
+  echo
+else
+  echo "🔏 Verified: stable designated requirement — TCC grants survive rebuilds."
+fi
 
 echo "🎉 Build completed successfully!"
 echo "📍 Application Bundle: ${APP_DEST}"

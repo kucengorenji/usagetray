@@ -64,7 +64,32 @@ The **shake gesture** needs **two separate** permissions — it's implemented as
 
 The app asks for each one at most **once per launch**, and remembers a "Later" across launches rather than nagging. Once dismissed, the way back is the menu bar icon (which shows a "⚠️ Shake needs …" item while anything is missing) or **Settings → Permissions**, which shows live status and a Grant… button for each. Granting is picked up within a couple of seconds without switching back to the app or relaunching.
 
-**Run `./scripts/create-signing-cert.sh` once**, before anything else. macOS keys TCC grants to the app's *code identity*, and an ad-hoc signature (`codesign --sign -`) has no certificate behind it — the identity reduces to the code hash, which changes on every single rebuild, revoking both permissions every time you build. The script creates a local self-signed code-signing certificate (no paid Apple Developer account, never leaves this Mac); `build.sh` uses it automatically when it exists and falls back to ad-hoc with a warning when it doesn't. After the first signed build, remove the old Dropover Clone entries from both permission lists and grant them once more — the change of identity makes it a new app to macOS, and that's the last time you'll have to.
+**Run `./scripts/create-signing-cert.sh` once**, before anything else. macOS keys TCC grants to the app's *code identity*, and an ad-hoc signature (`codesign --sign -`) has no certificate behind it — the identity reduces to the code hash, which changes on every single rebuild, revoking both permissions every time you build. The script creates a local self-signed code-signing certificate (no paid Apple Developer account, never leaves this Mac) and points `Signing.xcconfig` at it, so `build.sh` **and** builds started from Xcode produce the same code identity. Without it both fall back to ad-hoc, with a warning.
+
+### "I already granted it, and the app still says it's missing"
+
+That's the ad-hoc signature, and it's worth recognising because the two halves of a grant come apart: System Settings shows a **row with a switch**, while TCC separately stores the **designated requirement** that row was granted to. Under an ad-hoc signature that requirement is a literal `cdhash H"…"` — one specific binary. Rebuild, or run Xcode's Debug product instead of `build/DropoverClone.app`, and the switch still reads on while `AXIsProcessTrusted()` and `CGPreflightListenEventAccess()` return false. The app is not confused; the grant genuinely doesn't apply to it.
+
+You can see it directly:
+
+```bash
+# the requirement each grant was actually given to
+sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
+  "select service, hex(csreq) from access where client='com.mikelrisyad.dropover-clone';"
+# ...against the bundle you're running
+codesign -d -r- build/DropoverClone.app
+```
+
+The fix is the certificate above. Since the old grants point at hashes that no longer exist, clear them once, rebuild, and grant again:
+
+```bash
+./scripts/create-signing-cert.sh
+tccutil reset Accessibility com.mikelrisyad.dropover-clone
+tccutil reset ListenEvent com.mikelrisyad.dropover-clone
+./build.sh && open build/DropoverClone.app
+```
+
+While the app is ad-hoc signed it says so itself, in the permission alert and in Settings → Permissions, rather than leaving you to toggle a switch that was never the problem.
 
 Neither the **hotkey** (⌥Space by default, rebindable in Settings) nor the **menu bar / notch drop targets** need any permission at all. The hotkey is registered via the Carbon Event Manager (`RegisterEventHotKey`), which — unlike `NSEvent`-based approaches — can actually consume the keypress instead of leaking it through to whatever app is focused; the drop targets are ordinary AppKit drag destinations.
 
@@ -185,6 +210,7 @@ DropoverClone/
 - **The notch drop window covers the notch and nothing more.** It sits above `.mainMenu` level, so any extra margin would swallow clicks on real menus; the notch itself is opaque hardware where a click can't land. The consequence is that a highlight drawn *in* that window would be invisible, which is why the drag indicator is a second window just below it, on screen only during a drag.
 - **Permission alerts are shown at most once per launch and never re-shown after a "Later"** (persisted). The old flow re-ran the whole check — alerts included — from `applicationDidBecomeActive`, so declining once meant getting the same alert on every activation forever; and because the alert calls `NSApp.activate(...)` before `runModal()`, it could re-enter and stack a second copy of itself. Everything that repeats now is a silent poll. If you add a permission, add it to `ShakePermission` rather than growing a third near-identical alert path.
 - **`build.sh` prefers a real signing identity over ad-hoc, and the identifier is fixed either way.** TCC keys grants to code identity; an ad-hoc signature has no certificate, so the identity comes down to the code hash and every rebuild revokes both permissions. `scripts/create-signing-cert.sh` creates the local self-signed certificate that fixes this.
+- **The identity is resolved before `xcodebuild` runs, and lives in `Signing.xcconfig` so Xcode uses it too.** Signing only the staged copy afterwards left the DerivedData product — the bundle Xcode actually runs — ad-hoc, so the two bundles had different code hashes and a grant given to one never applied to the other.
 
 ## Known limitations
 

@@ -5,6 +5,14 @@ options:
     macOS: "13.0"
   createIntermediateGroups: true
 
+# Both configurations read the signing identity from the same file, so an
+# app run straight from Xcode carries the same code identity as one built by
+# build.sh — otherwise the two products have different code hashes and a TCC
+# grant given to one doesn't apply to the other.
+configFiles:
+  Debug: Signing.xcconfig
+  Release: Signing.xcconfig
+
 settings:
   base:
     MARKETING_VERSION: "0.9"
@@ -13,7 +21,7 @@ settings:
     ARCHS: "$(ARCHS_STANDARD)"
     ONLY_ACTIVE_ARCH: NO
     CODE_SIGN_STYLE: Automatic
-    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_IDENTITY: "$(LOCAL_CODE_SIGN_IDENTITY)"
     CODE_SIGNING_REQUIRED: NO
     CODE_SIGNING_ALLOWED: YES
 

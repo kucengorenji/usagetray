@@ -38,12 +38,21 @@ enum ShakePermission: String, CaseIterable, Identifiable {
     }
 
     var onboardingMessage: String {
-        switch self {
+        let reason = switch self {
         case .accessibility:
-            "Dropover Clone listens for the shake gesture in the background, which macOS only allows once Accessibility access is granted.\n\nGrant it in System Settings — no relaunch needed."
+            "Dropover Clone listens for the shake gesture in the background, which macOS only allows once Accessibility access is granted."
         case .inputMonitoring:
-            "The shake gesture also needs Input Monitoring access — a separate permission from Accessibility — to actually receive mouse movement in the background.\n\nGrant it in System Settings — no relaunch needed."
+            "The shake gesture also needs Input Monitoring access — a separate permission from Accessibility — to actually receive mouse movement in the background."
         }
+
+        // An ad-hoc build is the one case where the user can be looking at a
+        // switch that's already on while this alert insists otherwise, so it
+        // gets said here rather than leaving them to toggle it in vain.
+        let closing = CodeSignature.isAdHoc
+            ? CodeSignature.adHocWarning
+            : "Grant it in System Settings — no relaunch needed."
+
+        return "\(reason)\n\n\(closing)"
     }
 
     /// Triggers the system's own "add this app to the list" prompt. Worth
