@@ -15,9 +15,13 @@ final class ShelfStagingService {
     /// Read once at launch — a custom location picked in Settings applies
     /// on the next restart rather than migrating already-staged files live,
     /// which would mean rewriting every open shelf's stagedURL mid-session.
-    private init() {
-        root = Self.resolvedRoot(override: AppPreferences.stagingDirectoryOverride)
-        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    /// Takes its root so a test can point it at a scratch directory. The
+    /// shared instance still reads the preference; this is the last of the
+    /// services that had no way to be used without touching the user's real
+    /// files (`PRD.md` Q3).
+    init(root: URL? = nil) {
+        self.root = root ?? Self.resolvedRoot(override: AppPreferences.stagingDirectoryOverride)
+        try? FileManager.default.createDirectory(at: self.root, withIntermediateDirectories: true)
     }
 
     /// Where staging lives for a given override. Static so Settings can show
