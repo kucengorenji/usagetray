@@ -1,0 +1,60 @@
+#!/bin/bash
+# Gate for every commit: format, lint, build, test.
+#
+# Exists because a commit once carried a compile error. SwiftFormat's
+# `--self remove` stripped a `self.` that an os.Logger autoclosure requires,
+# and nothing ran between the edit and the commit — the definition of done
+# said "build succeeds + tests green" and depended entirely on remembering.
+#
+# Install: ./scripts/install-hooks.sh
+# Bypass:  git commit --no-verify   (for a work-in-progress commit only)
+
+set -uo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT" || exit 1
+
+fail() {
+  echo ""
+  echo "❌ $1"
+  echo "   Commit refused. Fix it, or use --no-verify if this is a deliberate WIP commit."
+  exit 1
+}
+
+echo "🎨 SwiftFormat…"
+if command -v swiftformat >/dev/null 2>&1; then
+  swiftformat --lint . >/dev/null 2>&1 || fail "SwiftFormat found unformatted code. Run: swiftformat ."
+else
+  echo "   ⏭  not installed, skipping"
+fi
+
+echo "🔍 SwiftLint…"
+if command -v swiftlint >/dev/null 2>&1; then
+  LINT_OUTPUT="$(swiftlint lint --quiet 2>&1)"
+  if echo "$LINT_OUTPUT" | grep -q ": error:"; then
+    echo "$LINT_OUTPUT" | grep ": error:" | head -10
+    fail "SwiftLint found errors."
+  fi
+  # Warnings are printed but don't block — they're style drift, not breakage.
+  echo "$LINT_OUTPUT" | grep ": warning:" | head -5
+else
+  echo "   ⏭  not installed, skipping"
+fi
+
+# The build has to come from the same path CI would use, and it is also what
+# catches the failure mode this hook exists for: code that lints clean and
+# does not compile.
+echo "🔨 Building + testing…"
+TEST_LOG="$(mktemp)"
+trap 'rm -f "$TEST_LOG"' EXIT
+if ! xcodebuild -project DropoverClone.xcodeproj \
+       -scheme DropoverClone \
+       -configuration Debug \
+       -derivedDataPath build/DerivedData \
+       test >"$TEST_LOG" 2>&1; then
+  grep -E "error:" "$TEST_LOG" | grep -v "linkd.autoShortcut" | head -10
+  fail "Build or tests failed."
+fi
+
+SUMMARY="$(grep -oE "Executed [0-9]+ tests, with [0-9]+ failure" "$TEST_LOG" | tail -1)"
+echo "✅ ${SUMMARY:-tests passed}"
