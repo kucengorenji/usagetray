@@ -35,12 +35,19 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
     /// The shelf this panel belongs to, for its keyboard commands.
     weak var keyCommandHandler: ShelfKeyCommandHandling?
 
-    init(contentView: Content) {
+    /// `size` is explicit rather than measured.
+    ///
+    /// The panel used to take `hostingView.fittingSize`, which meant the
+    /// window chased whatever SwiftUI happened to want — and once the card
+    /// started filling its window instead of declaring a size, there was
+    /// nothing left to measure. Being told the size also removes a layout
+    /// pass from every single show.
+    init(contentView: Content, size: NSSize) {
         let hosting = NSHostingView(rootView: contentView)
         hostingView = hosting
 
         super.init(
-            contentRect: NSRect(origin: .zero, size: hosting.fittingSize),
+            contentRect: NSRect(origin: .zero, size: size),
             // .utilityWindow + .hudWindow both imply a titled window, which
             // directly contradicts .borderless — dropping them is what
             // actually keeps this a plain floating panel with no window
@@ -53,7 +60,13 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
         level = .statusBar
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = true
+        // Off deliberately. AppKit recomputes a window's shadow from its
+        // alpha mask, and for a borderless transparent window it redoes that
+        // on every frame of any animation — which is what made resizing and
+        // fading visibly stutter. The shelf draws its own shadow in SwiftUI
+        // instead, into the margin `ShelfMetrics.shadowPadding` reserves:
+        // cheaper, and animatable, which an AppKit window shadow is not.
+        hasShadow = false
         // Deliberately false: with this on, dragging a row to drag an item
         // *out* of the shelf (ShelfItemRow's .onDrag) kept getting
         // interpreted as "drag the window" instead — AppKit's
@@ -103,8 +116,10 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
             ?? NSScreen.main?.visibleFrame
             ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
 
-        setContentSize(hostingView.fittingSize)
-        let target = placement.origin(anchor: point, panelSize: frame.size, screenFrame: screenFrame)
+        // Placement decides where the *card* goes; the window is larger by
+        // the transparent margin around it, so its origin sits back by that
+        // much on each side.
+        let target = windowOrigin(forCardPlacedBy: placement, anchor: point, screenFrame: screenFrame)
 
         if isVisible {
             // Already on screen and being summoned again: slide to the new
@@ -190,6 +205,20 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
         alphaValue = 1
     }
 
+    /// The visible card's frame — the window minus its transparent margin.
+    /// This is what placement, docking and hit-testing all mean when they
+    /// say "the shelf".
+    var cardFrame: NSRect {
+        frame.insetBy(dx: ShelfMetrics.shadowPadding, dy: ShelfMetrics.shadowPadding)
+    }
+
+    private func windowOrigin(forCardPlacedBy placement: PanelPlacement, anchor: NSPoint, screenFrame: NSRect) -> NSPoint {
+        let padding = ShelfMetrics.shadowPadding
+        let cardSize = NSSize(width: frame.width - padding * 2, height: frame.height - padding * 2)
+        let cardOrigin = placement.origin(anchor: anchor, panelSize: cardSize, screenFrame: screenFrame)
+        return NSPoint(x: cardOrigin.x - padding, y: cardOrigin.y - padding)
+    }
+
     /// Animates between the collapsed card and the expanded detail view.
     ///
     /// Anchors the top-left corner so the shelf grows down and to the right
@@ -210,10 +239,16 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
         )
 
         if let visibleFrame = screen?.visibleFrame {
-            target.origin.x = min(target.origin.x, visibleFrame.maxX - contentSize.width - PanelPlacement.screenMargin)
-            target.origin.x = max(target.origin.x, visibleFrame.minX + PanelPlacement.screenMargin)
-            target.origin.y = max(target.origin.y, visibleFrame.minY + PanelPlacement.screenMargin)
-            target.origin.y = min(target.origin.y, visibleFrame.maxY - contentSize.height - PanelPlacement.screenMargin)
+            // Clamped so the *card* stays on screen; the transparent margin
+            // is allowed to hang off the edge, and keeping it out would push
+            // every shelf 22pt further in than it should sit.
+            let padding = ShelfMetrics.shadowPadding
+            let cardWidth = contentSize.width - padding * 2
+            let cardHeight = contentSize.height - padding * 2
+            target.origin.x = min(target.origin.x, visibleFrame.maxX - cardWidth - PanelPlacement.screenMargin - padding)
+            target.origin.x = max(target.origin.x, visibleFrame.minX + PanelPlacement.screenMargin - padding)
+            target.origin.y = max(target.origin.y, visibleFrame.minY + PanelPlacement.screenMargin - padding)
+            target.origin.y = min(target.origin.y, visibleFrame.maxY - cardHeight - PanelPlacement.screenMargin - padding)
         }
 
         Motion.animate(Motion.resize) { _ in
@@ -224,25 +259,24 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
     /// Parks the shelf against an edge and slides it there.
     func dock(to edge: ShelfDock.Edge) {
         guard let visibleFrame = screen?.visibleFrame ?? NSScreen.main?.visibleFrame else { return }
-        let target = ShelfDock.dockedOrigin(
-            edge: edge,
-            panelSize: frame.size,
-            currentOrigin: frame.origin,
-            screenFrame: visibleFrame
-        )
-        animate(to: target)
+        animate(to: dockOrigin(edge: edge, retracted: false, screenFrame: visibleFrame))
     }
 
     /// Slides a docked shelf mostly off screen, leaving a strip to grab.
     func retract(to edge: ShelfDock.Edge) {
         guard let visibleFrame = screen?.visibleFrame ?? NSScreen.main?.visibleFrame else { return }
-        let target = ShelfDock.retractedOrigin(
-            edge: edge,
-            panelSize: frame.size,
-            currentOrigin: frame.origin,
-            screenFrame: visibleFrame
-        )
-        animate(to: target)
+        animate(to: dockOrigin(edge: edge, retracted: true, screenFrame: visibleFrame))
+    }
+
+    /// Docking positions the card against the edge; the window sits back by
+    /// its transparent margin so the card itself lands flush.
+    private func dockOrigin(edge: ShelfDock.Edge, retracted: Bool, screenFrame: NSRect) -> NSPoint {
+        let padding = ShelfMetrics.shadowPadding
+        let card = cardFrame
+        let origin = retracted
+            ? ShelfDock.retractedOrigin(edge: edge, panelSize: card.size, currentOrigin: card.origin, screenFrame: screenFrame)
+            : ShelfDock.dockedOrigin(edge: edge, panelSize: card.size, currentOrigin: card.origin, screenFrame: screenFrame)
+        return NSPoint(x: origin.x - padding, y: origin.y - padding)
     }
 
     private func animate(to origin: NSPoint) {
@@ -255,13 +289,14 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
     /// pointer against the strip that's left showing.
     func retractedFrame(for edge: ShelfDock.Edge) -> NSRect? {
         guard let visibleFrame = screen?.visibleFrame ?? NSScreen.main?.visibleFrame else { return nil }
+        let card = cardFrame
         let origin = ShelfDock.retractedOrigin(
             edge: edge,
-            panelSize: frame.size,
-            currentOrigin: frame.origin,
+            panelSize: card.size,
+            currentOrigin: card.origin,
             screenFrame: visibleFrame
         )
-        return NSRect(origin: origin, size: frame.size)
+        return NSRect(origin: origin, size: card.size)
     }
 
     func toggleNearMouse() {

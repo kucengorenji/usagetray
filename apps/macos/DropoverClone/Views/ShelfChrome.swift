@@ -12,6 +12,24 @@ enum ShelfMetrics {
     static let collapsedSize = CGSize(width: 200, height: 200)
     static let expandedSize = CGSize(width: 520, height: 420)
 
+    /// Transparent margin between the card and the edge of its window.
+    ///
+    /// The card used to fill its window exactly, which quietly made two
+    /// things impossible: a shadow drawn in SwiftUI was clipped away
+    /// entirely, and lifting the card to meet a drag only cropped its edges
+    /// instead of growing it. Both effects were being drawn and then thrown
+    /// away by the window bounds. This is the room they need.
+    static let shadowPadding: CGFloat = 22
+
+    /// The window a card of this state needs — the card plus its margin.
+    static func windowSize(expanded: Bool) -> CGSize {
+        let card = size(expanded: expanded)
+        return CGSize(
+            width: card.width + shadowPadding * 2,
+            height: card.height + shadowPadding * 2
+        )
+    }
+
     static let collapsedCornerRadius: CGFloat = 26
     static let expandedCornerRadius: CGFloat = 20
 

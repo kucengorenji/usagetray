@@ -143,3 +143,40 @@ final class FixedShelfPositionTests: XCTestCase {
         XCTAssertEqual(names.count, ShelfPosition.allCases.count)
     }
 }
+
+/// The transparent margin a shelf's window carries around its card.
+///
+/// The card used to fill its window exactly, which silently threw away two
+/// effects: a SwiftUI shadow was clipped entirely, and lifting the card to
+/// meet a drag only cropped its edges. Both were being drawn and discarded.
+final class ShelfWindowMarginTests: XCTestCase {
+    func testTheWindowIsLargerThanTheCardOnEverySide() {
+        for expanded in [false, true] {
+            let card = ShelfMetrics.size(expanded: expanded)
+            let window = ShelfMetrics.windowSize(expanded: expanded)
+
+            XCTAssertEqual(window.width - card.width, ShelfMetrics.shadowPadding * 2)
+            XCTAssertEqual(window.height - card.height, ShelfMetrics.shadowPadding * 2)
+        }
+    }
+
+    /// Enough room for the shadow it has to hold, and for the 2.5% the card
+    /// grows by when a drag comes over it.
+    func testTheMarginFitsWhatHasToBeDrawnInIt() {
+        let liftOverflow = ShelfMetrics.expandedSize.width * 0.025 / 2
+
+        XCTAssertGreaterThan(ShelfMetrics.shadowPadding, liftOverflow)
+        XCTAssertGreaterThanOrEqual(ShelfMetrics.shadowPadding, 20, "the resting shadow alone has a radius of 11")
+    }
+
+    /// Docking and placement both mean the card, not the window — otherwise
+    /// every shelf would sit a margin's width further in than asked.
+    func testTheCardStaysFlushWhenDockedDespiteTheMargin() {
+        let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let card = ShelfMetrics.size(expanded: false)
+
+        let cardOrigin = ShelfDock.dockedOrigin(edge: .left, panelSize: card, currentOrigin: NSPoint(x: 400, y: 300), screenFrame: screen)
+
+        XCTAssertEqual(cardOrigin.x, screen.minX, "the card, not its window, is what docks flush")
+    }
+}

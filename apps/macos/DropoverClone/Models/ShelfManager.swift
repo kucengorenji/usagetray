@@ -329,7 +329,7 @@ final class ShelfManager {
                 setDock(edge, for: managed)
             }
         )
-        managed.attach(FloatingPanel(contentView: view))
+        managed.attach(FloatingPanel(contentView: view, size: ShelfMetrics.windowSize(expanded: false)))
         observe(managed)
         return managed
     }
@@ -412,7 +412,7 @@ final class ShelfManager {
         managed.$isExpanded
             .removeDuplicates()
             .sink { [weak managed] expanded in
-                managed?.panel.animateResize(to: ShelfMetrics.size(expanded: expanded))
+                managed?.panel.animateResize(to: ShelfMetrics.windowSize(expanded: expanded))
             }
             .store(in: &managed.cancellables)
     }
