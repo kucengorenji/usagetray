@@ -7,6 +7,7 @@ import SwiftUI
 /// header. Everything that was in that row lives here now.
 struct ShelfActions {
     let onRenameShelf: () -> Void
+    let onSetColour: (ShelfColour) -> Void
     let onCopyAll: () -> Void
     let onCompress: () -> Void
     let onClear: () -> Void
@@ -27,6 +28,19 @@ struct ShelfActionsMenu: View {
                 shelf.isPinned.toggle()
             }
             Button("Rename Shelf…", action: actions.onRenameShelf)
+
+            // A colour is the only thing about a shelf you can read from
+            // across the screen, which is what makes several open at once
+            // manageable.
+            Menu("Colour") {
+                ForEach(ShelfColour.allCases) { colour in
+                    Button {
+                        actions.onSetColour(colour)
+                    } label: {
+                        Text(shelf.colour == colour ? "✓ \(colour.displayName)" : colour.displayName)
+                    }
+                }
+            }
 
             if hasItems {
                 Divider()

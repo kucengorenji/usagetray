@@ -29,6 +29,18 @@ struct ShelfView: View {
         store.items
     }
 
+    /// A drop in progress always wins the border — it is momentary and it
+    /// is feedback. The shelf's own colour holds it the rest of the time.
+    private var borderColour: Color {
+        if isDropTargeted { return .accentColor }
+        return shelf.colour.isTinted ? shelf.colour.tint : Color.primary.opacity(0.08)
+    }
+
+    private var borderWidth: CGFloat {
+        if isDropTargeted { return 2 }
+        return shelf.colour.isTinted ? 2 : 1
+    }
+
     private var cornerRadius: CGFloat {
         ShelfMetrics.cornerRadius(expanded: shelf.isExpanded)
     }
@@ -63,7 +75,7 @@ struct ShelfView: View {
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(isDropTargeted ? Color.accentColor : Color.primary.opacity(0.08), lineWidth: isDropTargeted ? 2 : 1)
+                .strokeBorder(borderColour, lineWidth: borderWidth)
         )
         .overlay(alignment: .bottom) {
             if let statusMessage {
@@ -107,6 +119,7 @@ struct ShelfView: View {
                 isEditingName = true
                 shelf.hasCustomName = true
             },
+            onSetColour: { shelf.colour = $0 },
             onCopyAll: copyAllItems,
             onCompress: compressToZip,
             onClear: { store.clear() },

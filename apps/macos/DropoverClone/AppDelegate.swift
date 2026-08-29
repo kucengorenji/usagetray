@@ -23,7 +23,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Create the one persistent default shelf. Extra shelves (see
         // ShelfManager) are created on demand, only when shake/hotkey needs
         // one and every existing shelf is pinned.
-        let defaultShelf = shelfManager.createDefaultShelf()
+        // Everything that was open at quit comes back; if there was nothing,
+        // start with the one empty shelf the app has always had.
+        if !shelfManager.restoreShelves() {
+            shelfManager.createDefaultShelf()
+        }
+        let defaultShelf = shelfManager.defaultShelf ?? shelfManager.createDefaultShelf()
 
         // Staged copies outlive the shelves that made them: extra shelves
         // are session-only, so everything they staged is orphaned at quit,
@@ -60,6 +65,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         // save() queues its write, so quitting right after a drop, rename or
         // delete could take the process away with the write still pending.
+        shelfManager.saveAll()
         ShelfPersistenceService.shared.flush()
     }
 
