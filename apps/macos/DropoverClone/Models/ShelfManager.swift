@@ -91,6 +91,7 @@ final class ManagedShelf: ObservableObject, Identifiable {
     fileprivate func attach(_ panel: FloatingPanel<ShelfView>) {
         self.panel = panel
         panel.quickLookProvider = self
+        panel.keyCommandHandler = self
     }
 
     /// Breaks the FloatingPanel → NSHostingView → ShelfView → ManagedShelf
@@ -102,6 +103,29 @@ final class ManagedShelf: ObservableObject, Identifiable {
     /// any other way.
     fileprivate func teardown() {
         panel.teardownContent()
+    }
+}
+
+/// The keyboard commands the shelf answers while it has focus. Kept on the
+/// shelf rather than in the view so they work the same whether the collapsed
+/// card or the detail view is showing.
+extension ManagedShelf: ShelfKeyCommandHandling {
+    func copyContents() {
+        guard !store.items.isEmpty else { return }
+        InstantActionsService.shared.copyToPasteboard(items: store.items)
+    }
+
+    func pasteIntoShelf() {
+        ShelfDropLoader.loadItems(from: NSPasteboard.general) { [weak self] items in
+            guard let self else { return }
+            for item in items {
+                store.add(item)
+            }
+        }
+    }
+
+    func clearContents() {
+        store.clear()
     }
 }
 
