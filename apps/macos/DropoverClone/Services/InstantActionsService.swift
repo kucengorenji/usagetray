@@ -154,6 +154,87 @@ class InstantActionsService {
         pasteboard.writeObjects(objectsToCopy)
     }
 
+    /// Rewrites a text item as plain text, stripping whatever styling came
+    /// with it. Dropover's "Convert text to plain text" — the fix for pasting
+    /// something copied out of a web page and getting its fonts too.
+    static func plainText(from item: ShelfItem) -> String? {
+        guard let text = item.textContent else { return nil }
+        // Already plain as far as our storage is concerned; this normalises
+        // the invisible passengers that survive a copy.
+        return text
+            .replacingOccurrences(of: "\u{00A0}", with: " ") // non-breaking space
+            .replacingOccurrences(of: "\u{200B}", with: "") // zero-width space
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The image formats an item can be converted to. Dropover's "format"
+    /// action; the two that actually get asked for.
+    enum ImageFormat: String, CaseIterable, Identifiable {
+        case png
+        case jpeg
+
+        var id: String {
+            rawValue
+        }
+
+        var displayName: String {
+            switch self {
+            case .png: "PNG"
+            case .jpeg: "JPEG"
+            }
+        }
+
+        var fileType: NSBitmapImageRep.FileType {
+            switch self {
+            case .png: .png
+            case .jpeg: .jpeg
+            }
+        }
+
+        var fileExtension: String {
+            rawValue
+        }
+    }
+
+    /// Writes a copy of an image item in another format, next to the
+    /// original in staging, and returns it so the caller can put it on the
+    /// shelf. Leaves the original alone — a conversion that destroys the
+    /// thing it converted is a trap.
+    static func convert(_ item: ShelfItem, to format: ImageFormat) -> URL? {
+        guard let url = item.resolvedURL,
+              let image = NSImage(contentsOf: url),
+              let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff)
+        else {
+            return nil
+        }
+
+        let properties: [NSBitmapImageRep.PropertyKey: Any] = format == .jpeg
+            ? [.compressionFactor: 0.9]
+            : [:]
+        guard let data = rep.representation(using: format.fileType, properties: properties) else { return nil }
+
+        let destination = url
+            .deletingLastPathComponent()
+            .appendingPathComponent(url.deletingPathExtension().lastPathComponent)
+            .appendingPathExtension(format.fileExtension)
+
+        // A conversion to the format it already is would overwrite the
+        // original, which is exactly what "leaves the original alone" rules
+        // out.
+        guard destination != url else { return url }
+
+        do {
+            try data.write(to: destination, options: .atomic)
+            return destination
+        } catch {
+            Log.actions.error("Couldn't convert to \(format.displayName, privacy: .public): \(error.localizedDescription)")
+            return nil
+        }
+    }
+
     /// 3. Extract Text from Image using Vision OCR
     ///
     /// Vision calls its request handler back on whatever queue `perform()`
