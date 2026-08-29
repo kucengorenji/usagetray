@@ -4,8 +4,9 @@ The live task list. `PRD.md` says what we're building and what "done" means;
 `design.md` says how it's built and why. `TASKS.md` is the frozen historical
 log of T0.1–T4.6 and is not added to any more.
 
-**Status:** 2026-08-29 · branch `feature/foundation` · last commit `3a1089a`
-· build clean · 96 tests green · SwiftLint + SwiftFormat clean.
+**Status:** 2026-08-29 · branch `feature/foundation` · last commit `d1caa77`
+· build clean · 125 tests green, 0 expected-failures outstanding · SwiftLint
++ SwiftFormat clean · PRD §7.1–§7.5 all met.
 
 **Definition of done, per task:** build succeeds + tests green + lint clean +
 surgical diff + one commit.
@@ -16,15 +17,15 @@ surgical diff + one commit.
 
 | PRD ref | Area | State |
 |---|---|---|
-| C1 | Shake | ❌ Broken — `design.md` §10 |
+| C1 | Shake | ✅ Fixed and verified against recordings — `design.md` §10.7 |
 | C1 | Hotkey / menu bar / notch | ✅ |
 | C2 | Receive a drop | ✅ |
 | C3 | Drag out | ✅ (P1.7 copy-vs-move missing) |
 | C4 | Shelf lifecycle | ✅ |
 | C5 | Persistence | ✅ |
 | X1 | Permissions & signing | ✅ Solved — certificate-based, survives rebuilds |
-| X2 | Observability | ❌ Absent — the thing that cost the most |
-| Q2 | Realistic tests | ❌ Absent — 96 green while C1 is broken |
+| X2 | Observability | ✅ Diagnostics window + `clockRatio` guard |
+| Q2 | Realistic tests | ✅ 12-gesture recorded corpus |
 | Q4 | Commit gate | ❌ Absent |
 
 The next three phases are ordered so that **we can see what we're doing
@@ -32,63 +33,41 @@ before we change what we're doing.**
 
 ---
 
-## Fase 6 — See the failure (X2, Q1)
+## Fase 6 — See the failure (X2, Q1) ✅
 
-Do this first. Every subsequent task is guesswork without it, which is the
-mistake that produced §10.
+- [x] **T6.1–T6.3** — `ShakeDiagnostics` counters, the Shake Diagnostics
+      window, and `ShakePipeline` reporting all six observable stages. This
+      is what ended the guessing: `clockRatio` read 41.671 and settled a
+      question that documentation, reasoning and a green suite had all got
+      wrong.
 
-- [ ] **T6.1 — `ShakeDiagnostics`.** A counter set the recognizer and the
-      detector both write to: events received, events/sec, samples below the
-      noise floor, strokes closed (with lengths), reversals counted, fires,
-      and the reason the last sample was rejected. Off by default, enabled by
-      a preference so no rebuild is needed to turn it on.
-- [ ] **T6.2 — Surface it.** A "Shake Diagnostics" section in Settings
-      showing those counters live, plus a periodic `os_log` summary. Target:
-      shake a few times, read one line, know which of the twelve stages is
-      dead.
-- [ ] **T6.3 — Stage reporting for the whole pipeline.** Stages 1–6 (identity,
-      both permissions, tap created, tap enabled, events arriving) each report
-      state, so "nothing happened" always resolves to a named stage.
+## Fase 7 — Record reality (Q2) ✅
 
-**Exit:** a single command answers "why didn't it fire?" for any of stages
-1–12.
+- [x] **T7.1** — `ShakeTraceRecorder` writes the raw event stream to JSON,
+      started and labelled from the diagnostics window.
+- [x] **T7.2** — twelve traces captured: 2 shakes, 9 drags, 1 mislabelled.
+      In `DropoverCloneTests/Traces/`.
+- [x] **T7.3** — `ShakeTrace.replay` and `.resampled(to:)`, so one recorded
+      gesture can be judged at 60, 125 and 1000 Hz.
 
-## Fase 7 — Record reality (Q2)
+## Fase 8 — Fix the algorithm (C1.1–C1.3, Q5) ✅
 
-- [ ] **T7.1 — Trace capture.** A debug-only mode that writes the raw
-      `(position, timestamp)` stream to a JSON file. Capture from this Mac at
-      its real event rate.
-- [ ] **T7.2 — Capture the corpus.** At minimum: a deliberate shake; a gentle
-      shake; a slow drag of a slider; dragging a window; a normal
-      Finder-to-Finder file drag; a diagonal shake. Check the traces into
-      `DropoverCloneTests/Traces/`.
-- [ ] **T7.3 — Trace-driven tests.** Replay each trace through the recognizer
-      and assert fires / doesn't fire. Add a resampler so one trace can be
-      replayed at 60 Hz, 125 Hz and 1000 Hz, asserting the verdict is
-      identical (PRD §7.3).
-
-**Exit:** PRD §7 criteria 1–3 are executable. Note the ordering: the traces
-must be captured against the **current** recognizer, so they record what the
-device really sends rather than what the new algorithm hopes for.
-
-## Fase 8 — Fix the algorithm (C1.1–C1.3, Q5)
-
-Only after Fase 7 can this be verified rather than believed.
-
-- [ ] **T8.1 — Rewrite `ShakeGestureRecognizer` stroke-based**, per
-      `design.md` §10.4. Keep it pure and AppKit-free.
-- [ ] **T8.2 — Map sensitivity onto stroke amplitude** so the slider controls
-      the gesture size in points (~80 pt at 0, ~25 pt at 1) and no hardcoded
-      gate can dominate it (C1.3). Delete `minSpeed`/`minDistance`.
-- [ ] **T8.3 — Prove rate invariance** against the resampled traces (Q5).
-- [ ] **T8.4 — Retire the synthetic square-wave tests**, or keep them
-      explicitly labelled as algebraic edge cases, never as evidence the
-      feature works.
-- [ ] **T8.5 — Say that shake needs a button held** (C1.4) in Settings, next
-      to the sensitivity slider. It's currently only a code comment, and it's
-      the first thing a user gets wrong.
-
-**Exit:** PRD §7, all five criteria.
+- [x] **T8.0** — `CGEvent.timestamp` is nanoseconds; the mach conversion was
+      inflating every interval 41.67x.
+- [x] **T8.1** — stroke-based recognizer: direction sampled per 6pt of
+      travel, strokes bounded to 25–400pt, reversals counted inside a 0.6s
+      window. Every threshold from the corpus.
+- [x] **T8.2** — sensitivity maps onto `requiredReversals` (3…5), the first
+      version of the slider that changes anything.
+- [x] **T8.3** — rate invariance proven against resampled recordings.
+- [x] **T8.4** — square-wave tests retired.
+- [ ] **T8.5** — say in Settings that shake needs a mouse button held (C1.4).
+      Still only a code comment, and it is the first thing a user gets wrong.
+- [ ] **T8.6** — re-record `diagonal-shake`. The existing trace is a drag by
+      every measure (median stroke 1509pt, one direction change per 0.7s), so
+      nothing currently proves diagonal shakes work.
+- [ ] **T8.7** — confirm by hand that the rewrite feels right in use, and
+      that the slider is legible from the UI rather than only from a test.
 
 ## Fase 9 — Stop the bleeding (Q4)
 
