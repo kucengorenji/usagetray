@@ -10,15 +10,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// told apart from a plain click — see `startClickOutsideMonitor`.
     private var pendingClickOrigin: NSPoint?
     private var settingsWindow: NSWindow?
-    private var permissionPollTimer: Timer?
+    /// Owns everything about whether the shake gesture has the permissions it
+    /// needs — asking, remembering a "Later", noticing a revocation, polling.
+    private let shakePermissions = ShakePermissionCoordinator()
     /// Held so it stays alive alongside the status item's button.
     private var menuBarDropView: DropTargetView?
-    /// Permissions already alerted about since launch — one alert each, at
-    /// most, per run.
-    private var promptedPermissions: Set<ShakePermission> = []
-    /// What was granted last time we looked, so a permission going away can
-    /// be told apart from one that was never given.
-    private var grantedPermissions: Set<ShakePermission> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Set app as accessory (UIElement / Agent App - no Dock icon)
@@ -70,143 +66,25 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidBecomeActive(_ notification: Notification) {
         // Silent, never prompting: catches the case where the user granted a
         // permission in System Settings and switched straight back.
-        applyShakePermissionState()
+        shakePermissions.refresh()
     }
 
-    // MARK: - Shake permissions
-
-    /// Starts the shake detector if both permissions are already granted;
-    /// otherwise alerts about the first missing one (at most once) and waits
-    /// for it in the background.
-    ///
-    /// The alert deliberately doesn't repeat. This used to re-run the whole
-    /// check from `applicationDidBecomeActive`, so choosing "Later" meant the
-    /// same alert reappeared every single time the app was activated — and
-    /// because `NSApp.activate(...)` before `runModal()` itself fires
-    /// `applicationDidBecomeActive`, it could even re-enter and stack a
-    /// second identical alert before the first one's modal loop had started
-    /// (which is what the old re-entrancy guard was patching over). Now the
-    /// only repeating part is a silent poll, and the user's route back is
-    /// Settings → Permissions.
+    /// The shake gesture is a CGEventTap, which needs both Accessibility AND
+    /// the separate Input Monitoring permission — either missing and the tap
+    /// is still created successfully but simply never receives real events,
+    /// with no error of any kind. So it is started and stopped by whether
+    /// those grants are in place.
     private func startShakePermissionFlow() {
-        guard !applyShakePermissionState() else { return }
-        promptForFirstMissingPermission()
-        startPermissionPolling()
-    }
-
-    /// Re-reads both permissions and starts the detector once they're both
-    /// there. Returns whether the gesture is now good to go. Never prompts.
-    @discardableResult
-    private func applyShakePermissionState() -> Bool {
-        // Seeing a permission granted clears any "Later" the user gave for
-        // it, so revoking it later still earns one fresh prompt.
-        for permission in ShakePermission.allCases where permission.isTrusted {
-            AppPreferences.setPermissionPromptDeclined(false, for: permission)
-        }
-
-        let revoked = ShakePermission.allCases.filter { grantedPermissions.contains($0) && !$0.isTrusted }
-        grantedPermissions = Set(ShakePermission.allCases.filter(\.isTrusted))
-        if !revoked.isEmpty {
-            handleRevoked(revoked)
-        }
-
-        let missing = ShakePermission.missing
-        guard missing.isEmpty else {
-            Log.app.warning("⚠️ Shake gesture disabled — missing: \(missing.map(\.displayName).joined(separator: ", "), privacy: .public)")
-            return false
-        }
-
-        startShakeDetector()
-        return true
-    }
-
-    /// A permission that was granted and now isn't earns one fresh prompt,
-    /// even if it was already prompted for this launch.
-    ///
-    /// Without this the app goes completely silent after a `tccutil reset` or
-    /// a revocation in System Settings. The "at most once per launch" rule
-    /// and a persisted "Later" between them mean no alert, no explanation,
-    /// and a gesture that just stops working — and the poll that would have
-    /// noticed the grant coming back has already stopped itself, because at
-    /// the time everything was fine. That combination cost most of a session
-    /// to diagnose from the outside.
-    private func handleRevoked(_ permissions: [ShakePermission]) {
-        for permission in permissions {
-            Log.app.warning("\(permission.displayName, privacy: .public) was revoked — asking again.")
-            promptedPermissions.remove(permission)
-            AppPreferences.setPermissionPromptDeclined(false, for: permission)
-        }
-        // The tap is inert now; let it be created again when the grant comes
-        // back, and start watching for that.
-        shakeDetectorStarted = false
-        startPermissionPolling()
-        promptForFirstMissingPermission()
-    }
-
-    private func promptForFirstMissingPermission() {
-        guard let permission = ShakePermission.missing.first else { return }
-        guard !promptedPermissions.contains(permission) else { return }
-        guard !AppPreferences.isPermissionPromptDeclined(permission) else {
-            Log.app.info("Skipping \(permission.displayName, privacy: .public) prompt — previously dismissed.")
-            return
-        }
-        promptedPermissions.insert(permission)
-        showOnboarding(for: permission)
-    }
-
-    /// Watches for the permission being granted in System Settings, without
-    /// requiring the user to switch back to this app (which is all
-    /// `applicationDidBecomeActive` can offer) and without any further UI.
-    /// Stops itself the moment the gesture is live.
-    private func startPermissionPolling() {
-        guard permissionPollTimer == nil else { return }
-
-        let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] timer in
-            guard let self else {
-                timer.invalidate()
-                return
+        shakePermissions.onReadinessChanged = { [weak self] ready in
+            guard let self else { return }
+            if ready {
+                startShakeDetector()
+            } else {
+                shakeDetectorStarted = false
+                CursorShakeDetector.shared.stopMonitoring()
             }
-            guard applyShakePermissionState() else {
-                // Still missing something — if the user has just granted the
-                // first of the two, ask about the second one now.
-                promptForFirstMissingPermission()
-                return
-            }
-            timer.invalidate()
-            permissionPollTimer = nil
         }
-        // .common so it keeps ticking while a menu is open or a drag is in
-        // progress, the same reason the shake detector's run loop source is
-        // registered that way.
-        RunLoop.main.add(timer, forMode: .common)
-        permissionPollTimer = timer
-    }
-
-    private func showOnboarding(for permission: ShakePermission) {
-        let alert = NSAlert()
-        alert.alertStyle = .informational
-        alert.messageText = permission.onboardingTitle
-        alert.informativeText = permission.onboardingMessage
-        alert.addButton(withTitle: "Open System Settings")
-        alert.addButton(withTitle: "Later")
-
-        NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertFirstButtonReturn else {
-            AppPreferences.setPermissionPromptDeclined(true, for: permission)
-            Log.app.info("\(permission.displayName, privacy: .public) prompt dismissed — Settings → Permissions can still grant it.")
-            return
-        }
-
-        // requestPrompt() first: it's what registers the app in the TCC list,
-        // so System Settings has a row to switch on. Opening System Settings
-        // as well is a fallback for when that prompt doesn't appear (the app
-        // is already listed, just switched off) — deferred so the two don't
-        // stack on top of each other in the common case.
-        permission.requestPrompt()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-            guard !permission.isTrusted else { return }
-            permission.openSystemSettings()
-        }
+        shakePermissions.start()
     }
 
     private func setupStatusBar() {
