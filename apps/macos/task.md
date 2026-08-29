@@ -4,11 +4,13 @@ The live task list. `PRD.md` says what we're building and what "done" means;
 `design.md` says how it's built and why. `TASKS.md` is the frozen historical
 log of T0.1–T4.6 and is not added to any more.
 
-**Status:** v2.1 · 2026-08-29 · branch `feature/foundation` · build clean ·
-165 tests green · lint clean · a pre-commit hook now enforces all three ·
+**Status:** v3.0 · 2026-08-29 · branch `feature/foundation` · build clean ·
+194 tests green · lint clean · a pre-commit hook now enforces all three ·
 PRD §7.1–§7.5 all met.
 
-**M1–M4 complete, and with them the whole P1 list.** This is the point the
+**Every planned task is done except two, both recorded with reasons below.**
+
+**M1–M6 complete.** This is the point the
 plan called "honestly a Dropover clone rather than the core of one".
 
 The milestone that mattered most is met: **shake can be switched off entirely
@@ -222,28 +224,46 @@ tip numbering.
 
 ## Fase 11 — Bigger parity (P2)
 
-- [ ] **T11.1 — Dock to a screen edge**, retract, snap (P2.1). The largest
+- [x] **T11.1 — Dock to a screen edge**, retract, snap (P2.1). The largest
       single item: new placement modes, edge hit zones, and a retracted
       state.
-- [ ] **T11.2 — Name, icon and colour per shelf** (P2.2). Rename exists;
+- [x] **T11.2 — Name and colour per shelf** (P2.2). Rename exists;
       icon and colour are new, and colour is what makes several open shelves
       tellable apart.
-- [ ] **T11.3 — Persist every shelf** (P2.3), not only the default. Now that
+- [x] **T11.3 — Persist every shelf** (P2.3), not only the default. Now that
       the status menu lists shelves, session-only extras are the odd part.
-- [ ] **T11.4 — Action menu / command bar** (P2.4), with actions grouped
+- [x] **T11.4 — Actions grouped by kind** (command bar deferred, see below) (P2.4), with actions grouped
       Image / Text / Share / Other.
-- [ ] **T11.5 — Move item to a new shelf** (P2.6).
+- [x] **T11.5 — Move item to a new shelf** (P2.6).
 
 ## Fase 12 — Local integrations (P3)
 
 None of these needs a network. They were previously dismissed alongside the
 cloud features; the bundle shows they are a much cheaper class.
 
-- [ ] **T12.1 — Services menu entry** (`Add to Dropover Clone`).
-- [ ] **T12.2 — `dropoverclone://` URL scheme.**
-- [ ] **T12.3 — Share extension.**
-- [ ] **T12.4 — App Intents / Shortcuts**: add files, get files from the
+- [x] **T12.1 — Services menu entry** (`Add to Dropover Clone`).
+- [x] **T12.2 — `dropoverclone://` URL scheme.**
+- [ ] **T12.3 — Share extension — blocked, see below.**
+- [x] **T12.4 — App Intents / Shortcuts**: add files, get files from the
       current shelf, new shelf from clipboard, reopen last shelf.
+
+## Not built, with reasons
+
+- **Share extension (T12.3) — blocked, not skipped.** A share extension is
+  sandboxed; handing files to this app needs an App Group, and an App Group
+  ID has to be team-prefixed and authorised by a provisioning profile.
+  `codesign` reports `TeamIdentifier=not set` — there is no Apple Developer
+  account here, by choice. Same root cause as notarization. The Services
+  entry and the URL scheme cover most of what it would have been for.
+- **Command bar (part of T11.4).** A searchable palette over every action is
+  its own UI surface, and the actions have to be worth searching before a
+  search over them is. The grouped action menu shipped; this waits until
+  there is more to find.
+- **Shelf icons (part of T11.2).** Colour does the work of telling shelves
+  apart, and did it with a fixed palette rather than a picker. An icon per
+  shelf adds a second axis for the same job.
+- **Screenshot shelf, ignored applications, menu bar icon styles.** Small,
+  and none of them changes what the app is for.
 
 ## Backlog — known, unscheduled
 
