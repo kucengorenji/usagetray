@@ -130,7 +130,11 @@ final class NotchDropTarget {
         guard let highlightWindow else { return }
 
         guard !Motion.isReduced else {
-            visible ? highlightWindow.orderFrontRegardless() : highlightWindow.orderOut(nil)
+            if visible {
+                highlightWindow.orderFrontRegardless()
+            } else {
+                highlightWindow.orderOut(nil)
+            }
             return
         }
 
