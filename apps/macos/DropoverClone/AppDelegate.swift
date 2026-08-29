@@ -70,54 +70,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         Log.app.info("🚀 Dropover Clone Agent initialized!")
     }
 
-    // MARK: - Reached from outside the app
-
-    /// Used by the Shortcuts actions, which deliberately don't decide for
-    /// themselves which shelf to use — that rule already has one answer.
-    func addItemsFromIntent(_ items: [ShelfItem]) {
-        let shelf = shelfManager.shelfForDrop()
-        for item in items {
-            shelf.store.add(item)
-        }
-        shelfManager.markActive(shelf)
-        shelf.panel.show(anchor: NSEvent.mouseLocation, contextual: .beside)
-    }
-
-    /// The files on the shelf last used, for the "get files" action.
-    func currentShelfFileURLs() -> [URL] {
-        (shelfManager.shelfToReopen?.store.items ?? []).compactMap(\.resolvedURL)
-    }
-
-    /// The Services menu entry: "Add to Dropover Clone", available anywhere
-    /// a file or a piece of text can be selected.
-    @objc func addToShelf(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString>?) {
-        ShelfDropLoader.loadItems(from: pasteboard) { [weak self] items in
-            guard let self, !items.isEmpty else { return }
-            let shelf = shelfManager.shelfForDrop()
-            for item in items {
-                shelf.store.add(item)
-            }
-            shelfManager.markActive(shelf)
-            shelf.panel.show(anchor: NSEvent.mouseLocation, contextual: .beside)
-        }
-    }
-
-    /// `dropoverclone://` URLs, so a script or a launcher can open a shelf.
-    func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls {
-            switch ExternalRequest.Action.from(url) {
-            case .clipboard:
-                newShelfFromClipboard()
-            case .shelf:
-                showSummonedShelf()
-            case .reopen:
-                reopenLastClosedShelf()
-            case nil:
-                Log.app.warning("Unrecognised URL: \(url.absoluteString, privacy: .public)")
-            }
-        }
-    }
-
     func applicationWillTerminate(_ notification: Notification) {
         // save() queues its write, so quitting right after a drop, rename or
         // delete could take the process away with the write still pending.
@@ -198,7 +150,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// Every summon route ends here, so they can't drift apart about where a
     /// shelf appears — the same reasoning as `ShelfManager.shelfToReopen` for
     /// *which* shelf.
-    private func showSummonedShelf() {
+    func showSummonedShelf() {
         let shelf = shelfManager.summonShelf()
         shelf.panel.show(anchor: NSEvent.mouseLocation, contextual: .beside)
     }
