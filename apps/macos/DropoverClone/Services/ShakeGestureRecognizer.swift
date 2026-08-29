@@ -36,6 +36,46 @@ final class ShakeGestureRecognizer {
     /// would also reset its in-flight reversal-tracking state).
     var configuration: Configuration
 
+    /// What became of the most recent sample.
+    ///
+    /// Exists so a gesture that doesn't fire can be attributed to a specific
+    /// gate rather than reported as "nothing happened". Summoning by shake
+    /// passes through twelve stages that all fail identically, and having no
+    /// way to tell them apart is what made the failure in `design.md` §10
+    /// expensive rather than difficult.
+    enum SampleOutcome: Equatable {
+        /// Nothing to compare against yet.
+        case firstSample
+        /// The gap since the previous sample exceeded `idleResetInterval`.
+        case idleReset
+        /// Still inside the post-gesture cooldown.
+        case coolingDown
+        /// Moved less than `minDistance` since the previous sample. On a
+        /// high-polling-rate device this is the gate that rejects everything
+        /// — see `design.md` §10.2.
+        case belowMinDistance(CGFloat)
+        /// Fast enough to measure, slower than `minSpeed`.
+        case belowMinSpeed(CGFloat)
+        /// Accepted, but pointing the same way as the previous one.
+        case continuedStroke
+        /// Accepted and pointing back — a direction change.
+        case reversal(count: Int)
+        /// Completed the gesture.
+        case fired
+    }
+
+    private(set) var lastOutcome: SampleOutcome = .firstSample
+
+    /// How far and how fast the most recent measurable sample moved, whether
+    /// or not it passed any gate — the raw numbers to compare thresholds
+    /// against when a gesture is being rejected.
+    struct Measurement: Equatable {
+        let distance: CGFloat
+        let speed: CGFloat
+    }
+
+    private(set) var lastMeasurement: Measurement?
+
     private var lastPosition: CGPoint?
     private var lastTimestamp: TimeInterval = 0
     private var lastDirection: CGVector?
@@ -55,14 +95,21 @@ final class ShakeGestureRecognizer {
         lastPosition = position
         lastTimestamp = timestamp
 
-        guard let previous else { return false }
+        guard let previous else {
+            lastOutcome = .firstSample
+            return false
+        }
 
         let dt = timestamp - previousTimestamp
-        guard dt > 0 else { return false }
+        guard dt > 0 else {
+            lastOutcome = .firstSample
+            return false
+        }
 
         if dt > configuration.idleResetInterval {
             reversals = 0
             lastDirection = nil
+            lastOutcome = .idleReset
         }
 
         guard timestamp >= cooldownUntil else {
@@ -74,32 +121,56 @@ final class ShakeGestureRecognizer {
             // reversal.
             lastDirection = nil
             reversals = 0
+            lastOutcome = .coolingDown
             return false
         }
 
-        let dx = position.x - previous.x
-        let dy = position.y - previous.y
-        let distance = (dx * dx + dy * dy).squareRoot()
-        guard distance >= configuration.minDistance else { return false }
+        let delta = CGVector(dx: position.x - previous.x, dy: position.y - previous.y)
+        lastOutcome = evaluate(delta: delta, dt: dt, timestamp: timestamp)
+        return lastOutcome == .fired
+    }
 
+    /// The gates a measurable sample has to clear, in order, each reporting
+    /// its own rejection.
+    ///
+    /// Split from `feed` so the bookkeeping (idle reset, cooldown, position
+    /// history) stays separate from the decision — the two were interleaved
+    /// in one function that had grown past readable.
+    private func evaluate(delta: CGVector, dt: TimeInterval, timestamp: TimeInterval) -> SampleOutcome {
+        let distance = (delta.dx * delta.dx + delta.dy * delta.dy).squareRoot()
         let speed = distance / CGFloat(dt)
-        guard speed >= configuration.minSpeed else { return false }
+        // Recorded before any gate, so a rejected sample still reports the
+        // numbers it was rejected for.
+        lastMeasurement = Measurement(distance: distance, speed: speed)
 
-        let direction = CGVector(dx: dx / distance, dy: dy / distance)
+        guard distance >= configuration.minDistance else {
+            return .belowMinDistance(distance)
+        }
+        guard speed >= configuration.minSpeed else {
+            return .belowMinSpeed(speed)
+        }
+
+        let direction = CGVector(dx: delta.dx / distance, dy: delta.dy / distance)
         let previousDirection = lastDirection
         lastDirection = direction
 
-        guard let last = previousDirection else { return false }
+        guard let last = previousDirection else {
+            return .continuedStroke
+        }
 
         let dot = last.dx * direction.dx + last.dy * direction.dy
-        guard dot < 0 else { return false }
+        guard dot < 0 else {
+            return .continuedStroke
+        }
 
         reversals += 1
-        guard reversals >= configuration.requiredReversals else { return false }
+        guard reversals >= configuration.requiredReversals else {
+            return .reversal(count: reversals)
+        }
 
         reversals = 0
         lastDirection = nil
         cooldownUntil = timestamp + configuration.cooldown
-        return true
+        return .fired
     }
 }
