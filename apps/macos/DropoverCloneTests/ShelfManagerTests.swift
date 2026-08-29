@@ -3,7 +3,7 @@ import XCTest
 
 final class ShelfManagerTests: XCTestCase {
     func testSummonReusesUnpinnedShelf() {
-        let manager = ShelfManager()
+        let manager = ShelfManager(persistence: nil)
         manager.createDefaultShelf()
 
         let first = manager.summonShelf()
@@ -14,7 +14,7 @@ final class ShelfManagerTests: XCTestCase {
     }
 
     func testPinningTheDefaultShelfSpawnsANewOneOnNextSummon() {
-        let manager = ShelfManager()
+        let manager = ShelfManager(persistence: nil)
         let defaultShelf = manager.createDefaultShelf()
         defaultShelf.isPinned = true
 
@@ -26,7 +26,7 @@ final class ShelfManagerTests: XCTestCase {
     }
 
     func testDefaultShelfIsAlwaysTheFirstCreated() {
-        let manager = ShelfManager()
+        let manager = ShelfManager(persistence: nil)
         let defaultShelf = manager.createDefaultShelf()
         defaultShelf.isPinned = true
         _ = manager.summonShelf() // spawns a second shelf
@@ -42,14 +42,14 @@ final class ShelfManagerTests: XCTestCase {
     // opened the empty default shelf instead.
 
     func testReopenTargetsTheDefaultShelfWhenNothingElseHasBeenUsed() {
-        let manager = ShelfManager()
+        let manager = ShelfManager(persistence: nil)
         let defaultShelf = manager.createDefaultShelf()
 
         XCTAssertTrue(manager.shelfToReopen === defaultShelf)
     }
 
     func testReopenTargetsTheShelfADropCreated() {
-        let manager = ShelfManager()
+        let manager = ShelfManager(persistence: nil)
         manager.createDefaultShelf()
 
         // What a drop onto the menu bar icon or the notch does.
@@ -60,7 +60,7 @@ final class ShelfManagerTests: XCTestCase {
     }
 
     func testReopenFollowsTheMostRecentlySummonedShelf() {
-        let manager = ShelfManager()
+        let manager = ShelfManager(persistence: nil)
         let defaultShelf = manager.createDefaultShelf()
         let dropped = manager.createShelf()
         XCTAssertTrue(manager.shelfToReopen === dropped)
@@ -74,7 +74,7 @@ final class ShelfManagerTests: XCTestCase {
     }
 
     func testDiscardingTheActiveShelfFallsBackToTheDefault() {
-        let manager = ShelfManager()
+        let manager = ShelfManager(persistence: nil)
         let defaultShelf = manager.createDefaultShelf()
         let extra = manager.createShelf()
         XCTAssertTrue(manager.shelfToReopen === extra)
@@ -84,10 +84,41 @@ final class ShelfManagerTests: XCTestCase {
         XCTAssertTrue(manager.shelfToReopen === defaultShelf, "a torn-down shelf must not stay the reopen target")
     }
 
+    // MARK: - Drops onto the menu bar / notch
+
+    // These used to call createShelf() unconditionally, so adding three files
+    // one at a time left them on three different shelves.
+
+    func testRepeatedExternalDropsLandOnTheSameShelf() {
+        let manager = ShelfManager(persistence: nil)
+        manager.createDefaultShelf()
+
+        let first = manager.summonShelf()
+        first.store.add(ShelfItem(text: "one"))
+        let second = manager.summonShelf()
+        second.store.add(ShelfItem(text: "two"))
+
+        XCTAssertTrue(first === second)
+        XCTAssertEqual(manager.shelves.count, 1)
+        XCTAssertEqual(first.store.items.count, 2)
+    }
+
+    func testAPinnedShelfStillGetsADropAShelfOfItsOwn() {
+        let manager = ShelfManager(persistence: nil)
+        let pinned = manager.createDefaultShelf()
+        pinned.store.add(ShelfItem(text: "keep"))
+        pinned.isPinned = true
+
+        let fresh = manager.summonShelf()
+
+        XCTAssertFalse(fresh === pinned, "pinning is the deliberate way to say \"start me a new shelf\"")
+        XCTAssertEqual(pinned.store.items.count, 1)
+    }
+
     // MARK: - discardIfEmpty
 
     func testDiscardIfEmptyKeepsAShelfWithADropStillLoading() {
-        let manager = ShelfManager()
+        let manager = ShelfManager(persistence: nil)
         let defaultShelf = manager.createDefaultShelf()
         defaultShelf.isPinned = true
         let extra = manager.summonShelf()
@@ -106,7 +137,7 @@ final class ShelfManagerTests: XCTestCase {
     // the rest of the app's run.
 
     func testDiscardIfEmptyRemovesAnEmptyExtraShelf() {
-        let manager = ShelfManager()
+        let manager = ShelfManager(persistence: nil)
         let defaultShelf = manager.createDefaultShelf()
         defaultShelf.isPinned = true
         let extra = manager.summonShelf()
@@ -118,7 +149,7 @@ final class ShelfManagerTests: XCTestCase {
     }
 
     func testDiscardIfEmptyKeepsAShelfThatHasItems() {
-        let manager = ShelfManager()
+        let manager = ShelfManager(persistence: nil)
         let defaultShelf = manager.createDefaultShelf()
         defaultShelf.isPinned = true
         let extra = manager.summonShelf()
@@ -130,7 +161,7 @@ final class ShelfManagerTests: XCTestCase {
     }
 
     func testDiscardIfEmptyNeverRemovesTheDefaultShelf() {
-        let manager = ShelfManager()
+        let manager = ShelfManager(persistence: nil)
         let defaultShelf = manager.createDefaultShelf()
 
         manager.discardIfEmpty(defaultShelf)
@@ -139,7 +170,7 @@ final class ShelfManagerTests: XCTestCase {
     }
 
     func testDiscardIfEmptyReleasesThePanelsContent() {
-        let manager = ShelfManager()
+        let manager = ShelfManager(persistence: nil)
         let defaultShelf = manager.createDefaultShelf()
         defaultShelf.isPinned = true
         let extra = manager.summonShelf()

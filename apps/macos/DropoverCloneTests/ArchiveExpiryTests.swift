@@ -6,10 +6,16 @@ import XCTest
 final class ArchiveExpiryTests: XCTestCase {
     private var archives: URL!
 
+    /// A scratch directory, never the real Archives folder: sweeping that
+    /// would delete archives the user hasn't moved yet.
     override func setUpWithError() throws {
-        archives = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("DropoverClone/Archives", isDirectory: true)
+        archives = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ArchiveExpiryTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: archives, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: archives)
     }
 
     private func makeArchive(named name: String, ageInDays: Double) throws -> URL {
@@ -21,23 +27,21 @@ final class ArchiveExpiryTests: XCTestCase {
     }
 
     func testRemovesArchivesPastTheMaxAge() throws {
-        let old = try makeArchive(named: "ExpiryTest_old_\(UUID().uuidString).zip", ageInDays: 30)
-        let recent = try makeArchive(named: "ExpiryTest_recent_\(UUID().uuidString).zip", ageInDays: 1)
-        defer { try? FileManager.default.removeItem(at: recent) }
+        let old = try makeArchive(named: "old.zip", ageInDays: 30)
+        let recent = try makeArchive(named: "recent.zip", ageInDays: 1)
 
-        InstantActionsService.removeExpiredArchives()
+        InstantActionsService.removeExpiredArchives(in: archives)
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: recent.path), "an archive the user may not have moved yet must survive")
     }
 
     func testLeavesNonArchivesAlone() throws {
-        let url = archives.appendingPathComponent("ExpiryTest_notes_\(UUID().uuidString).txt")
+        let url = archives.appendingPathComponent("notes.txt")
         try Data("keep".utf8).write(to: url)
         try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-60 * 24 * 60 * 60)], ofItemAtPath: url.path)
-        defer { try? FileManager.default.removeItem(at: url) }
 
-        InstantActionsService.removeExpiredArchives()
+        InstantActionsService.removeExpiredArchives(in: archives)
 
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
     }

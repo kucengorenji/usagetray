@@ -70,6 +70,13 @@ class InstantActionsService {
     @discardableResult
     static func removeExpiredArchives(maxAge: TimeInterval = archiveMaxAge, now: Date = Date()) -> Int {
         guard let directory = try? archivesDirectory() else { return 0 }
+        return removeExpiredArchives(in: directory, maxAge: maxAge, now: now)
+    }
+
+    /// Takes its directory as an argument so a test can point it at a scratch
+    /// path rather than sweeping the user's real archives.
+    @discardableResult
+    static func removeExpiredArchives(in directory: URL, maxAge: TimeInterval = archiveMaxAge, now: Date = Date()) -> Int {
         let contents = (try? FileManager.default.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: [.contentModificationDateKey],
