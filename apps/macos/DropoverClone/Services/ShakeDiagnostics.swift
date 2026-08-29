@@ -43,6 +43,12 @@ final class ShakeDiagnostics: ObservableObject {
         var lastOutcome = "—"
         var lastEventAt: Date?
 
+        /// How fast the clock the recognizer measures with runs, compared to
+        /// the wall clock. Must be ~1.0. Anything else means `dt` — and so
+        /// every speed, the idle reset and the cooldown — is scaled wrong,
+        /// which is invisible from any counter on its own.
+        var clockRatio: Double = 0
+
         /// The gate rejecting most samples, if one clearly dominates. This is
         /// the single line worth reading first.
         var dominantRejection: String? {
@@ -88,6 +94,16 @@ final class ShakeDiagnostics: ObservableObject {
     private var eventsSincePublish = 0
     private var lastLoggedAt = Date.distantPast
 
+    /// Elapsed time as the recognizer sees it, against elapsed time as the
+    /// wall clock sees it. Only gaps short enough to be consecutive samples
+    /// of one gesture are accumulated — the idle between two gestures would
+    /// otherwise swamp the comparison.
+    private var lastEventTimestamp: TimeInterval?
+    private var lastEventWallClock: Date?
+    private var eventClockElapsed: TimeInterval = 0
+    private var wallClockElapsed: TimeInterval = 0
+    private static let maxComparableGap: TimeInterval = 0.5
+
     private static let publishInterval: TimeInterval = 0.2
     private static let logInterval: TimeInterval = 1.0
 
@@ -100,23 +116,43 @@ final class ShakeDiagnostics: ObservableObject {
     func reset() {
         live = Snapshot()
         eventsSincePublish = 0
+        lastEventTimestamp = nil
+        lastEventWallClock = nil
+        eventClockElapsed = 0
+        wallClockElapsed = 0
         snapshot = live
     }
 
     /// Records one sample's fate. Called from the event tap callback.
-    func record(outcome: ShakeGestureRecognizer.SampleOutcome, measurement: ShakeGestureRecognizer.Measurement?) {
+    func record(
+        outcome: ShakeGestureRecognizer.SampleOutcome,
+        measurement: ShakeGestureRecognizer.Measurement?,
+        eventTimestamp: TimeInterval? = nil
+    ) {
         guard isRecording else { return }
 
+        let now = Date()
         live.eventsReceived += 1
         eventsSincePublish += 1
-        live.lastEventAt = Date()
+        live.lastEventAt = now
         live.lastOutcome = Self.describe(outcome)
+
+        if let eventTimestamp {
+            recordClockComparison(eventTimestamp: eventTimestamp, now: now)
+        }
 
         if let measurement {
             live.largestDistance = max(live.largestDistance, measurement.distance)
             live.largestSpeed = max(live.largestSpeed, measurement.speed)
         }
 
+        count(outcome)
+        publishIfDue()
+    }
+
+    /// Split out purely to keep `record` under the complexity limit — the
+    /// tally has one arm per outcome and will only grow.
+    private func count(_ outcome: ShakeGestureRecognizer.SampleOutcome) {
         switch outcome {
         case .belowMinDistance: live.belowMinDistance += 1
         case .belowMinSpeed: live.belowMinSpeed += 1
@@ -127,8 +163,23 @@ final class ShakeDiagnostics: ObservableObject {
         case .fired: live.fires += 1
         case .firstSample: break
         }
+    }
 
-        publishIfDue()
+    /// Accumulates the two clocks so their ratio can be reported.
+    private func recordClockComparison(eventTimestamp: TimeInterval, now: Date) {
+        defer {
+            lastEventTimestamp = eventTimestamp
+            lastEventWallClock = now
+        }
+        guard let lastEventTimestamp, let lastEventWallClock else { return }
+
+        let wallGap = now.timeIntervalSince(lastEventWallClock)
+        let eventGap = eventTimestamp - lastEventTimestamp
+        guard wallGap > 0, wallGap < Self.maxComparableGap, eventGap > 0 else { return }
+
+        wallClockElapsed += wallGap
+        eventClockElapsed += eventGap
+        live.clockRatio = wallClockElapsed > 0 ? eventClockElapsed / wallClockElapsed : 0
     }
 
     private func publishIfDue() {
@@ -154,7 +205,8 @@ final class ShakeDiagnostics: ObservableObject {
         rejected(distance)=\(live.belowMinDistance) rejected(speed)=\(live.belowMinSpeed) \
         strokes=\(live.continuedStroke) reversals=\(live.reversals) fires=\(live.fires) \
         maxDistance=\(String(format: "%.1f", live.largestDistance))pt \
-        maxSpeed=\(String(format: "%.0f", live.largestSpeed))pt/s
+        maxSpeed=\(String(format: "%.0f", live.largestSpeed))pt/s \
+        clockRatio=\(String(format: "%.3f", live.clockRatio))
         """
         Log.shake.info("📊 \(summary, privacy: .public)")
     }
