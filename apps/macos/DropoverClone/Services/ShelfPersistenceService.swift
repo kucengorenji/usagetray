@@ -45,4 +45,14 @@ final class ShelfPersistenceService {
             try? data.write(to: self.fileURL, options: .atomic)
         }
     }
+
+    /// Waits for any queued save to reach disk.
+    ///
+    /// `save` returning doesn't mean the write happened, so quitting right
+    /// after a drop, rename or delete could lose it — the process went away
+    /// with the write still sitting on this queue. Called from
+    /// `applicationWillTerminate`, where blocking briefly is the point.
+    func flush() {
+        queue.sync {}
+    }
 }

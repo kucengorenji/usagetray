@@ -10,7 +10,7 @@ struct SettingsView: View {
     @State private var dropToNotchEnabled = AppPreferences.dropToNotchEnabled
     @State private var shakeSensitivity = AppPreferences.shakeSensitivity
 
-    @State private var stagingPath = (AppPreferences.stagingDirectoryOverride ?? ShelfStagingService.shared.root).path
+    @State private var stagingPath = ShelfStagingService.resolvedRoot(override: AppPreferences.stagingDirectoryOverride).path
 
     @State private var permissionStates: [ShakePermission: Bool] = Self.currentPermissionStates()
 
@@ -158,7 +158,7 @@ struct SettingsView: View {
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             AppPreferences.stagingDirectoryOverride = url
-            stagingPath = url.appendingPathComponent("DropoverClone Staging").path
+            stagingPath = ShelfStagingService.resolvedRoot(override: url).path
         }
     }
 }

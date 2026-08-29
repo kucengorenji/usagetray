@@ -16,13 +16,21 @@ final class ShelfStagingService {
     /// on the next restart rather than migrating already-staged files live,
     /// which would mean rewriting every open shelf's stagedURL mid-session.
     private init() {
-        if let override = AppPreferences.stagingDirectoryOverride {
-            root = override.appendingPathComponent("DropoverClone Staging", isDirectory: true)
-        } else {
-            root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        root = Self.resolvedRoot(override: AppPreferences.stagingDirectoryOverride)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    /// Where staging lives for a given override. Static so Settings can show
+    /// the same path this service will actually use: the pane used to append
+    /// the subdirectory only when the folder had just been picked, and read
+    /// the override raw on every later launch — so after a restart it
+    /// displayed a directory one level above the real one.
+    static func resolvedRoot(override: URL?) -> URL {
+        guard let override else {
+            return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("DropoverClone/Staging", isDirectory: true)
         }
-        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        return override.appendingPathComponent("DropoverClone Staging", isDirectory: true)
     }
 
     /// Copies `sourceURL` (a file or a whole folder) into this item's own
