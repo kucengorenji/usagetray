@@ -47,14 +47,27 @@ final class GlobalHotkeyManager {
     /// monitoring if it was already active. Modifiers use the Carbon masks
     /// (`optionKey`, `cmdKey`, `shiftKey`, `controlKey`), key codes use the
     /// `kVK_*` constants from Carbon.HIToolbox.
-    func register(keyCode: UInt32, modifiers: UInt32) {
+    /// Returns whether the new combo actually registered. Callers should
+    /// surface a `false` — see `isRegistered`.
+    @discardableResult
+    func register(keyCode: UInt32, modifiers: UInt32) -> Bool {
         self.keyCode = keyCode
         self.modifiers = modifiers
         AppPreferences.hotkeyKeyCode = keyCode
         AppPreferences.hotkeyModifiers = modifiers
-        if hotKeyRef != nil {
-            startMonitoring()
-        }
+        // Unconditionally, where this used to be `if hotKeyRef != nil`.
+        // RegisterEventHotKey fails when the combo is already claimed by
+        // another app, leaving hotKeyRef nil — and that made every later
+        // rebind a silent no-op, so the pane showed a combo that had never
+        // been registered and the hotkey stayed dead until relaunch.
+        startMonitoring()
+        return isRegistered
+    }
+
+    /// False when the combo is already claimed by another app. Nothing about
+    /// that is visible otherwise: the keypress simply goes to whoever owns it.
+    var isRegistered: Bool {
+        hotKeyRef != nil
     }
 
     private func installEventHandler() {
@@ -83,7 +96,12 @@ final class GlobalHotkeyManager {
         if status == noErr {
             hotKeyRef = ref
         } else {
-            Log.hotkey.error("Failed to register global hotkey (status \(status)).")
+            hotKeyRef = nil
+            // Resolved into a local first: os.Logger interpolation is an
+            // autoclosure, and SwiftFormat's `--self remove` strips the
+            // `self.` that capturing a property there requires.
+            let combo = HotkeyDescription.string(keyCode: keyCode, modifiers: modifiers)
+            Log.hotkey.error("Failed to register global hotkey \(combo, privacy: .public) (status \(status)) — most likely already claimed by another app.")
         }
     }
 
