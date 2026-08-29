@@ -56,6 +56,12 @@ targets:
     deploymentTarget: "13.0"
     sources:
       - path: DropoverCloneTests
+        excludes:
+          - "Traces"
+      # Recordings of real gestures, replayed by the corpus tests. Data, not
+      # code — see design.md §10.3 for why synthetic input wasn't enough.
+      - path: DropoverCloneTests/Traces
+        buildPhase: resources
     dependencies:
       - target: DropoverClone
     settings:

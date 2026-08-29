@@ -428,3 +428,58 @@ verify it against a reference you did not derive** — here, the wall clock.
 The distance gate from §10.2 is still wrong — it is still tied to polling
 rate, and Fase 8 still replaces it. It just was not what was killing the
 gesture.
+
+### 10.6 What the recorded corpus actually said
+
+Fase 7 replaced argument with evidence: six gestures, performed by hand on
+this Mac, recorded as raw event streams and replayed. The result reordered
+the whole of Fase 8.
+
+| trace | rate | median step | verdict wanted | verdict today |
+|---|---|---|---|---|
+| brisk shake | 75/s | 12.9 pt | fire | fires |
+| gentle shake | 61/s | 8.9 pt | fire | fires |
+| slow drag | 75/s | 3.6 pt | silent | silent |
+| finder → finder | 42/s | 7.2 pt | silent | silent (fires when resampled) |
+| **window drag** | 75/s | **27.0 pt** | **silent** | **fires** |
+
+Two findings, neither of them the one §10.2 predicted.
+
+**The gentle shake was never the problem.** It fires today, despite a median
+step below the 12 pt gate, because the peak of each stroke clears it even
+when the median doesn't. The distance gate is still wrong — it is still tied
+to polling rate — but it was not suppressing the gesture.
+
+**Dragging a window summons a shelf.** That is the real defect, and the
+corpus explains it. A window drag's median step is 27 pt — *more than twice*
+a brisk shake's 12.9 pt — so no threshold on distance or speed can separate
+them. What separates them is how tightly the direction changes are packed:
+
+```
+reversals in the busiest 0.6 s window
+  brisk shake    7
+  gentle shake   3
+  window drag    2
+  finder drag    1
+  slow drag      1
+```
+
+`requiredReversals = 3` has **no bound on the time those three reversals may
+span**. `idleResetInterval` only resets when two consecutive *samples* are
+0.4 s apart, which during continuous dragging never happens. So the counter
+accumulates across seconds, and any drag that wanders enough eventually
+reaches three. Three reversals over two seconds is not a shake; three within
+0.6 s is.
+
+That gives Fase 8 a separator derived from data rather than intuition, with
+margin on both sides: **≥3 reversals inside a 0.6 s window** admits brisk (7)
+and gentle (3), rejects window (2), finder (1) and slow (1).
+
+**A note on the sixth trace.** `diagonal-shake` was recorded as a shake, but
+the recording disagrees: 5 direction changes across 4.4 s, roughly one every
+0.7 s, against the brisk shake's 13 in 1.8 s. By reversal density it is
+indistinguishable from the window drag. It fires today for exactly the reason
+the window drag does. It is left in the corpus, labelled and unmodified,
+rather than quietly reclassified — a corpus is only evidence for as long as
+nobody edits it to agree with them. It needs re-recording as a genuinely
+rapid diagonal shake before it can assert anything.
