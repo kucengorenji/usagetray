@@ -288,6 +288,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         guard !shakeDetectorStarted else { return }
         shakeDetectorStarted = true
 
+        // The second route: hold a modifier while dragging. Same tap, same
+        // permissions, no gesture recognition — so it keeps working when the
+        // recognizer doesn't, which is the whole reason it earns its place.
+        CursorShakeDetector.shared.onModifierTriggered = { [weak self] in
+            Log.shake.info("⌃ Modifier-drag trigger — showing shelf.")
+            self?.shelfManager.summonShelf().panel.showNearMouse()
+        }
+        CursorShakeDetector.shared.applyModifierKey(AppPreferences.modifierTriggerKey)
+
         CursorShakeDetector.shared.onShakeDetected = { [weak self] in
             Log.shake.info("👋 Mouse Shake Detected -> Showing Shelf!")
             // Reuses the current shelf, unless it's pinned — in which case

@@ -135,6 +135,10 @@ struct ShelfView: View {
     /// rug out from under the drag session that just started.
     private func noteDragStarted() {
         shelf.hidesAfterDragOut = !NSEvent.modifierFlags.contains(.shift)
+        // Tells the modifier trigger to sit this drag out: a modifier held
+        // while dragging *out of* a shelf already means something (⇧ keeps
+        // the shelf open), and must not also summon a second one.
+        CursorShakeDetector.shared.isDraggingFromOwnShelf = true
     }
 
     /// ⌥-click empties the shelf and keeps it open (Tip #13); a plain click

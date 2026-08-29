@@ -17,6 +17,8 @@ enum AppPreferences {
         static let dropToMenuBarEnabled = "dropToMenuBarEnabled"
         static let dropToNotchEnabled = "dropToNotchEnabled"
         static let shakeDiagnosticsEnabled = "shakeDiagnosticsEnabled"
+        static let modifierTriggerEnabled = "modifierTriggerEnabled"
+        static let modifierTriggerKey = "modifierTriggerKey"
     }
 
     static var hotkeyKeyCode: UInt32 {
@@ -57,6 +59,30 @@ enum AppPreferences {
     static var dropToNotchEnabled: Bool {
         get { defaults.object(forKey: Key.dropToNotchEnabled) as? Bool ?? true }
         set { defaults.set(newValue, forKey: Key.dropToNotchEnabled) }
+    }
+
+    /// Whether holding a modifier while dragging opens a shelf. On by
+    /// default, as it is in Dropover: it needs no gesture recognition, so it
+    /// keeps working when shake doesn't.
+    static var modifierTriggerEnabled: Bool {
+        get { defaults.object(forKey: Key.modifierTriggerEnabled) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Key.modifierTriggerEnabled) }
+    }
+
+    /// Which modifier. Defaults to ⌃ rather than Dropover's ⇧ because ⇧ is
+    /// already taken here: holding it while dragging *out* of a shelf keeps
+    /// that shelf open (Tip #10), and one key shouldn't mean two things
+    /// during the same drag.
+    static var modifierTriggerKey: ModifierDragTrigger.Key {
+        get {
+            guard let raw = defaults.string(forKey: Key.modifierTriggerKey),
+                  let key = ModifierDragTrigger.Key(rawValue: raw)
+            else {
+                return .control
+            }
+            return key
+        }
+        set { defaults.set(newValue.rawValue, forKey: Key.modifierTriggerKey) }
     }
 
     /// Whether to collect shake-pipeline counters. Off by default — it runs
