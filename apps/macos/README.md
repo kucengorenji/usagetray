@@ -119,6 +119,27 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 
 Settings (Menu bar icon → Settings…) covers: Launch at Login, the hotkey combo (click Record, then press the combo you want), the menu bar and notch drop targets, permission status, shake enable/sensitivity, and where items get staged.
 
+## What's new in 2.0
+
+- **A second way to open a shelf.** Hold ⌃ (or ⌥/⌘/⇧) while dragging and a
+  shelf opens. It recognises no gesture at all, so it keeps working when the
+  shake gesture can't — which, after several sessions spent with shake as the
+  only mid-drag route, is the point.
+- **The shake gesture works, and its sensitivity slider does something.** Both
+  are verified against twelve gestures recorded on a real Mac rather than
+  synthetic input. See `design.md` §10 for why that distinction mattered.
+- **Where a dropped file lands is a choice**: the last shelf you used, a shelf
+  that's on screen, or a new one each time.
+- **Dragging an item out can move it**, not only copy it. Hold ⌘ as the drag
+  starts to do the opposite of your setting, once.
+- **Reopen the last closed shelf**, close all shelves, and start a shelf from
+  the clipboard.
+- **A revoked permission asks again** instead of leaving the app silent.
+- **Shake Diagnostics** (Settings → Diagnostics): every stage between launch
+  and a shelf appearing, with live counters and a trace recorder.
+- A pre-commit hook runs format, lint, build and tests. Install it with
+  `./scripts/install-hooks.sh`.
+
 ## Feature parity with Dropover
 
 Measured against [Dropover's tips](https://dropoverapp.com/tips) and the feature list on its overview page. This is a clone of the core interaction, not of the product.

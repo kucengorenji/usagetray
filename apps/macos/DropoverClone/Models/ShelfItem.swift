@@ -120,6 +120,17 @@ struct ShelfItem: Identifiable, Hashable, Codable {
         return size
     }
 
+    /// What this item contributes when a shelf with no files in it is
+    /// dragged out as text — the link for a URL, the snippet for text, and
+    /// nothing for anything with a file behind it.
+    var textForDragOut: String? {
+        switch type {
+        case .url: url?.absoluteString
+        case .text: textContent
+        case .file, .image: nil
+        }
+    }
+
     var fileSizeDescription: String {
         guard let size = sizeInBytes else {
             if let text = textContent {

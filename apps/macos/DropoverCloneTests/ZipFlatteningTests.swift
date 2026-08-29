@@ -51,3 +51,52 @@ final class ZipFlatteningTests: XCTestCase {
         return output.split(separator: "\n").map(String.init)
     }
 }
+
+/// Dragging the whole shelf when there is nothing in it to archive.
+///
+/// This used to fail *after* the drop had been accepted — the destination
+/// received "No file items to compress" instead of anything droppable.
+final class WholeShelfDragTests: XCTestCase {
+    func testATextOnlyShelfDragsAsText() {
+        let items = [ShelfItem(text: "first note"), ShelfItem(text: "second note")]
+
+        let provider = ShelfItemDrag.zipProvider(for: items, shelfName: "Notes")
+
+        XCTAssertTrue(provider.canLoadObject(ofClass: NSString.self))
+        XCTAssertNil(provider.suggestedName, "there is no archive, so nothing should be named as one")
+    }
+
+    func testALinkOnlyShelfDragsAsItsLinks() {
+        let items = [
+            ShelfItem(url: URL(string: "https://example.com/one")!),
+            ShelfItem(url: URL(string: "https://example.com/two")!)
+        ]
+
+        let provider = ShelfItemDrag.zipProvider(for: items, shelfName: "Links")
+
+        XCTAssertTrue(provider.canLoadObject(ofClass: NSString.self))
+    }
+
+    func testAShelfWithFilesStillDragsAsAnArchive() throws {
+        let scratch = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WholeShelfDrag-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+
+        let file = scratch.appendingPathComponent("note.txt")
+        try Data("hello".utf8).write(to: file)
+
+        let provider = ShelfItemDrag.zipProvider(for: [ShelfItem(url: file)], shelfName: "Files")
+
+        XCTAssertEqual(provider.suggestedName, "Files.zip")
+    }
+
+    func testAnItemsTextContribution() {
+        XCTAssertEqual(ShelfItem(text: "snippet").textForDragOut, "snippet")
+        XCTAssertEqual(
+            ShelfItem(url: URL(string: "https://example.com")!).textForDragOut,
+            "https://example.com"
+        )
+        XCTAssertNil(ShelfItem(url: URL(fileURLWithPath: "/tmp/x.txt")).textForDragOut)
+    }
+}
