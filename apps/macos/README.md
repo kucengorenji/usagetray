@@ -119,6 +119,23 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 
 Settings (Menu bar icon → Settings…) covers: Launch at Login, the hotkey combo (click Record, then press the combo you want), the menu bar and notch drop targets, permission status, shake enable/sensitivity, and where items get staged.
 
+## What's new in 3.0
+
+- **Dock a shelf to the side of the screen.** It parks when you let it go near
+  an edge, slides away when you move off, and comes back when the pointer
+  returns to the strip it leaves showing.
+- **Every shelf survives a quit**, with its name, colour and pin state — not
+  just the first one.
+- **Colour per shelf**, so several open at once can be told apart from across
+  the screen and in the menu bar.
+- **Move an item to a shelf of its own**, for splitting a pile that turned out
+  to be two errands.
+- **"Add to Dropover Clone" in the Services menu**, and a `dropoverclone://`
+  URL scheme for scripts and launchers.
+- **Shortcuts actions**: add files, get the current shelf's files, new shelf
+  from clipboard, reopen last closed.
+- **Copy as plain text** and **convert an image** to PNG or JPEG.
+
 ## What's new in 2.1
 
 - **Shelves can appear in a fixed place** — any corner or the centre — instead
