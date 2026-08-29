@@ -19,6 +19,7 @@ enum AppPreferences {
         static let shakeDiagnosticsEnabled = "shakeDiagnosticsEnabled"
         static let modifierTriggerEnabled = "modifierTriggerEnabled"
         static let modifierTriggerKey = "modifierTriggerKey"
+        static let dropDestination = "dropDestination"
     }
 
     static var hotkeyKeyCode: UInt32 {
@@ -83,6 +84,21 @@ enum AppPreferences {
             return key
         }
         set { defaults.set(newValue.rawValue, forKey: Key.modifierTriggerKey) }
+    }
+
+    /// Where a drop on the menu bar icon or the notch lands. Defaults to the
+    /// last shelf used — creating one per drop scattered items across shelves
+    /// nobody could find again, which is what T5.6 fixed.
+    static var dropDestination: DropDestination {
+        get {
+            guard let raw = defaults.string(forKey: Key.dropDestination),
+                  let destination = DropDestination(rawValue: raw)
+            else {
+                return .lastActive
+            }
+            return destination
+        }
+        set { defaults.set(newValue.rawValue, forKey: Key.dropDestination) }
     }
 
     /// Whether to collect shake-pipeline counters. Off by default — it runs
