@@ -119,6 +119,27 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 
 Settings (Menu bar icon → Settings…) covers: Launch at Login, the hotkey combo (click Record, then press the combo you want), the menu bar and notch drop targets, permission status, shake enable/sensitivity, and where items get staged.
 
+## What's new in 3.4
+
+Three versions of adding animation didn't make the shelf smooth, because two
+of the animations were never being drawn and a third was being drawn twice.
+
+- **The card had no room to move.** It filled its window exactly, so the lift
+  that greets a drag only cropped its own edges, and the shadow under it was
+  clipped away entirely. The window now carries a transparent margin, and
+  both effects are visible for the first time.
+- **AppKit was recomputing the window's shadow every frame.** A borderless
+  transparent window rebuilds its shadow mask from its alpha channel on every
+  frame of any animation. That shadow is off; the shelf draws its own, which
+  costs nothing per frame and can be animated.
+- **Expanding was animated twice, on two different curves.** Core Animation
+  moved the window while SwiftUI moved the content, which is why the card
+  appeared to slide inside its own frame. The window animates; the card fills
+  it.
+
+The shelf also has a resting shadow now, so it reads as floating above the
+desktop rather than pasted onto it.
+
 ## What's new in 3.3
 
 The drop itself, refined. Three things were breaking it apart:

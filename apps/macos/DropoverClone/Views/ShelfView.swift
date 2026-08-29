@@ -58,6 +58,21 @@ struct ShelfView: View {
         return catchScale
     }
 
+    /// Resting shadow, deeper while a drag is over the shelf. A shelf that
+    /// floats above the desktop should read as floating even when nothing is
+    /// happening to it.
+    private var shadowOpacity: Double {
+        isDropTargeted ? 0.28 : 0.16
+    }
+
+    private var shadowRadius: CGFloat {
+        isDropTargeted ? 20 : 11
+    }
+
+    private var shadowOffset: CGFloat {
+        isDropTargeted ? 8 : 4
+    }
+
     /// A drop in progress always wins the border — it is momentary and it
     /// is feedback. The shelf's own colour holds it the rest of the time.
     private var borderColour: Color {
@@ -99,7 +114,12 @@ struct ShelfView: View {
                 )
             }
         }
-        .frame(width: ShelfMetrics.size(expanded: shelf.isExpanded).width, height: ShelfMetrics.size(expanded: shelf.isExpanded).height)
+        // Fills whatever the window gives it, rather than declaring its own
+        // size. The window is the single thing that animates between the
+        // collapsed and expanded sizes; the card follows it exactly. Two
+        // systems animating the same dimension on different curves is what
+        // made expanding look like the content sliding inside its frame.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.regularMaterial)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .overlay(
@@ -113,7 +133,13 @@ struct ShelfView: View {
         // a target that rises is an invitation; a border that changes hue is
         // a status light.
         .scaleEffect(dropScale)
-        .shadow(color: .black.opacity(isDropTargeted ? 0.22 : 0), radius: isDropTargeted ? 18 : 0, y: isDropTargeted ? 6 : 0)
+        // The shelf's shadow, drawn here rather than by AppKit: it can be
+        // animated, it costs nothing per frame, and it has somewhere to go
+        // now that the window reserves a margin for it.
+        .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, y: shadowOffset)
+        // The margin the shadow and the lift live in. Without it both were
+        // drawn and then clipped away by the window bounds.
+        .padding(ShelfMetrics.shadowPadding)
         .animation(Motion.swiftUI(0.12), value: isDropTargeted)
         .animation(Motion.settle, value: shelf.hasDropInFlight)
         .animation(Motion.swiftUI(Motion.appear), value: shelf.colour)
@@ -130,10 +156,9 @@ struct ShelfView: View {
             handleIncomingDrop(providers: providers)
             return true
         }
-        // Matches FloatingPanel.animateResize's duration, so the content and
-        // the window it lives in change size together rather than the
-        // content snapping ahead of the frame.
-        .animation(.easeInOut(duration: 0.18), value: shelf.isExpanded)
+        // No animation on `isExpanded` here on purpose: the window animates
+        // its own frame and the card fills it, so animating the same change
+        // a second time in SwiftUI just adds a competing curve.
         // Esc is handled by FloatingPanel.cancelOperation(_:); clicking
         // outside the panel is handled by AppDelegate's click-outside monitor.
     }
