@@ -256,7 +256,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// to say "keep this one, start me a new shelf" — which is the whole
     /// point of pinning existing.
     private func presentDroppedItems(_ items: [ShelfItem], at anchor: NSPoint) {
-        let shelf = shelfManager.summonShelf()
+        let shelf = shelfManager.shelfForDrop()
         for item in items {
             shelf.store.add(item)
         }

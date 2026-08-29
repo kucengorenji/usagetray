@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var shakeEnabled = AppPreferences.shakeEnabled
     @State private var modifierTriggerEnabled = AppPreferences.modifierTriggerEnabled
     @State private var modifierTriggerKey = AppPreferences.modifierTriggerKey
+    @State private var dropDestination = AppPreferences.dropDestination
     @State private var dropToMenuBarEnabled = AppPreferences.dropToMenuBarEnabled
     @State private var dropToNotchEnabled = AppPreferences.dropToNotchEnabled
     @State private var shakeSensitivity = AppPreferences.shakeSensitivity
@@ -78,9 +79,19 @@ struct SettingsView: View {
                         }
                 }
 
-                Text("Each one opens a new shelf with whatever you dropped.")
+                Picker("Dropped files go to", selection: $dropDestination) {
+                    ForEach(DropDestination.allCases) { destination in
+                        Text(destination.displayName).tag(destination)
+                    }
+                }
+                .onChange(of: dropDestination) { newValue in
+                    AppPreferences.dropDestination = newValue
+                }
+
+                Text(dropDestination.explanation)
                     .font(.caption)
                     .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Section("Permissions") {

@@ -2,6 +2,41 @@ import AppKit
 import Combine
 import SwiftUI
 
+/// Where a drop that isn't aimed at an existing shelf should land.
+///
+/// Dropover offers exactly these three, which settles an argument this
+/// project had: the original code created a new shelf on every drop, which
+/// scattered items across shelves nobody could find again (fixed in T5.6).
+/// Reuse is the right default — and the other two are still worth offering.
+enum DropDestination: String, CaseIterable, Identifiable {
+    /// The shelf last summoned or dropped onto. The default.
+    case lastActive
+    /// A shelf that is currently on screen, if there is one.
+    case visible
+    /// Always a brand-new shelf.
+    case newEachTime
+
+    var id: String {
+        rawValue
+    }
+
+    var displayName: String {
+        switch self {
+        case .lastActive: "Add to the last shelf I used"
+        case .visible: "Add to a shelf that's on screen"
+        case .newEachTime: "Always start a new shelf"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .lastActive: "Keeps everything you're collecting together."
+        case .visible: "Only joins a shelf you can actually see; otherwise starts one."
+        case .newEachTime: "One shelf per drop. Tidy for separate errands, easy to lose track of."
+        }
+    }
+}
+
 /// How the detail view lays its items out.
 enum ShelfViewMode: String {
     case grid
@@ -149,6 +184,23 @@ final class ShelfManager {
             return existing
         }
         return createShelf()
+    }
+
+    /// The shelf a drop that isn't aimed at an existing one should land on,
+    /// per the user's chosen `DropDestination`.
+    func shelfForDrop(destination: DropDestination = AppPreferences.dropDestination) -> ManagedShelf {
+        switch destination {
+        case .newEachTime:
+            return createShelf()
+        case .visible:
+            if let onScreen = shelves.last(where: { !$0.isPinned && ($0.panel?.isVisible ?? false) }) {
+                markActive(onScreen)
+                return onScreen
+            }
+            return createShelf()
+        case .lastActive:
+            return summonShelf()
+        }
     }
 
     /// A brand-new, session-only shelf.

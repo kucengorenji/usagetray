@@ -115,6 +115,50 @@ final class ShelfManagerTests: XCTestCase {
         XCTAssertEqual(pinned.store.items.count, 1)
     }
 
+    // MARK: - Where a drop lands (DropDestination)
+
+    // Dropover makes this a setting rather than a rule, which settled the
+    // argument this project had: creating one shelf per drop scattered items
+    // across shelves nobody could find again.
+
+    func testLastActiveKeepsEverythingOnOneShelf() {
+        let manager = ShelfManager(persistence: nil)
+        manager.createDefaultShelf()
+
+        let first = manager.shelfForDrop(destination: .lastActive)
+        first.store.add(ShelfItem(text: "one"))
+        let second = manager.shelfForDrop(destination: .lastActive)
+
+        XCTAssertTrue(first === second)
+        XCTAssertEqual(manager.shelves.count, 1)
+    }
+
+    func testNewEachTimeStartsAShelfPerDrop() {
+        let manager = ShelfManager(persistence: nil)
+        manager.createDefaultShelf()
+
+        let first = manager.shelfForDrop(destination: .newEachTime)
+        let second = manager.shelfForDrop(destination: .newEachTime)
+
+        XCTAssertFalse(first === second)
+        XCTAssertEqual(manager.shelves.count, 3) // default + two
+    }
+
+    func testVisibleStartsAShelfWhenNothingIsOnScreen() {
+        let manager = ShelfManager(persistence: nil)
+        let defaultShelf = manager.createDefaultShelf()
+        // Nothing has been shown, so no panel is visible.
+        let dropped = manager.shelfForDrop(destination: .visible)
+
+        XCTAssertFalse(dropped === defaultShelf, "with nothing on screen there is no shelf to join")
+    }
+
+    func testEveryDestinationHasItsOwnWording() {
+        let names = Set(DropDestination.allCases.map(\.displayName))
+
+        XCTAssertEqual(names.count, DropDestination.allCases.count)
+    }
+
     // MARK: - discardIfEmpty
 
     func testDiscardIfEmptyKeepsAShelfWithADropStillLoading() {
