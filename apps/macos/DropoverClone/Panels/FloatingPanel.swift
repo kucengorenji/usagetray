@@ -7,11 +7,20 @@ import SwiftUI
 /// one so it can hold the shared metrics (a generic class can't have static
 /// stored properties) and so the rules stay testable without specialising
 /// `FloatingPanel` on some arbitrary content type.
-enum PanelPlacement {
+enum PanelPlacement: Equatable {
     /// Alongside the point, never underneath it — for the cursor.
     case beside
     /// Hanging below the point — for the menu bar icon or the notch.
     case below
+    /// Pinned to a screen corner, ignoring wherever the gesture happened.
+    /// For people who would rather always look in the same place than have
+    /// the shelf follow them.
+    case topLeft
+    case topRight
+    case bottomLeft
+    case bottomRight
+    /// Middle of the screen.
+    case centre
 
     /// Gap between the anchor point and the panel's nearest edge.
     static let anchorGap: CGFloat = 20
@@ -46,6 +55,29 @@ enum PanelPlacement {
         case .below:
             x = anchor.x - (panelSize.width / 2)
             y = anchor.y - Self.anchorGap - panelSize.height
+
+        // The fixed placements ignore the anchor entirely — that is the
+        // point of them. Insets are the screen margin, so a corner shelf
+        // sits clear of the menu bar and the Dock rather than against them.
+        case .topLeft:
+            x = screenFrame.minX + Self.screenMargin
+            y = screenFrame.maxY - panelSize.height - Self.screenMargin
+
+        case .topRight:
+            x = screenFrame.maxX - panelSize.width - Self.screenMargin
+            y = screenFrame.maxY - panelSize.height - Self.screenMargin
+
+        case .bottomLeft:
+            x = screenFrame.minX + Self.screenMargin
+            y = screenFrame.minY + Self.screenMargin
+
+        case .bottomRight:
+            x = screenFrame.maxX - panelSize.width - Self.screenMargin
+            y = screenFrame.minY + Self.screenMargin
+
+        case .centre:
+            x = screenFrame.midX - (panelSize.width / 2)
+            y = screenFrame.midY - (panelSize.height / 2)
         }
 
         x = Self.clamp(x, min: screenFrame.minX + Self.screenMargin, max: screenFrame.maxX - panelSize.width - Self.screenMargin)
@@ -134,6 +166,12 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
         show(near: NSEvent.mouseLocation, placement: .beside)
     }
 
+    /// Shows the panel where the user asked shelves to appear. The anchor is
+    /// only used by `.nearCursor`; every other position ignores it.
+    func show(anchor: NSPoint, contextual: PanelPlacement, position: ShelfPosition = AppPreferences.shelfPosition) {
+        show(near: anchor, placement: position.placement(contextual: contextual))
+    }
+
     /// Positions the panel relative to `point` (in screen coordinates) and
     /// orders it front.
     func show(near point: NSPoint, placement: PanelPlacement = .beside) {
@@ -194,7 +232,7 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
         if isVisible {
             orderOut(nil)
         } else {
-            showNearMouse()
+            show(anchor: NSEvent.mouseLocation, contextual: .beside)
         }
     }
 

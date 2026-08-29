@@ -21,6 +21,7 @@ enum AppPreferences {
         static let modifierTriggerKey = "modifierTriggerKey"
         static let dropDestination = "dropDestination"
         static let dragOutOperation = "dragOutOperation"
+        static let shelfPosition = "shelfPosition"
     }
 
     static var hotkeyKeyCode: UInt32 {
@@ -115,6 +116,20 @@ enum AppPreferences {
             return operation
         }
         set { defaults.set(newValue.rawValue, forKey: Key.dragOutOperation) }
+    }
+
+    /// Where a summoned shelf appears. Defaults to following the gesture,
+    /// which is what the app did before there was a choice.
+    static var shelfPosition: ShelfPosition {
+        get {
+            guard let raw = defaults.string(forKey: Key.shelfPosition),
+                  let position = ShelfPosition(rawValue: raw)
+            else {
+                return .nearCursor
+            }
+            return position
+        }
+        set { defaults.set(newValue.rawValue, forKey: Key.shelfPosition) }
     }
 
     /// Whether to collect shake-pipeline counters. Off by default — it runs

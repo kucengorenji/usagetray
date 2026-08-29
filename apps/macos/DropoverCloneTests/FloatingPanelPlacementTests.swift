@@ -71,3 +71,75 @@ final class FloatingPanelPlacementTests: XCTestCase {
         XCTAssertEqual(origin.y, screen.minY + 10, accuracy: 0.001)
     }
 }
+
+/// Fixed shelf positions — the corners and the centre, which ignore wherever
+/// the gesture happened. Pure geometry, so no screen or panel is needed.
+final class FixedShelfPositionTests: XCTestCase {
+    private let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
+    private let panel = NSSize(width: 200, height: 200)
+    /// Deliberately absurd, to prove the fixed placements never consult it.
+    private let irrelevantAnchor = NSPoint(x: 9999, y: -9999)
+
+    private func origin(_ placement: PanelPlacement) -> NSPoint {
+        placement.origin(anchor: irrelevantAnchor, panelSize: panel, screenFrame: screen)
+    }
+
+    func testEachCornerLandsInItsOwnCorner() {
+        let margin = PanelPlacement.screenMargin
+
+        XCTAssertEqual(origin(.topLeft), NSPoint(x: margin, y: 900 - 200 - margin))
+        XCTAssertEqual(origin(.topRight), NSPoint(x: 1440 - 200 - margin, y: 900 - 200 - margin))
+        XCTAssertEqual(origin(.bottomLeft), NSPoint(x: margin, y: margin))
+        XCTAssertEqual(origin(.bottomRight), NSPoint(x: 1440 - 200 - margin, y: margin))
+    }
+
+    func testCentreIsCentred() {
+        XCTAssertEqual(origin(.centre), NSPoint(x: 620, y: 350))
+    }
+
+    /// The whole point of a fixed position: the shelf stops following you.
+    func testAFixedPositionIgnoresTheAnchorEntirely() {
+        for placement in [PanelPlacement.topLeft, .topRight, .bottomLeft, .bottomRight, .centre] {
+            let here = placement.origin(anchor: .zero, panelSize: panel, screenFrame: screen)
+            let there = placement.origin(anchor: NSPoint(x: 1200, y: 800), panelSize: panel, screenFrame: screen)
+            XCTAssertEqual(here, there, "\(placement) moved with the anchor")
+        }
+    }
+
+    func testEveryCornerStaysOnScreen() {
+        for placement in [PanelPlacement.topLeft, .topRight, .bottomLeft, .bottomRight, .centre] {
+            let point = origin(placement)
+            XCTAssertGreaterThanOrEqual(point.x, screen.minX)
+            XCTAssertGreaterThanOrEqual(point.y, screen.minY)
+            XCTAssertLessThanOrEqual(point.x + panel.width, screen.maxX)
+            XCTAssertLessThanOrEqual(point.y + panel.height, screen.maxY)
+        }
+    }
+
+    // MARK: - The preference that chooses between them
+
+    func testOnlyNearCursorFollowsTheGesture() {
+        XCTAssertTrue(ShelfPosition.nearCursor.followsTheGesture)
+        for position in ShelfPosition.allCases where position != .nearCursor {
+            XCTAssertFalse(position.followsTheGesture, "\(position) should be fixed")
+        }
+    }
+
+    /// "Near cursor" is contextual: a summon appears beside the cursor, a
+    /// drop on the menu bar hangs below the icon. Everything else overrides.
+    func testNearCursorKeepsWhicheverContextTheCallerChose() {
+        XCTAssertEqual(ShelfPosition.nearCursor.placement(contextual: .beside), .beside)
+        XCTAssertEqual(ShelfPosition.nearCursor.placement(contextual: .below), .below)
+    }
+
+    func testAFixedPositionOverridesTheContext() {
+        XCTAssertEqual(ShelfPosition.topRight.placement(contextual: .below), .topRight)
+        XCTAssertEqual(ShelfPosition.centre.placement(contextual: .beside), .centre)
+    }
+
+    func testEveryPositionHasItsOwnWording() {
+        let names = Set(ShelfPosition.allCases.map(\.displayName))
+
+        XCTAssertEqual(names.count, ShelfPosition.allCases.count)
+    }
+}
