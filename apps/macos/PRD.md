@@ -41,43 +41,84 @@ Everything in §4 earns its place by serving one of those three.
 
 ## 4. Feature classification
 
+Re-derived on 2026-08-29 from **Dropover 5.2.5** installed on this Mac, by
+reading its public bundle metadata — `Info.plist`, English localisation
+strings, its `UserDefaults` domain, and the extensions it ships. No binary
+was disassembled and nothing was copied; the point was to learn what the
+product *does*, which its own UI labels state plainly. See §10 for what that
+turned up and how it changed this list.
+
 ### P0 — the app is meaningless without these
 
 | # | Feature | Definition of working |
 |---|---|---|
-| C1 | **Summon a shelf** | Four routes: shake, hotkey, drop on menu bar icon, drop on notch. Each puts a shelf on screen within 100 ms, near where the user is looking. |
-| C2 | **Receive a drop** | Files, folders, text, URLs, images land on the shelf in the order dragged, with a private copy taken so the source can vanish. |
-| C3 | **Drag back out** | Any item, or the whole shelf, drags into any app that accepts files. |
+| C1 | **Summon a shelf** | Shake, modifier-key-while-dragging, hotkey, drop on menu bar icon, drop on notch. Each puts a shelf on screen within 100 ms. |
+| C2 | **Receive a drop** | Files, folders, text, URLs, images land in drag order, with a private copy taken so the source can vanish. |
+| C3 | **Drag back out** | Any item, or the whole shelf, into any app that accepts files. |
 | C4 | **Shelf lifecycle** | Show, hide, close, pin, clear — and never lose track of a shelf that holds something. |
 | C5 | **Survive a relaunch** | The default shelf's contents are still there after a quit. |
 
 ### P1 — parity a user notices within a day
 
-| # | Feature | Dropover ref |
+Ordered by value per unit of work. ✅ = done, ◻︎ = not started.
+
+| # | Feature | Dropover's own label | State |
+|---|---|---|---|
+| P1.1 | Multi-select ⌘/⇧-click | — | ✅ |
+| P1.2 | Quick Look on Space | Quick Look | ✅ |
+| P1.3 | Reveal, open, rename, move, share | Reveal in Finder, Rename File… | ✅ |
+| P1.4 | Keep shelf open while dragging out (⇧) | Keep shelf open | ✅ |
+| P1.5 | Clear shelf with ⌥-click | Hold ⌥ to remove single shelve | ✅ |
+| P1.6 | Multi-shelf + a way back to every shelf | Recent Shelves | ✅ partial |
+| P1.7 | Grid / list view | Show files as icons / in a list | ✅ |
+| **P1.8** | **Modifier key as an alternative trigger** | Activate with modifier key · Using ⇧/⌃/⌘ | ◻︎ |
+| **P1.9** | **Adding-files behaviour, as a setting** | Add to Last Active Shelf · Add to Visible Shelf · Create new shelf for each file | ◻︎ |
+| **P1.10** | **Copy vs. move on drag out** | Always copy items when dragging out | ◻︎ |
+| P1.11 | New shelf from clipboard | New Shelf From Clipboard | ◻︎ |
+| **P1.12** | **Reopen last closed shelf** | Reopen Last Closed Shelf · Restore Previous Shelf | ◻︎ |
+| P1.13 | Close all shelves | Close All Shelves | ◻︎ |
+| P1.14 | Default shelf position | Near Cursor · four corners · Center | ◻︎ |
+| P1.15 | Per-shelf keyboard actions | close, quickLook, clearContents, copyContents, actionMenu | ◻︎ partial |
+| P1.16 | Instant actions: zip, OCR | Compress, Instant Actions | ✅ partial |
+| P1.17 | Settings: hotkey, sensitivity, permissions, staging | — | ✅ |
+
+### P2 — real parity, materially more work
+
+| # | Feature | Dropover's own label |
 |---|---|---|
-| P1.1 | Multi-select (⌘-click, ⇧-click) | Tip #8 |
-| P1.2 | Quick Look on Space | — |
-| P1.3 | Item actions: reveal, open, rename, move to folder, share | — |
-| P1.4 | Keep shelf open while dragging out (⇧) | Tip #10 |
-| P1.5 | Clear shelf with ⌥-click | Tip #13 |
-| P1.6 | Multi-shelf + a way back to every open shelf | Tips #7, #11 |
-| P1.7 | Copy vs. move on drag out (⌥/⌘) | Tip #9 |
-| P1.8 | Instant actions: zip, OCR | — |
-| P1.9 | Settings: hotkey, sensitivity, permissions, staging location | — |
-| P1.10 | New shelf from clipboard | Tip #3 |
+| P2.1 | Dock a shelf to a screen edge, retract, snap | Dock to Left/Right/Nearest Edge · Automatically retract · Snap into place |
+| P2.2 | Name, icon and colour per shelf | Change Name… · Change Icon… · Use color to distinguish shelves |
+| P2.3 | Persist every shelf, not only the default | Recent Shelves |
+| P2.4 | Command bar / action menu | Open Command Bar · Open Action Menu · Customize action menu |
+| P2.5 | Image actions beyond OCR | annotate, format, quality, merge |
+| P2.6 | Move item to a new shelf | Move to New Shelf · Show in New Shelf |
+| P2.7 | Screenshot shelf | Screenshot shelf |
+| P2.8 | Space behaviour | Keep Shelf in Own Space · Restrict to current Space |
+| P2.9 | Per-app exclusions | Ignored applications |
+| P2.10 | Menu bar icon styles | Minimalistic · Traditional · Traditional (Fill) |
 
-### P2 — worth having, not worth blocking on
+### P3 — cheap local integrations, worth having eventually
 
-Dock a shelf to a screen edge (Tip #12) · colour-coded shelves · persist
-extra shelves across launches · image resizing · app exclusions.
+Services menu entry (`Add to Dropover`) · `dropover://` URL scheme ·
+share extension · Shortcuts / App Intents (`Add Files to Shelf`,
+`Get Files from Current Shelf`, `Create Shelf from Clipboard`,
+`Reopen Last Shelf`) · Recent Shelves widget.
+
+These are all local and none needs a network. They were previously written
+off as "out of scope" alongside the cloud features; the bundle shows they are
+a separate, much cheaper class.
 
 ### Out of scope — decided, not deferred
 
-Dropover Cloud / S3 / Drive uploads · Shortcuts actions, URL scheme, share
-extension (Tips #4, #5) · watched folders (Tip #6) · custom scripts
-(Tip #14) · desktop widgets · Alfred/Raycast extensions · localisation ·
-sandboxing and notarization (an event tap and arbitrary file staging rule
-both out) · any network traffic whatsoever.
+Everything that needs a network or a business model:
+**Dropover Cloud**, Amazon S3 / S3-compatible providers, Google Drive,
+OneDrive, Dropbox, Imgur, iCloud links, link expiry and ACLs · licensing,
+trials, purchases, receipt validation · crash telemetry (Dropover embeds
+Sentry; this app has no network code and will keep none) · Alfred and Raycast
+extensions · localisation · **folder monitoring with rule sets** (a whole
+rules engine: begins-with / contains / ends-with / greater-than on name,
+extension, size, kind and date) · **custom scripts and actions** ·
+sandboxing and notarization.
 
 ## 5. Functional requirements
 
@@ -173,3 +214,81 @@ C2–C5 are covered by the existing suite plus Q3.
 | Q2 realistic tests | **Absent.** 96 tests green while C1 is broken. |
 | Q3 test isolation | Done (T5.6), after tests destroyed real shelf data once. |
 | Q4 commit gate | Absent. A compile error reached a commit because of it. |
+
+---
+
+## 10. What the shipped app actually does
+
+Read on 2026-08-29 from **Dropover 5.2.5** in `/Applications`, via public
+bundle metadata only: `Info.plist`, the English `.strings` files, its
+`UserDefaults` domain, and the extensions in `Contents/PlugIns`. Nothing was
+disassembled, no asset or code was taken. The method is worth stating because
+a product's own UI labels are the most honest statement of its feature set —
+better than its marketing page and far better than guessing, which is what
+§4 had been doing.
+
+### 10.1 Three things that settle open questions here
+
+**Dropover makes "which shelf does a drop go to" a setting, not a rule.**
+Its options are *Add to Last Active Shelf*, *Add to Visible Shelf*, and
+*Create new shelf for each file*. This is exactly the argument this project
+had after T5.1 — the original code created a new shelf on every drop, which
+scattered items, and T5.6 changed it to reuse. The shipped app agrees that
+reuse is the sane default *and* that the other behaviour is worth offering.
+That makes it P1.9 rather than a settled design decision.
+
+**Sensitivity is discrete, not continuous.** Dropover offers *Default*,
+*High*, *Highest* — three steps. This project arrived independently at three
+(`requiredReversals` 3…5, `design.md` §10.7) after the corpus showed a
+continuous speed slider couldn't do anything. Converging on the same shape
+from measurement is a decent sign the shape is right.
+
+**Shake is not the only trigger, and by default not even the main one.**
+`ShelfTriggerModifierKeyEnabled = 1` with `ShelfTriggerModifierKey = shift`:
+holding a modifier while dragging opens a shelf, alongside *Activate with
+shake gesture*. That is a significant omission here, and — given four
+sessions were lost to shake alone — an important one: a second trigger that
+needs no gesture recognition at all would have made the whole failure far
+less costly. It is now P1.8.
+
+### 10.2 The surface, grouped
+
+- **Activation** — shake · modifier key while dragging · global hotkey ·
+  drop on the menu bar icon · drop on the notch (with highlight-behaviour
+  options) · from clipboard · from a screenshot.
+- **Placement** — near cursor, any of four corners, centre; dock to left,
+  right or nearest edge; auto-retract; snap into place; per-Space behaviour.
+- **The shelf itself** — name, icon and colour per shelf; pin/unpin; grid or
+  list; detail view; recent shelves; reopen last closed; close all; move an
+  item to a new shelf.
+- **Actions** — a customisable action menu and a command bar, with actions
+  grouped as Image / Text / Share / Cloud / Other; compress; convert text to
+  plain text; annotate, format, quality, merge for images; custom scripts;
+  an output folder for action results.
+- **Keyboard** — global shortcuts plus per-shelf ones: `newShelf`, `close`,
+  `quickLook`, `dockLeft`, `dockRight`, `commandBar`, `clearContents`,
+  `copyContents`, `pasteContents`, `actionMenu`.
+- **Automation** — Services menu (*Add to Dropover*), `dropover://` scheme, a
+  share extension, App Intents / Shortcuts, a Recent Shelves widget, Control
+  Center widgets, Alfred and Raycast extensions.
+- **Folder monitoring** — watched folders with a rule engine over file name,
+  extension, size, kind and date.
+- **Cloud** — Dropover Cloud, S3 and S3-compatible, Google Drive, OneDrive,
+  Dropbox, Imgur, iCloud, with link expiry, presigned URLs and ACLs.
+- **Product** — licensing, trial, one-time purchase, update checks,
+  onboarding, troubleshooting, file logging, Sentry.
+
+### 10.3 What this changed
+
+Three items moved **into** scope because the bundle showed they are local and
+cheap, having previously been dismissed alongside the cloud work: the
+Services entry, the URL scheme, and the share extension (now P3).
+
+Two moved **up**: modifier-key activation (P1.8) and adding-files behaviour
+(P1.9), both because the shipped app treats them as core rather than
+advanced.
+
+Everything requiring a network or a business model stayed out, and is now
+listed explicitly rather than vaguely — including two things that had been
+underestimated: folder monitoring is a rules engine, and custom scripts are a
+scripting host. Neither is a weekend's work.
