@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var shakeEnabled = AppPreferences.shakeEnabled
     @State private var modifierTriggerEnabled = AppPreferences.modifierTriggerEnabled
     @State private var modifierTriggerKey = AppPreferences.modifierTriggerKey
+    @State private var shelfPosition = AppPreferences.shelfPosition
     @State private var dropDestination = AppPreferences.dropDestination
     @State private var dragOutOperation = AppPreferences.dragOutOperation
     @State private var dropToMenuBarEnabled = AppPreferences.dropToMenuBarEnabled
@@ -78,6 +79,15 @@ struct SettingsView: View {
                             AppPreferences.dropToNotchEnabled = newValue
                             NotchDropTarget.shared.refresh()
                         }
+                }
+
+                Picker("Shelves appear", selection: $shelfPosition) {
+                    ForEach(ShelfPosition.allCases) { position in
+                        Text(position.displayName).tag(position)
+                    }
+                }
+                .onChange(of: shelfPosition) { newValue in
+                    AppPreferences.shelfPosition = newValue
                 }
 
                 Picker("Dropped files go to", selection: $dropDestination) {

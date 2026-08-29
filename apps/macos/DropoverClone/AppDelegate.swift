@@ -133,6 +133,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// matches what shake already does, and pinning stays the deliberate way
     /// to say "keep this one, start me a new shelf" — which is the whole
     /// point of pinning existing.
+    /// Every summon route ends here, so they can't drift apart about where a
+    /// shelf appears — the same reasoning as `ShelfManager.shelfToReopen` for
+    /// *which* shelf.
+    private func showSummonedShelf() {
+        let shelf = shelfManager.summonShelf()
+        shelf.panel.show(anchor: NSEvent.mouseLocation, contextual: .beside)
+    }
+
     private func presentDroppedItems(_ items: [ShelfItem], at anchor: NSPoint) {
         let shelf = shelfManager.shelfForDrop()
         for item in items {
@@ -146,7 +154,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if shelf.panel.isVisible {
             shelf.panel.orderFrontRegardless()
         } else {
-            shelf.panel.show(near: anchor, placement: .below)
+            // `.below` is the contextual choice — hanging off whatever was
+            // dropped on. A fixed position overrides it.
+            shelf.panel.show(anchor: anchor, contextual: .below)
         }
     }
 
@@ -171,7 +181,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // recognizer doesn't, which is the whole reason it earns its place.
         CursorShakeDetector.shared.onModifierTriggered = { [weak self] in
             Log.shake.info("⌃ Modifier-drag trigger — showing shelf.")
-            self?.shelfManager.summonShelf().panel.showNearMouse()
+            self?.showSummonedShelf()
         }
         CursorShakeDetector.shared.applyModifierKey(AppPreferences.modifierTriggerKey)
 
@@ -179,7 +189,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             Log.shake.info("👋 Mouse Shake Detected -> Showing Shelf!")
             // Reuses the current shelf, unless it's pinned — in which case
             // this spins up a brand-new one instead of fighting over it.
-            self?.shelfManager.summonShelf().panel.showNearMouse()
+            self?.showSummonedShelf()
         }
         CursorShakeDetector.shared.startMonitoring()
         Log.app.info("✅ Shake detector active.")
@@ -309,7 +319,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// Brings back what was on the last shelf that was closed.
     @objc func reopenLastClosedShelf() {
         guard let shelf = shelfManager.reopenLastClosed() else { return }
-        shelf.panel.showNearMouse()
+        shelf.panel.show(anchor: NSEvent.mouseLocation, contextual: .beside)
     }
 
     @objc func closeAllShelves() {
@@ -328,7 +338,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 shelf.store.add(item)
             }
             shelfManager.markActive(shelf)
-            shelf.panel.showNearMouse()
+            shelf.panel.show(anchor: NSEvent.mouseLocation, contextual: .beside)
         }
     }
 
