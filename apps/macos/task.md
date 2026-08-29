@@ -4,166 +4,84 @@ The **live** task list: open bugs and what's next. `TASKS.md` is the
 historical log of T0.1–T4.6 (all done, all committed); it isn't being added
 to any more. Design rationale lives in `design.md`.
 
-**Status as of 2026-08-29** — branch `feature/foundation`, 7 phases of work
-committed through `7755be9`.
+**Status as of 2026-08-29** — branch `feature/foundation`, Fase 5 complete
+through `ca6859f`.
 
-- ✅ `./build.sh` succeeds (Release, signed with the local `DropoverCloneDev`
-  identity)
-- ✅ 73 unit tests pass, 0 failures
-- ⚠️ Uncommitted work in the tree: the Xcode-vs-`build.sh` signing-identity
-  fix (`Signing.xcconfig`, `project.yml`, `build.sh`,
-  `scripts/create-signing-cert.sh`) plus `CodeSignature.swift` and the
-  ad-hoc warnings that use it. See T5.0.
+- ✅ `./build.sh` succeeds; the build now verifies the *product's* signature
+  and says so when it came out ad-hoc
+- ✅ 94 unit tests pass, 0 failures
+- ✅ SwiftLint and SwiftFormat both clean
+- ⚠️ **The signing certificate has never been created on this machine.**
+  `security find-identity -v -p codesigning` reports 0 valid identities, so
+  every build — including the current one — is ad-hoc, and Accessibility +
+  Input Monitoring stop applying on each rebuild while System Settings keeps
+  showing the switches on. Nothing in the code can fix this; it needs
+  `./scripts/create-signing-cert.sh` run once. **This is the reason the shake
+  gesture doesn't work**, not the recognizer.
 
 Definition of done, unchanged: build succeeds + tests green + surgical diff
 + one commit per task.
 
 ---
 
-## Fase 5 — Open bugs
+## Fase 5 — Done
 
-Found by reading the current tree, not by running the UI; each names the
-file and line it lives at. Ordered by how much damage it does.
+- [x] **T4.7** — one code identity for both build paths (`Signing.xcconfig`
+      read by Xcode *and* `build.sh`, identity resolved before `xcodebuild`),
+      plus a post-build check that says outright when the product is ad-hoc,
+      and `CodeSignature.isAdHoc` saying the same at runtime.
+- [x] **T5.1 — the vanishing drop.** Three ways of asking for a shelf gave
+      three different answers about which shelf was meant: the hotkey and
+      menu bar item opened `shelves.first`, shake opened the most recent
+      unpinned one, and a drop onto the menu bar icon or the notch created a
+      brand-new one. Files dropped on the menu bar icon landed on a new
+      shelf, and clicking that same icon afterwards opened the *empty
+      default* — the drop looked lost. Everything now goes through
+      `ShelfManager.shelfToReopen`, the status menu lists the open shelves so
+      none can become unreachable, and `pendingDropCount` stops a shelf being
+      discarded while a drop is still loading onto it.
+- [x] **T5.2 — B-1 + B-2.** "Move to Folder…" required `stagedURL` instead of
+      `resolvedURL`, so it can no longer move the user's original file; the
+      staging completion cleans up after itself when its item has gone; and
+      orphaned staging directories are swept at launch.
+- [x] **T5.3 — B-9.** The shake cooldown no longer hands the next gesture a
+      free reversal from a direction up to 1.5 s old.
+- [x] **T5.4 — B-3 + B-4 + B-5.** The hotkey always re-registers (a failed
+      first registration used to make every later rebind a silent no-op),
+      rejects a modifier-less combo that would swallow a key system-wide,
+      cancels on Esc, and names keys from the real keyboard layout. The
+      status menu shares that formatter instead of hardcoding "Opt + Space",
+      and now lives in its own file.
+- [x] **T5.5 — B-6 + B-7 + B-8 + B-10.** Pending saves flush on quit; the
+      selection follows the store; archives expire after a week; Settings
+      shows the staging path actually in use.
 
-### 🔴 B-1 — "Move to Folder…" can move the user's original file
+## Fase 5 — Remaining
 
-`ShelfItem.resolvedURL` (`Models/ShelfItem.swift:47`) falls back to the
-original source `url` while background staging is still in flight.
-`ShelfView.moveToFolder` (`Views/ShelfView.swift:222`) hands that straight to
-`FileManager.moveItem`. Drop a large file or folder and pick "Move to
-Folder…" before the copy finishes and the app relocates the user's **actual**
-file out of its real location, then removes the row — with no way back.
-
-`ShelfStore.rename` already guards against exactly this (it re-reads
-`items[index].stagedURL` and no-ops when it's nil, with a comment explaining
-why); `moveToFolder` never got the same treatment.
-
-*Fix:* require `stagedURL` before moving, and either disable the menu item or
-show "still copying…" until it lands.
-
-### 🟠 B-2 — clearing a shelf mid-copy orphans the staged file
-
-`ShelfStore.remove`/`clear` (`Models/ShelfStore.swift:33`, `:39`) call
-`removeStaged(itemID:)` immediately, but `stageFileAsync`
-(`Models/ShelfStore.swift:86`) may still be running on the utility queue. It
-then re-creates `Staging/<uuid>/` and writes the copy into it. The item is
-already gone from `items`, so nothing will ever call `removeStaged` for that
-id again — the copy is unreachable and permanent. Repeats every time,
-unbounded.
-
-*Fix:* have staging check the item is still present before writing (or record
-cancelled ids and re-delete after the copy returns), plus a sweep at launch
-for staging directories with no matching item.
-
-### 🟠 B-3 — rebinding the hotkey is a no-op if the first registration failed
-
-`GlobalHotkeyManager.register` only restarts monitoring
-`if hotKeyRef != nil` (`Services/GlobalHotkeyManager.swift:55`).
-`RegisterEventHotKey` fails when the combo is already claimed by another app,
-and that path only logs (`:86`). So: ⌥Space is taken at launch → the hotkey
-is dead → the user records a new combo in Settings → it's saved to
-UserDefaults and shown in the pane, but never registered. Nothing works until
-the app is relaunched, and nothing on screen says why.
-
-*Fix:* always `startMonitoring()` on rebind, and surface a failed
-registration in the Settings pane instead of only in the log.
-
-### 🟠 B-4 — the hotkey recorder accepts a combo with no modifiers
-
-`HotkeyRecorderView.RecorderNSView.keyDown` captures whatever key is pressed,
-modifiers or not. Recording a bare `A` registers `A` as a global hotkey, and
-Carbon then swallows that key **system-wide, in every app**, until it's
-rebound or Dropover Clone quits. There's also no Esc-to-cancel once recording
-has started.
-
-*Fix:* reject a capture with no modifier (and probably reject bare Space
-too), let Esc cancel, and say so in the pane.
-
-### 🟡 B-5 — rebound keys display as "Key 12"
-
-`HotkeyRecorderControl.keyName(for:)`
-(`Views/HotkeyRecorderView.swift:95`) maps five key codes and falls through to
-`"Key \(keyCode)"` for everything else, so rebinding to ⌥D reads "⌥Key 2".
-
-*Fix:* resolve the character from the current keyboard layout via
-`UCKeyTranslate` / `TISCopyCurrentKeyboardLayoutInputSource`, keeping the
-hardcoded names for the keys that have no printable character.
-
-### 🟡 B-6 — Settings shows the wrong staging path after a restart
-
-`chooseStagingFolder` appends `"DropoverClone Staging"` for display
-(`Views/SettingsView.swift:161`), but the `@State` initializer reads the
-override raw (`:13`). So it's right until you quit, then the pane shows
-`/chosen/folder` while `ShelfStagingService` actually uses
-`/chosen/folder/DropoverClone Staging`.
-
-*Fix:* derive the displayed path from the same expression the service uses —
-ideally by making that a shared static on `ShelfStagingService`.
-
-### 🟡 B-7 — the last change before quitting can be lost
-
-`ShelfPersistenceService.save` is fire-and-forget on a private queue
-(`Services/ShelfPersistenceService.swift:43`) and there's no
-`applicationWillTerminate` flush. Quit right after a drop, rename or delete
-and that write may never land.
-
-*Fix:* a synchronous flush from `applicationWillTerminate`.
-
-### 🟡 B-8 — stale ids left in the selection
-
-`ShelfStore.remove` doesn't prune `ManagedShelf.selectedItemIDs`, and the
-hover ✕ path (`onDelete`) never clears it either — only the multi-select
-branch of `deleteSelectionOrJust` does (`Views/ShelfView.swift:198`). The
-detail header's "n selected" subtitle can then count items that no longer
-exist.
-
-*Fix:* intersect the selection with the live item ids whenever the store
-changes.
-
-### 🟡 B-9 — one spurious reversal after every shake cooldown
-
-`ShakeGestureRecognizer.feed` returns at the cooldown guard
-(`Services/ShakeGestureRecognizer.swift:68`) *before* it updates
-`lastDirection`, so the first sample after the 1.5 s cooldown expires is
-compared against a direction up to 1.5 s old. In practice it makes the shake
-right after a shake very slightly easier to trigger.
-
-*Fix:* clear `lastDirection` when entering (or leaving) cooldown. It's a
-pure function with an existing test file — cheap to prove.
-
-### 🟡 B-10 — archives are never cleaned up
-
-Every Compress action and every whole-shelf drag-out writes a new zip into
-`~/Library/Application Support/DropoverClone/Archives`
-(`Services/InstantActionsService.swift:53`) and nothing ever deletes them.
-Deliberately not the temp directory (the OS would sweep an archive the user
-hasn't moved yet), so it needs its own expiry.
-
-*Fix:* age out archives older than N days at launch.
-
----
-
-## Fase 5 — Tasks
-
-- [ ] **T5.0 — commit the pending signing fix.** The working tree carries the
-      Xcode-vs-`build.sh` identity fix and `CodeSignature` unreviewed and
-      uncommitted. Verify (`./build.sh`, then check
-      `codesign -d -r- build/DropoverClone.app` and DerivedData's product
-      report the same requirement), then commit as T4.7. Everything else here
-      is built on top of it.
-- [ ] **T5.1 — B-1 + B-2**: staging-lifecycle correctness. One task; both are
-      the same async-copy race seen from two sides, and both touch
-      `ShelfStore` + `ShelfStagingService`. Tests: move-before-staged no-ops;
-      clear-before-staged leaves nothing behind.
-- [ ] **T5.2 — B-3 + B-4 + B-5**: make the hotkey pane honest. Always
-      re-register, require a modifier, allow Esc, show a real key name,
-      surface a failed registration.
-- [ ] **T5.3 — B-7 + B-8 + B-9 + B-10**: the small correctness batch. Each is
-      a few lines; B-9 and B-8 get unit tests, B-7 and B-10 don't have a
-      sensible one.
-- [ ] **T5.4 — B-6** plus a pass over Settings: the staging path is the only
-      wrong thing in that pane, but it's worth confirming nothing else there
-      drifts from what the services actually do.
+- [ ] **T5.6 — run `./scripts/create-signing-cert.sh`** (needs a real user at
+      the keyboard: it writes to the login keychain and macOS asks for
+      authorisation). Then `tccutil reset Accessibility com.mikelrisyad.dropover-clone`,
+      the same for `ListenEvent`, rebuild, and grant both once more. The
+      build stops printing its ad-hoc warning when this has worked.
+- [ ] **T5.7 — verify by hand what tests can't reach.** Everything in Fase 5
+      is covered by unit tests except the AppKit seams: drop on the menu bar
+      icon → click it again → the files are still there; drag a large folder
+      in and immediately pick "Move to Folder…"; rebind the hotkey to a taken
+      combo and check the pane says so.
+- [ ] **T5.8 — decide what to do about `Signing.xcconfig`.** It's committed
+      and machine-specific, and `build.sh` rewrites it in place, so it will
+      churn in the diff on any machine without the certificate. Either
+      gitignore it and generate it from a template, or leave it and accept
+      the noise.
+- [ ] **T5.9 — nothing runs the linters.** No CI, no hooks; `build.sh`
+      doesn't call them. T5.4 shipped a compile error past a green-looking
+      check for exactly this reason (SwiftFormat's `--self remove` stripped a
+      `self.` an os.Logger autoclosure required). A pre-commit hook or a
+      `--lint` step in `build.sh` would have caught it.
+- [ ] **T5.10 — `CODE_SIGN_STYLE: Automatic` alongside an explicit
+      `CODE_SIGN_IDENTITY`** is a contradiction; with a manual identity it
+      should be `Manual`. It only passes today because
+      `CODE_SIGNING_REQUIRED=NO` makes every signing failure non-fatal.
 
 ## Fase 6 — Parity gaps (not bugs)
 
