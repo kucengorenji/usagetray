@@ -21,6 +21,13 @@ final class ManagedShelf: ObservableObject, Identifiable {
     /// resizes itself in response — see `ShelfManager.makeShelf`.
     @Published var isExpanded: Bool = false
     @Published var viewMode: ShelfViewMode = .grid
+    /// Drops still being loaded into this shelf. `ShelfDropLoader` reads its
+    /// providers asynchronously, so between the drop landing and the items
+    /// arriving the store is still empty — long enough for a close to
+    /// discard the shelf out from under the load, and for everything that
+    /// was just dropped to be added to a store nothing can reach any more.
+    /// Deliberately not `@Published`: it gates teardown, it isn't view state.
+    var pendingDropCount = 0
     /// Set when a drag out of this shelf starts without Shift held, and
     /// acted on by `AppDelegate` when the mouse comes back up (Dropover's
     /// Tip #10: hold Shift to keep the shelf around after dragging out).
@@ -89,10 +96,36 @@ final class ShelfManager {
     private(set) var shelves: [ManagedShelf] = []
     private var nextShelfNumber = 2 // the default shelf is just "Shelf"
 
+    /// The shelf the user last summoned or dropped onto.
+    ///
+    /// Without this, the three ways of asking for a shelf disagreed about
+    /// which one they meant: the hotkey and the menu bar item always opened
+    /// `shelves.first`, shake opened the most recent unpinned one, and a
+    /// drop onto the menu bar icon or the notch created a brand-new one. So
+    /// dropping files onto the menu bar icon put them on a new shelf, and
+    /// clicking that same icon afterwards opened the *default* shelf —
+    /// empty. The dropped files were on a hidden shelf that no gesture
+    /// reliably reached, which read as the drop having been lost.
+    private(set) var activeShelf: ManagedShelf?
+
+    /// What "show me my shelf" should open: whatever was last used, falling
+    /// back to the default. Every entry point goes through this, so they
+    /// can't drift apart again.
+    var shelfToReopen: ManagedShelf? {
+        activeShelf ?? defaultShelf
+    }
+
+    /// Records a shelf as the one the user is currently working with. Called
+    /// wherever a shelf is summoned or dropped onto.
+    func markActive(_ shelf: ManagedShelf) {
+        activeShelf = shelf
+    }
+
     @discardableResult
     func createDefaultShelf() -> ManagedShelf {
         let shelf = makeShelf(name: "Shelf", persistent: true)
         shelves.append(shelf)
+        markActive(shelf)
         return shelf
     }
 
@@ -101,6 +134,7 @@ final class ShelfManager {
     /// currently pinned.
     func summonShelf() -> ManagedShelf {
         if let existing = shelves.last(where: { !$0.isPinned }) {
+            markActive(existing)
             return existing
         }
         return createShelf()
@@ -115,6 +149,7 @@ final class ShelfManager {
         let shelf = makeShelf(name: "Shelf \(nextShelfNumber)", persistent: false)
         nextShelfNumber += 1
         shelves.append(shelf)
+        markActive(shelf)
         return shelf
     }
 
@@ -139,8 +174,15 @@ final class ShelfManager {
     func discardIfEmpty(_ shelf: ManagedShelf) {
         guard shelf !== defaultShelf else { return }
         guard shelf.store.items.isEmpty else { return }
+        // A drop that hasn't finished loading yet leaves the store empty
+        // while very much not being an empty shelf — discarding here would
+        // throw away everything that drop was about.
+        guard shelf.pendingDropCount == 0 else { return }
         guard let index = shelves.firstIndex(where: { $0 === shelf }) else { return }
         shelves.remove(at: index)
+        if activeShelf === shelf {
+            activeShelf = nil
+        }
         shelf.teardown()
     }
 

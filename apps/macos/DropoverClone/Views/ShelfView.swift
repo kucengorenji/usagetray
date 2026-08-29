@@ -148,8 +148,14 @@ struct ShelfView: View {
         showStatus("Shelf emptied")
     }
 
+    /// Loading the providers is asynchronous, so the shelf is briefly still
+    /// empty after a drop has landed on it. `pendingDropCount` marks that
+    /// window so closing the shelf in the middle of it doesn't discard the
+    /// shelf — and with it everything that was just dropped.
     private func handleIncomingDrop(providers: [NSItemProvider]) {
+        shelf.pendingDropCount += 1
         ShelfDropLoader.loadItems(from: providers) { items in
+            shelf.pendingDropCount -= 1
             for item in items {
                 store.add(item)
             }

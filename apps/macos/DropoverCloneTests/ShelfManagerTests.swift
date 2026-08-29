@@ -34,7 +34,72 @@ final class ShelfManagerTests: XCTestCase {
         XCTAssertTrue(manager.defaultShelf === defaultShelf)
     }
 
+    // MARK: - Which shelf a reopen gesture targets
+
+    // The three ways of asking for a shelf used to disagree about which one
+    // they meant, so files dropped onto the menu bar icon (a new shelf) went
+    // missing the moment you clicked that same icon to get them back — it
+    // opened the empty default shelf instead.
+
+    func testReopenTargetsTheDefaultShelfWhenNothingElseHasBeenUsed() {
+        let manager = ShelfManager()
+        let defaultShelf = manager.createDefaultShelf()
+
+        XCTAssertTrue(manager.shelfToReopen === defaultShelf)
+    }
+
+    func testReopenTargetsTheShelfADropCreated() {
+        let manager = ShelfManager()
+        manager.createDefaultShelf()
+
+        // What a drop onto the menu bar icon or the notch does.
+        let dropped = manager.createShelf()
+        dropped.store.add(ShelfItem(text: "dropped file"))
+
+        XCTAssertTrue(manager.shelfToReopen === dropped, "reopening should find the shelf holding what was just dropped, not the empty default")
+    }
+
+    func testReopenFollowsTheMostRecentlySummonedShelf() {
+        let manager = ShelfManager()
+        let defaultShelf = manager.createDefaultShelf()
+        let dropped = manager.createShelf()
+        XCTAssertTrue(manager.shelfToReopen === dropped)
+
+        defaultShelf.isPinned = false
+        dropped.isPinned = true
+        let summoned = manager.summonShelf() // skips the pinned one
+
+        XCTAssertTrue(summoned === defaultShelf)
+        XCTAssertTrue(manager.shelfToReopen === defaultShelf, "shaking makes that shelf the one a later hotkey press reopens")
+    }
+
+    func testDiscardingTheActiveShelfFallsBackToTheDefault() {
+        let manager = ShelfManager()
+        let defaultShelf = manager.createDefaultShelf()
+        let extra = manager.createShelf()
+        XCTAssertTrue(manager.shelfToReopen === extra)
+
+        manager.discardIfEmpty(extra)
+
+        XCTAssertTrue(manager.shelfToReopen === defaultShelf, "a torn-down shelf must not stay the reopen target")
+    }
+
     // MARK: - discardIfEmpty
+
+    func testDiscardIfEmptyKeepsAShelfWithADropStillLoading() {
+        let manager = ShelfManager()
+        let defaultShelf = manager.createDefaultShelf()
+        defaultShelf.isPinned = true
+        let extra = manager.summonShelf()
+
+        // ShelfDropLoader reads its providers asynchronously, so the store is
+        // still empty here even though a drop has already landed.
+        extra.pendingDropCount = 1
+        manager.discardIfEmpty(extra)
+
+        XCTAssertEqual(manager.shelves.count, 2, "discarding mid-drop would throw away everything the drop was about")
+        XCTAssertNotNil(extra.panel?.contentView)
+    }
 
     // Leak fix: repeated pin+shake without using the resulting shelf used to
     // accumulate a full panel + SwiftUI view tree per cycle, forever, for
