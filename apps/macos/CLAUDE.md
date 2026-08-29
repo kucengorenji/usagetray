@@ -1,0 +1,127 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+A menu-bar-only macOS agent app (no Dock icon, no main window) that reimplements
+[Dropover](https://dropoverapp.com/)'s shelf: a floating card you summon mid-drag
+(cursor shake or ⌥Space), drop files/text/links/images onto, and drag back out
+into another app. macOS 13+, SwiftUI for the shelf's contents, AppKit for
+everything that has to float above other apps.
+
+Three docs carry the context, keep them in sync when the relevant thing changes:
+- `README.md` — how to build/run, the permissions story, feature parity vs Dropover.
+- `design.md` — the *why*: app shape, and the rationale behind each non-obvious choice.
+- `task.md` — the **live** list of open bugs and what's next. `TASKS.md` is the
+  frozen historical log (T0.1–T4.6) and is not added to any more.
+
+## Commands
+
+```sh
+./scripts/create-signing-cert.sh   # ONCE, before the first build — see Signing below
+./build.sh                          # xcodegen (if needed) + xcodebuild Release + staged signed .app at build/DropoverClone.app
+open build/DropoverClone.app
+
+xcodegen generate                   # regenerate the (gitignored) .xcodeproj — required after add/remove/rename of any source file
+xcodebuild -project DropoverClone.xcodeproj -scheme DropoverClone -configuration Debug test   # all tests
+
+swiftlint lint
+swiftformat --lint .                # drop --lint to apply
+```
+
+Run a single test:
+```sh
+xcodebuild -project DropoverClone.xcodeproj -scheme DropoverClone -configuration Debug \
+  test -only-testing:DropoverCloneTests/ShakeGestureRecognizerTests/testCooldownPreventsImmediateRetrigger
+```
+
+`build.sh` does NOT run `xcodegen generate` on every run (only if the project is
+missing). After touching `project.yml` or adding/removing/renaming a file, run
+`xcodegen generate` yourself first.
+
+## Signing / permissions (the thing that bites)
+
+macOS keys TCC grants (Accessibility, Input Monitoring) to the app's **code
+identity**. An ad-hoc signature has no certificate, so the identity is just the
+code hash, which changes every rebuild — silently revoking both permissions and
+leaving the shake gesture dead while System Settings still shows the switches on.
+
+`scripts/create-signing-cert.sh` creates a local self-signed cert
+(`DropoverCloneDev`, no Apple account) and writes it into `Signing.xcconfig`,
+which **both** `build.sh` and Xcode-started builds read — so the two produce the
+same identity. The identity is resolved *before* `xcodebuild` runs, and the
+staged copy is re-signed afterward, so both the DerivedData product and
+`build/DropoverClone.app` end up with the same identity and entitlements.
+`Signing.xcconfig` is gitignored-adjacent config, not a secret — do not commit
+a stale `LOCAL_CODE_SIGN_IDENTITY`.
+
+The shake gesture needs **two** permissions (Accessibility *and* Input
+Monitoring — it's a `CGEventTap`); with either missing the tap is created fine
+but never receives events. The hotkey (Carbon) and the menu-bar/notch drop
+targets (plain AppKit drag destinations) need no permission.
+
+## Architecture
+
+Ownership chain: `DropoverCloneApp` (@main, Settings scene only, never shown) →
+`AppDelegate` (app lifetime, menu bar item, permission gating, wires
+shake/hotkey/drop triggers) → `ShelfManager` (owns every open shelf) →
+`ManagedShelf` (one shelf: name, pin, expand state, selection, its
+`FloatingPanel`) → `ShelfStore` (the items).
+
+- **`ShelfStore` is the single source of truth for a shelf's items**, via
+  `@Published`. Never route shelf state through a hand-rolled `Binding(get:set:)`
+  — SwiftUI can't subscribe to it and the shelf silently stops updating.
+- **Multi-shelf**: `summonShelf()` (shake/hotkey) reuses the most recent
+  non-pinned shelf; pinning one makes the next shake spawn a new shelf.
+  The menu-bar/notch targets always call `createShelf()` (a fresh one). Only
+  the default shelf (`shelves.first`) is persisted across launches; extra
+  shelves are session-only by design. `discardIfEmpty` tears down empty
+  non-default shelves — the `FloatingPanel`→`ShelfView`→`ManagedShelf` chain
+  is a retain leak otherwise (`teardown()` breaks it).
+- **`ShelfItem.resolvedURL` (`stagedURL ?? url`) is what anything touching disk
+  must use** — never `item.url` directly. `url` is only a stable identity for
+  dedup and may point at a since-deleted source (Mail attachment, download).
+- **Staging**: `ShelfStagingService` copies every dropped item into
+  `~/Library/Application Support/DropoverClone/Staging/<uuid>/`. Also there:
+  `shelf.json` (default shelf), `Archives/` (zips).
+- **AppKit/SwiftUI split**: panel sizing on expand/collapse is driven from
+  `ShelfManager.makeShelf` (a Combine sink on `$isExpanded`), not from inside
+  `ShelfView`, keeping AppKit out of the SwiftUI tree.
+
+### Input-handling constraints — each was a real regression, don't undo them
+
+- Shake detector is a **`CGEventTap` on `.commonModes`**, not an `NSEvent`
+  global monitor — NSEvent monitors stop firing during a drag session
+  (`NSEventTrackingRunLoopMode`), which is exactly when shake-while-dragging
+  needs to work.
+- It watches only `.leftMouseDragged`/`.rightMouseDragged` — a shake with
+  nothing held does nothing, on purpose. It can't inspect another app's drag
+  payload; `NSPasteboard(name: .drag)` is not visible to background observers
+  (this caused a full outage once).
+- **`CGEvent.timestamp` is mach absolute time, not nanoseconds** — convert via
+  `mach_timebase_info` (`CursorShakeDetector.seconds(fromMachTime:)`). A bare
+  `/ 1e9` is ~41.67× off on Apple Silicon and defeats every time-based guard
+  in the recognizer. Two prior "fixes" were chasing this.
+- Hotkey is **Carbon `RegisterEventHotKey`**, not NSEvent — NSEvent can observe
+  but not consume the keypress, so it leaked to the focused app.
+- Click-outside dismissal acts on mouse **up**, and only if the pointer barely
+  moved — dismissing on mouse down closed the shelf at the start of every drag
+  from Finder, before it could become a drop target.
+- Permission alerts: at most once per launch, never re-shown after "Later"
+  (persisted). Add any new permission to `ShakePermission`, don't grow a
+  third alert path.
+- `FloatingPanel.isMovableByWindowBackground` is `false` — otherwise dragging a
+  row out of the shelf gets read as "move the window". Repositioning goes
+  through `WindowDragHandle`.
+
+The pure, unit-tested cores: `ShakeGestureRecognizer` (shake algorithm, no
+AppKit), `ShelfItemSummary`, `NotchDropTarget` geometry, `PanelPlacement`.
+
+## Conventions
+
+- Surgical diffs, one commit per task, work on `feature/foundation` (not `main`).
+- Definition of done: `./build.sh` succeeds + tests green + surgical diff.
+- SwiftLint/SwiftFormat configs are deliberately light and match the existing
+  hand-written style (`--self remove`, no trailing commas, short math names
+  allowed). Don't let the formatter reflow unrelated code.

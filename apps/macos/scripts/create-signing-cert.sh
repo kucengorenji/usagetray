@@ -19,9 +19,21 @@ set -euo pipefail
 
 CERT_NAME="${CERT_NAME:-DropoverCloneDev}"
 KEYCHAIN="${HOME}/Library/Keychains/login.keychain-db"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+XCCONFIG="${REPO_ROOT}/Signing.xcconfig"
+
+# Points both build paths at the certificate. build.sh reads the identity
+# itself, but a build started from Xcode only sees this file — leave it at
+# "-" and Xcode keeps producing ad-hoc bundles whose grants die on every
+# rebuild, which is the whole problem this script exists to end.
+point_xcconfig_at_certificate() {
+  sed -i '' "s/^LOCAL_CODE_SIGN_IDENTITY *=.*/LOCAL_CODE_SIGN_IDENTITY = ${CERT_NAME}/" "$XCCONFIG"
+  echo "✏️  ${XCCONFIG} now signs with '${CERT_NAME}' (Xcode builds included)."
+}
 
 if security find-identity -v -p codesigning | grep -q "$CERT_NAME"; then
-  echo "✅ Code-signing identity '${CERT_NAME}' already exists — nothing to do."
+  echo "✅ Code-signing identity '${CERT_NAME}' already exists."
+  point_xcconfig_at_certificate
   exit 0
 fi
 
@@ -69,13 +81,18 @@ security add-trusted-cert -r trustRoot -p codeSign -k "$KEYCHAIN" "${WORK_DIR}/c
   || echo "   ⚠️  Couldn't set trust automatically. Open Keychain Access → login → Certificates → ${CERT_NAME} → Get Info → Trust → Code Signing: Always Trust."
 
 if security find-identity -v -p codesigning | grep -q "$CERT_NAME"; then
+  point_xcconfig_at_certificate
   echo
-  echo "🎉 '${CERT_NAME}' is ready. ./build.sh will use it from now on."
+  echo "🎉 '${CERT_NAME}' is ready. ./build.sh and Xcode will both use it from now on."
   echo
   echo "⚠️  One-time step: the app's code identity has changed, so macOS treats it"
-  echo "    as a new app. In System Settings → Privacy & Security, remove the old"
-  echo "    Dropover Clone entry from BOTH Accessibility and Input Monitoring, then"
-  echo "    launch the rebuilt app and grant them again. That's the last time."
+  echo "    as a new app — and the old grants are pinned to the previous build's"
+  echo "    code hash, which is why a switch can look on while the app disagrees."
+  echo "    Clear them, rebuild, then grant once more:"
+  echo
+  echo "      tccutil reset Accessibility com.mikelrisyad.dropover-clone"
+  echo "      tccutil reset ListenEvent com.mikelrisyad.dropover-clone"
+  echo "      ./build.sh && open build/DropoverClone.app"
 else
   echo "❌ The identity still isn't visible to codesign. Fall back to Keychain Access →"
   echo "   Certificate Assistant → Create a Certificate…: name '${CERT_NAME}', identity"
