@@ -197,7 +197,22 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
             ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
 
         setContentSize(hostingView.fittingSize)
-        setFrameOrigin(placement.origin(anchor: point, panelSize: frame.size, screenFrame: screenFrame))
+        let target = placement.origin(anchor: point, panelSize: frame.size, screenFrame: screenFrame)
+
+        if isVisible {
+            // Already on screen and being summoned again: slide to the new
+            // spot rather than teleporting, which reads as a second shelf
+            // appearing rather than this one moving.
+            cancelFade()
+            Motion.animate(Motion.appear) { _ in
+                animator().setFrameOrigin(target)
+            }
+            orderFrontRegardless()
+            return
+        }
+
+        setFrameOrigin(target)
+        fadeIn()
 
         // orderFrontRegardless(), not NSApp.activate(): this panel is a
         // .nonactivatingPanel by design (so it never steals focus from the
@@ -205,6 +220,67 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
         // fight that — worse, doing so mid-drag cancels the drag session
         // that's in progress, right when the user is trying to drop a file.
         orderFrontRegardless()
+    }
+
+    // MARK: - Arriving and leaving
+
+    /// True while a fade-out is in flight, so a shelf summoned again
+    /// mid-dismissal comes back instead of finishing its disappearance.
+    private var isFadingOut = false
+
+    /// Brings the panel on screen: fades up from slightly small, so it reads
+    /// as arriving rather than as having always been there.
+    private func fadeIn() {
+        cancelFade()
+        alphaValue = 0
+        let settled = frame
+
+        if !Motion.isReduced {
+            // Grown from the centre, so it doesn't appear to slide.
+            let inset = NSSize(
+                width: settled.width * (1 - Motion.appearScale) / 2,
+                height: settled.height * (1 - Motion.appearScale) / 2
+            )
+            setFrame(settled.insetBy(dx: inset.width, dy: inset.height), display: false)
+        }
+
+        orderFrontRegardless()
+        Motion.animate(Motion.appear) { _ in
+            animator().alphaValue = 1
+            animator().setFrame(settled, display: true)
+        }
+    }
+
+    /// Takes the panel off screen, fading out first.
+    ///
+    /// Everything that used to call `orderOut(nil)` on a shelf goes through
+    /// here — a shelf that vanishes between one frame and the next reads as a
+    /// glitch, especially when it's dismissing itself because you clicked
+    /// somewhere else.
+    func hide() {
+        guard isVisible else { return }
+        guard !Motion.isReduced else {
+            orderOut(nil)
+            return
+        }
+
+        isFadingOut = true
+        Motion.animate(Motion.appear, timing: .easeIn) { _ in
+            animator().alphaValue = 0
+        } completion: { [weak self] in
+            guard let self, isFadingOut else { return }
+            isFadingOut = false
+            orderOut(nil)
+            alphaValue = 1
+        }
+    }
+
+    /// Stops a dismissal that hasn't finished, so summoning a shelf while it
+    /// is fading out brings it straight back.
+    private func cancelFade() {
+        guard isFadingOut else { return }
+        isFadingOut = false
+        alphaValue = 1
     }
 
     /// Animates between the collapsed card and the expanded detail view.
@@ -233,9 +309,7 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
             target.origin.y = min(target.origin.y, visibleFrame.maxY - contentSize.height - PanelPlacement.screenMargin)
         }
 
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.18
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        Motion.animate(Motion.resize) { _ in
             animator().setFrame(target, display: true)
         }
     }
@@ -265,9 +339,7 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
     }
 
     private func animate(to origin: NSPoint) {
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.22
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        Motion.animate(Motion.dock) { _ in
             animator().setFrameOrigin(origin)
         }
     }
@@ -287,7 +359,7 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
 
     func toggleNearMouse() {
         if isVisible {
-            orderOut(nil)
+            hide()
         } else {
             show(anchor: NSEvent.mouseLocation, contextual: .beside)
         }
@@ -313,7 +385,7 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
     /// edited, etc.) consumes it first — this is the standard hook for
     /// "Esc closes this window", no extra key-event monitoring needed.
     override func cancelOperation(_ sender: Any?) {
-        orderOut(nil)
+        hide()
     }
 
     /// Space toggles Quick Look, matching Finder — but only once nothing

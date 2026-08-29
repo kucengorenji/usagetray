@@ -14,6 +14,16 @@ struct ShelfDetailView: View {
 
     private static let gridColumns = [GridItem(.adaptive(minimum: 104), spacing: 8)]
 
+    /// Arriving items grow into place; leaving ones shrink out. Scaling
+    /// rather than sliding, because a shelf has no reading order for
+    /// something to slide in *from*.
+    private static var itemArrival: AnyTransition {
+        .asymmetric(
+            insertion: .scale(scale: 0.86).combined(with: .opacity),
+            removal: .scale(scale: 0.9).combined(with: .opacity)
+        )
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header
@@ -92,17 +102,23 @@ struct ShelfDetailView: View {
                     LazyVGrid(columns: Self.gridColumns, spacing: 8) {
                         ForEach(items) { item in
                             ShelfItemTile(item: item, isSelected: shelf.selectedItemIDs.contains(item.id), callbacks: callbacks(item))
+                                .transition(Self.itemArrival)
                         }
                     }
                 } else {
                     LazyVStack(spacing: 6) {
                         ForEach(items) { item in
                             ShelfItemRow(item: item, isSelected: shelf.selectedItemIDs.contains(item.id), callbacks: callbacks(item))
+                                .transition(Self.itemArrival)
                         }
                     }
                 }
             }
             .padding(10)
+            // Things dropped somewhere should look like they landed, and
+            // things removed shouldn't leave a hole that snaps shut.
+            .animation(Motion.items, value: items.map(\.id))
+            .animation(Motion.swiftUI(Motion.resize), value: shelf.viewMode)
         }
     }
 
