@@ -108,6 +108,13 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Diagnostics") {
+                Button("Shake Diagnostics…", action: openShakeDiagnostics)
+                Text("Every stage between launch and a shelf appearing, with live counters. Start here when shake does nothing.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+
             Section("Staging Location") {
                 Text(stagingPath)
                     .font(.caption)
@@ -145,6 +152,12 @@ struct SettingsView: View {
                 }
             }
         )
+    }
+
+    /// Its own window rather than another section here: it polls twice a
+    /// second and is only useful while something is actually wrong.
+    private func openShakeDiagnostics() {
+        ShakeDiagnosticsWindow.shared.show()
     }
 
     private func chooseStagingFolder() {

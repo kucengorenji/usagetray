@@ -16,6 +16,7 @@ enum AppPreferences {
         static let declinedPermissionPrompts = "declinedPermissionPrompts"
         static let dropToMenuBarEnabled = "dropToMenuBarEnabled"
         static let dropToNotchEnabled = "dropToNotchEnabled"
+        static let shakeDiagnosticsEnabled = "shakeDiagnosticsEnabled"
     }
 
     static var hotkeyKeyCode: UInt32 {
@@ -56,6 +57,14 @@ enum AppPreferences {
     static var dropToNotchEnabled: Bool {
         get { defaults.object(forKey: Key.dropToNotchEnabled) as? Bool ?? true }
         set { defaults.set(newValue, forKey: Key.dropToNotchEnabled) }
+    }
+
+    /// Whether to collect shake-pipeline counters. Off by default — it runs
+    /// on every mouse-drag event — and persisted so a diagnosis survives the
+    /// relaunch it usually needs.
+    static var shakeDiagnosticsEnabled: Bool {
+        get { defaults.bool(forKey: Key.shakeDiagnosticsEnabled) }
+        set { defaults.set(newValue, forKey: Key.shakeDiagnosticsEnabled) }
     }
 
     /// Permissions the user dismissed with "Later" in the onboarding alert.

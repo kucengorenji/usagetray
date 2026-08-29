@@ -29,6 +29,24 @@ class CursorShakeDetector {
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
 
+    /// Whether the tap exists and macOS still has it switched on. Both are
+    /// separately observable stages of the pipeline: `tapCreate` can succeed
+    /// and the tap can still be disabled later by a timeout.
+    var isTapCreated: Bool {
+        eventTap != nil
+    }
+
+    var isTapEnabled: Bool {
+        guard let eventTap else { return false }
+        return CGEvent.tapIsEnabled(tap: eventTap)
+    }
+
+    /// The thresholds currently in force, so Settings can show what a sample
+    /// is actually being measured against rather than restating defaults.
+    var activeConfiguration: ShakeGestureRecognizer.Configuration {
+        recognizer.configuration
+    }
+
     /// .mouseMoved is deliberately excluded: a plain wave of the cursor with
     /// nothing held down shouldn't summon the shelf, only .leftMouseDragged/
     /// .rightMouseDragged (some mouse button held) should. This can't
@@ -165,7 +183,13 @@ class CursorShakeDetector {
         let position = event.location
         let timestamp = Self.seconds(fromMachTime: event.timestamp)
 
-        if recognizer.feed(position: position, timestamp: timestamp) {
+        let didFire = recognizer.feed(position: position, timestamp: timestamp)
+        ShakeDiagnostics.shared.record(
+            outcome: recognizer.lastOutcome,
+            measurement: recognizer.lastMeasurement
+        )
+
+        if didFire {
             DispatchQueue.main.async { [weak self] in
                 self?.onShakeDetected?()
             }
