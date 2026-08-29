@@ -123,12 +123,29 @@ final class NotchDropTarget {
         refresh()
     }
 
+    /// The indicator under the notch fades rather than blinking. It appears
+    /// while a drag is already in flight, and something that pops into
+    /// existence under the cursor mid-drag reads as a glitch.
     private func setIndicatorVisible(_ visible: Bool) {
         guard let highlightWindow else { return }
+
+        guard !Motion.isReduced else {
+            visible ? highlightWindow.orderFrontRegardless() : highlightWindow.orderOut(nil)
+            return
+        }
+
         if visible {
+            highlightWindow.alphaValue = 0
             highlightWindow.orderFrontRegardless()
+            Motion.animate(Motion.appear) { _ in
+                highlightWindow.animator().alphaValue = 1
+            }
         } else {
-            highlightWindow.orderOut(nil)
+            Motion.animate(Motion.appear, timing: .easeIn) { _ in
+                highlightWindow.animator().alphaValue = 0
+            } completion: {
+                highlightWindow.orderOut(nil)
+            }
         }
     }
 

@@ -279,7 +279,7 @@ final class ShelfManager {
         for shelf in shelves {
             guard !shelf.isPinned else { continue }
             noteClosing(shelf)
-            shelf.panel?.orderOut(nil)
+            shelf.panel?.hide()
         }
         for shelf in shelves {
             discardIfEmpty(shelf)
@@ -343,7 +343,7 @@ final class ShelfManager {
             if let managed {
                 self?.noteClosing(managed)
             }
-            managed?.panel.orderOut(nil)
+            managed?.panel.hide()
             // Deferred so this shelf's own close button finishes handling
             // its tap before we potentially tear down the view hierarchy it
             // is part of.

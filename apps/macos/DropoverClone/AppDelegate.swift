@@ -240,7 +240,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// monitor needs Accessibility, and docking has no business being one
     /// more thing that stops working when a permission lapses.
     private func startDockRetractionTimer() {
-        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+        // 10Hz. The earlier quarter-second showed as a beat of hesitation
+        // before a docked shelf started moving; this is only paid while a
+        // docked shelf actually exists, which the guard below enforces.
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             guard let self else { return }
             guard shelfManager.shelves.contains(where: { $0.dockedEdge != nil }) else { return }
             shelfManager.updateRetraction(pointer: NSEvent.mouseLocation)
@@ -297,7 +300,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         for shelf in shelfManager.shelves where shelf.hidesAfterDragOut {
             shelf.hidesAfterDragOut = false
             guard !shelf.isPinned else { continue }
-            shelf.panel?.orderOut(nil)
+            shelf.panel?.hide()
         }
     }
 
@@ -326,7 +329,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             // kind of incidental interaction elsewhere.
             guard !shelf.isPinned, let panel = shelf.panel, panel.isVisible else { continue }
             guard !panel.frame.contains(location) && !panel.frame.contains(origin) else { continue }
-            panel.orderOut(nil)
+            panel.hide()
         }
     }
 

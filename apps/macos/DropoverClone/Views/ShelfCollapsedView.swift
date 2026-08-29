@@ -31,11 +31,14 @@ struct ShelfCollapsedView: View {
 
             Spacer(minLength: 0)
 
-            if items.isEmpty {
-                emptyState
-            } else {
-                itemStack
+            Group {
+                if items.isEmpty {
+                    emptyState
+                } else {
+                    itemStack
+                }
             }
+            .animation(Motion.swiftUI(Motion.appear), value: items.isEmpty)
 
             Spacer(minLength: 0)
 
@@ -80,6 +83,7 @@ struct ShelfCollapsedView: View {
             }
         }
         .frame(height: 62)
+        .animation(Motion.items, value: items.map(\.id))
         .onDrag {
             onDragStarted()
             return ShelfItemDrag.zipProvider(for: items, shelfName: shelf.name)

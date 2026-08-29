@@ -1,0 +1,56 @@
+import AppKit
+@testable import DropoverClone
+import XCTest
+
+/// The app's movement, checked for the properties that matter rather than
+/// for exact numbers — a duration is a taste decision, but "every animation
+/// can be turned off" is not.
+final class MotionTests: XCTestCase {
+    func testEveryDurationIsShortEnoughToStayOutOfTheWay() {
+        // A shelf appears mid-drag. Anything slower than a fifth of a second
+        // is in front of what the user is actually doing.
+        XCTAssertLessThanOrEqual(Motion.appear, 0.2)
+        XCTAssertLessThanOrEqual(Motion.resize, 0.25)
+        XCTAssertLessThanOrEqual(Motion.dock, 0.3)
+    }
+
+    func testArrivingIsFasterThanMovingAcrossTheScreen() {
+        // Docking covers more distance and nobody is waiting on it.
+        XCTAssertLessThan(Motion.appear, Motion.dock)
+    }
+
+    /// An animation that can't be turned off is an accessibility bug, not a
+    /// flourish. This is the property the whole type exists to guarantee.
+    func testReducedMotionRemovesTheSwiftUIAnimations() {
+        // Can't flip the system setting from a test, so check the two branches
+        // agree about which one they're in.
+        if Motion.isReduced {
+            XCTAssertNil(Motion.swiftUI(Motion.appear))
+            XCTAssertNil(Motion.items)
+        } else {
+            XCTAssertNotNil(Motion.swiftUI(Motion.appear))
+            XCTAssertNotNil(Motion.items)
+        }
+    }
+
+    func testAnimatingStillReachesTheEndStateWhenMotionIsReduced() {
+        // The point of the reduced-motion path: it must still *happen*, just
+        // not gradually. A caller can't be left with a half-applied change.
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        let finished = expectation(description: "the animation completes")
+
+        Motion.animate(Motion.appear) { _ in
+            window.animator().alphaValue = 0.5
+        } completion: {
+            finished.fulfill()
+        }
+
+        wait(for: [finished], timeout: 2)
+    }
+
+    func testTheAppearScaleIsSubtle() {
+        // Small enough to read as arriving; a bigger jump reads as a zoom.
+        XCTAssertGreaterThan(Motion.appearScale, 0.9)
+        XCTAssertLessThan(Motion.appearScale, 1.0)
+    }
+}

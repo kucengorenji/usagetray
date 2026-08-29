@@ -89,6 +89,11 @@ struct ShelfView: View {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .strokeBorder(borderColour, lineWidth: borderWidth)
         )
+        // The border is the shelf's answer to "will this land here?", so it
+        // has to arrive quickly — but snapping between two colours mid-drag
+        // reads as a flicker rather than as feedback.
+        .animation(Motion.swiftUI(0.12), value: isDropTargeted)
+        .animation(Motion.swiftUI(Motion.appear), value: shelf.colour)
         .overlay(alignment: .bottom) {
             if let statusMessage {
                 statusToast(statusMessage)
