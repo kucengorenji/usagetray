@@ -119,6 +119,20 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 
 Settings (Menu bar icon → Settings…) covers: Launch at Login, the hotkey combo (click Record, then press the combo you want), the menu bar and notch drop targets, permission status, shake enable/sensitivity, and where items get staged.
 
+## What's new in 3.1
+
+Motion. Everything visible used to happen instantly — a shelf appeared and
+vanished between frames, items materialised in the list, the drop border
+flipped colour, the notch indicator blinked.
+
+- Shelves fade up from slightly small and fade out again. Summoning one that
+  is already on screen slides it rather than teleporting.
+- Items grow into place and shrink out.
+- The drop border crossfades in 0.12s — fast enough to still answer "will
+  this land here?", slow enough not to flicker.
+- Docked shelves start retracting within 100ms instead of 250.
+- All of it respects **Reduce Motion** in System Settings → Accessibility.
+
 ## What's new in 3.0
 
 - **Dock a shelf to the side of the screen.** It parks when you let it go near
