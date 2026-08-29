@@ -40,3 +40,51 @@ final class ShelfStagingSecurityTests: XCTestCase {
         ShelfStagingService.shared.removeStaged(itemID: itemID)
     }
 }
+
+/// The staging directory outlives the shelves that filled it — extra shelves
+/// are session-only, and a shelf cleared mid-copy leaves a directory behind
+/// that nothing would ever go back for.
+final class ShelfStagingSweepTests: XCTestCase {
+    private var root: URL!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("StagingSweepTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private func makeItemDirectory(named name: String) throws -> URL {
+        let directory = root.appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data("staged".utf8).write(to: directory.appendingPathComponent("file.txt"))
+        return directory
+    }
+
+    func testSweepRemovesDirectoriesNoLiveItemClaims() throws {
+        let live = UUID()
+        let orphan = UUID()
+        let liveDirectory = try makeItemDirectory(named: live.uuidString)
+        let orphanDirectory = try makeItemDirectory(named: orphan.uuidString)
+
+        let removed = ShelfStagingService.sweepOrphans(in: root, keepingItemIDs: [live])
+
+        XCTAssertEqual(removed, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: liveDirectory.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: orphanDirectory.path))
+    }
+
+    func testSweepLeavesAnythingNotNamedAfterAUUIDAlone() throws {
+        // A staging root the user pointed somewhere of their own must not
+        // have unrelated files swept out from under it.
+        let unrelated = try makeItemDirectory(named: "My Documents")
+
+        let removed = ShelfStagingService.sweepOrphans(in: root, keepingItemIDs: [])
+
+        XCTAssertEqual(removed, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: unrelated.path))
+    }
+}

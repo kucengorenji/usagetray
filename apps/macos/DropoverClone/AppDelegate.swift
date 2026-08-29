@@ -24,7 +24,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Create the one persistent default shelf. Extra shelves (see
         // ShelfManager) are created on demand, only when shake/hotkey needs
         // one and every existing shelf is pinned.
-        shelfManager.createDefaultShelf()
+        let defaultShelf = shelfManager.createDefaultShelf()
+
+        // Staged copies outlive the shelves that made them: extra shelves
+        // are session-only, so everything they staged is orphaned at quit,
+        // and a shelf cleared while a copy was still running leaves one
+        // behind too. Nothing else ever goes back for those.
+        ShelfStagingService.shared.removeOrphanedStaging(
+            keepingItemIDs: Set(defaultShelf.store.items.map(\.id))
+        )
 
         // Setup Menu Bar Status Item
         setupStatusBar()

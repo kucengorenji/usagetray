@@ -75,6 +75,45 @@ final class ShelfStagingService {
         try? FileManager.default.removeItem(at: itemDir)
     }
 
+    /// Deletes staged directories that no live item claims.
+    ///
+    /// Called at launch, where the only items that exist are the ones
+    /// restored onto the default shelf. Everything else in the staging root
+    /// belongs to a shelf that no longer exists: extra shelves are
+    /// session-only by design, so their copies are orphaned the moment the
+    /// app quits, and nothing else ever goes back for them.
+    ///
+    /// Only ever removes directories named after a UUID — the shape this
+    /// service creates — so a staging root the user pointed at something
+    /// else can't have unrelated files swept out from under it.
+    @discardableResult
+    func removeOrphanedStaging(keepingItemIDs liveIDs: Set<UUID>) -> Int {
+        Self.sweepOrphans(in: root, keepingItemIDs: liveIDs)
+    }
+
+    /// The sweep itself, taking its root as an argument so it can be tested
+    /// against a scratch directory rather than the real staging one.
+    @discardableResult
+    static func sweepOrphans(in root: URL, keepingItemIDs liveIDs: Set<UUID>) -> Int {
+        let contents = (try? FileManager.default.contentsOfDirectory(
+            at: root,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )) ?? []
+
+        var removed = 0
+        for directory in contents {
+            let name = directory.lastPathComponent
+            guard let id = UUID(uuidString: name), !liveIDs.contains(id) else { continue }
+            try? FileManager.default.removeItem(at: directory)
+            removed += 1
+        }
+        if removed > 0 {
+            Log.shelf.info("Swept \(removed, privacy: .public) orphaned staging director\(removed == 1 ? "y" : "ies").")
+        }
+        return removed
+    }
+
     /// Renames a staged file in place (same staging subdirectory), preserving
     /// the original extension if `newBaseName` doesn't already include one.
     /// Returns the new URL, or `currentURL` unchanged if the name didn't

@@ -88,7 +88,16 @@ final class ShelfStore: ObservableObject {
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let stagedURL = ShelfStagingService.shared.stageFileSync(sourceURL: sourceURL, itemID: item.id) else { return }
             DispatchQueue.main.async {
-                guard let self, let index = self.items.firstIndex(where: { $0.id == item.id }) else { return }
+                guard let self else { return }
+                guard let index = self.items.firstIndex(where: { $0.id == item.id }) else {
+                    // Removed while this copy was still running. remove()/
+                    // clear() already ran removeStaged() — before this copy
+                    // existed — and they'll never run it again for an item
+                    // that's no longer on the shelf, so the copy would sit
+                    // in the staging directory forever, unreachable.
+                    ShelfStagingService.shared.removeStaged(itemID: item.id)
+                    return
+                }
                 self.items[index].stagedURL = stagedURL
                 self.persist()
             }

@@ -211,7 +211,18 @@ struct ShelfView: View {
     /// there, then removes it from the shelf — it's been moved out, not just
     /// referenced. Only meaningful for `.file`/`.image` items.
     private func moveToFolder(_ item: ShelfItem) {
-        guard item.type == .file || item.type == .image, let sourceURL = item.resolvedURL else { return }
+        guard item.type == .file || item.type == .image else { return }
+
+        // The staged copy specifically, read from the *live* array entry —
+        // never `resolvedURL`. That falls back to the original source while
+        // the background copy is still running, so moving it would relocate
+        // the user's own file out of its real location in Finder and then
+        // drop the row, with nothing left pointing at where it went. Same
+        // reasoning as ShelfStore.rename, which already guards this way.
+        guard let sourceURL = items.first(where: { $0.id == item.id })?.stagedURL else {
+            showStatus("Still copying — try again in a moment")
+            return
+        }
 
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
