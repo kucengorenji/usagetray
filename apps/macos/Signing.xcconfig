@@ -10,4 +10,4 @@
 // rebuild revokes both permissions, and the shake gesture goes silently dead
 // while System Settings still shows the switches on. A certificate, even a
 // self-signed local one, keeps the requirement stable across rebuilds.
-LOCAL_CODE_SIGN_IDENTITY = -
+LOCAL_CODE_SIGN_IDENTITY = DropoverCloneDev
