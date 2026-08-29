@@ -52,6 +52,9 @@ final class ManagedShelf: ObservableObject, Identifiable {
     /// to show that name instead of the generated "11 Images" summary.
     @Published var hasCustomName: Bool = false
     @Published var isPinned: Bool = false
+    /// What this shelf is tinted, so several open at once can be told apart
+    /// from across the screen and in the menu bar list.
+    @Published var colour: ShelfColour = .default
     /// Collapsed card (the default) vs. the expanded detail view. The panel
     /// resizes itself in response — see `ShelfManager.makeShelf`.
     @Published var isExpanded: Bool = false
@@ -79,6 +82,18 @@ final class ManagedShelf: ObservableObject, Identifiable {
     /// range selection, and where Quick Look (Space) starts.
     @Published var lastSelectedItemID: ShelfItem.ID?
     let store: ShelfStore
+    /// Everything about this shelf worth writing to disk.
+    var persisted: PersistedShelf {
+        PersistedShelf(
+            id: id,
+            name: name,
+            hasCustomName: hasCustomName,
+            isPinned: isPinned,
+            colourName: colour == .default ? nil : colour.rawValue,
+            items: store.items
+        )
+    }
+
     private(set) var panel: FloatingPanel<ShelfView>!
     /// Held here so the subscription dies with the shelf it drives.
     fileprivate var cancellables: Set<AnyCancellable> = []
@@ -203,6 +218,44 @@ final class ShelfManager {
         return shelf
     }
 
+    /// Brings back every shelf that was open at quit.
+    ///
+    /// Returns whether anything was restored, so the caller knows whether it
+    /// still needs to create an empty starting shelf.
+    @discardableResult
+    func restoreShelves() -> Bool {
+        let saved = persistence?.loadShelves() ?? []
+        guard !saved.isEmpty else { return false }
+
+        for record in saved {
+            let shelf = makeShelf(name: record.name, persistent: false)
+            shelf.hasCustomName = record.hasCustomName
+            shelf.isPinned = record.isPinned
+            if let colourName = record.colourName, let colour = ShelfColour(rawValue: colourName) {
+                shelf.colour = colour
+            }
+            for item in record.items {
+                shelf.store.add(item)
+            }
+            shelves.append(shelf)
+            // Numbering has to clear whatever came back, or the next new
+            // shelf collides with a restored one.
+            if let number = Int(record.name.split(separator: " ").last ?? ""), number >= nextShelfNumber {
+                nextShelfNumber = number + 1
+            }
+        }
+        if let first = shelves.first {
+            markActive(first)
+        }
+        Log.shelf.info("Restored \(saved.count, privacy: .public) shelf/shelves.")
+        return true
+    }
+
+    /// Writes every shelf out. Called on quit and whenever a shelf changes.
+    func saveAll() {
+        persistence?.saveShelves(shelves.filter { !$0.store.items.isEmpty }.map(\.persisted))
+    }
+
     /// The shake/hotkey entry point: reuses the most recently created shelf
     /// that isn't pinned, or creates a new one if every existing shelf is
     /// currently pinned.
@@ -323,7 +376,11 @@ final class ShelfManager {
     }
 
     private func makeShelf(name: String, persistent: Bool) -> ManagedShelf {
-        let store = ShelfStore(persistence: persistent ? persistence : nil)
+        // No store-level persistence any more: every shelf is written out
+        // together by `saveAll`, so one shelf writing its own file while the
+        // manager writes all of them would be two sources of truth.
+        _ = persistent
+        let store = ShelfStore(persistence: nil)
         let managed = ManagedShelf(name: name, store: store)
 
         let view = ShelfView(
@@ -353,6 +410,25 @@ final class ShelfManager {
         // panel has to follow. Driven from here rather than from inside
         // ShelfView so the AppKit side stays out of the SwiftUI view, the
         // same split the rest of this file already keeps.
+        // Saving follows the contents. Writes are async and atomic, and a
+        // drop adds items one at a time, so this is debounced rather than
+        // once per item.
+        managed.store.$items
+            .debounce(for: .milliseconds(400), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.saveAll()
+            }
+            .store(in: &managed.cancellables)
+
+        // A rename or a recolour is worth keeping too, not just the contents.
+        managed.$colour
+            .dropFirst()
+            .debounce(for: .milliseconds(400), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.saveAll()
+            }
+            .store(in: &managed.cancellables)
+
         // Removing an item left its id behind in the selection: only the
         // multi-select branch of the delete path cleared anything, so the
         // hover ✕ left the detail header counting rows that no longer exist.

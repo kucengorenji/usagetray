@@ -95,7 +95,8 @@ extension AppDelegate {
             let summary = shelf.store.items.isEmpty
                 ? "empty"
                 : ShelfItemSummary.title(for: shelf.store.items)
-            let item = NSMenuItem(title: "   \(shelf.name) — \(summary)", action: #selector(showShelf(_:)), keyEquivalent: "")
+            let dot = shelf.colour.isTinted ? "\(shelf.colour.menuSymbol) " : "   "
+            let item = NSMenuItem(title: "\(dot)\(shelf.name) — \(summary)", action: #selector(showShelf(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = shelf
             item.state = shelf === shelfManager.activeShelf ? .on : .off
