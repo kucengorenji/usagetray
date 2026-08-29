@@ -27,6 +27,11 @@ struct ShelfItemCallbacks {
     let onMoveToNewShelf: () -> Void
     let onShare: () -> Void
     let onOCR: ((String) -> Void)?
+    /// Converts an image item to another format, adding the result to the
+    /// shelf beside the original.
+    let onConvertImage: (InstantActionsService.ImageFormat) -> Void
+    /// Copies a text item with its invisible passengers stripped.
+    let onCopyAsPlainText: () -> Void
     /// Fired when a drag out of the shelf begins, so the shelf can decide
     /// whether to get out of the way.
     let onDragStarted: () -> Void
@@ -68,6 +73,22 @@ struct ShelfItemInteractions: ViewModifier {
                 Button("Rename…", action: beginRename)
                 Button("Copy") {
                     InstantActionsService.shared.copyToPasteboard(items: [item])
+                }
+
+                // Grouped the way Dropover groups them — what you can do to
+                // this *kind* of thing, rather than one flat list that grows
+                // until nobody reads it.
+                if item.type == .text {
+                    Button("Copy as Plain Text", action: callbacks.onCopyAsPlainText)
+                }
+                if item.isImageLike {
+                    Menu("Convert Image To") {
+                        ForEach(InstantActionsService.ImageFormat.allCases) { format in
+                            Button(format.displayName) {
+                                callbacks.onConvertImage(format)
+                            }
+                        }
+                    }
                 }
                 if item.type == .file || item.type == .image {
                     Button("Move to Folder…", action: callbacks.onMoveToFolder)

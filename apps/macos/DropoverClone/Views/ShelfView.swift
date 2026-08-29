@@ -154,6 +154,8 @@ struct ShelfView: View {
                 NSPasteboard.general.setString(text, forType: .string)
                 showStatus("Text extracted & copied!")
             },
+            onConvertImage: { format in convertImage(item, to: format) },
+            onCopyAsPlainText: { copyAsPlainText(item) },
             onDragStarted: { noteDragStarted(of: item) }
         )
     }
@@ -258,6 +260,22 @@ struct ShelfView: View {
     /// two errands.
     ///
     /// A move rather than a copy, because that is what the menu item says.
+    private func convertImage(_ item: ShelfItem, to format: InstantActionsService.ImageFormat) {
+        guard let converted = InstantActionsService.convert(item, to: format) else {
+            showStatus("Couldn't convert that one")
+            return
+        }
+        store.add(ShelfItem(url: converted))
+        showStatus("Converted to \(format.displayName)")
+    }
+
+    private func copyAsPlainText(_ item: ShelfItem) {
+        guard let text = InstantActionsService.plainText(from: item) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        showStatus("Copied as plain text")
+    }
+
     private func moveToNewShelf(_ item: ShelfItem) {
         let moving = shelf.selectedItemIDs.count > 1 && shelf.selectedItemIDs.contains(item.id)
             ? items.filter { shelf.selectedItemIDs.contains($0.id) }
