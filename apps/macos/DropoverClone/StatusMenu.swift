@@ -38,6 +38,24 @@ extension AppDelegate {
             : "Show/Hide Shelf — ⚠️ \(HotkeyDescription.current) is taken"
         menu.addItem(NSMenuItem(title: hotkeyTitle, action: #selector(toggleShelf), keyEquivalent: " "))
         menu.addItem(NSMenuItem(title: "Clear Shelf Items", action: #selector(clearShelfItems), keyEquivalent: ""))
+
+        let fromClipboard = NSMenuItem(title: "New Shelf From Clipboard", action: #selector(newShelfFromClipboard), keyEquivalent: "")
+        fromClipboard.target = self
+        menu.addItem(fromClipboard)
+
+        // Only offered when there is something to bring back — an item that
+        // does nothing is worse than no item.
+        if shelfManager.canReopenLastClosed {
+            let reopen = NSMenuItem(title: "Reopen Last Closed Shelf", action: #selector(reopenLastClosedShelf), keyEquivalent: "")
+            reopen.target = self
+            menu.addItem(reopen)
+        }
+
+        if shelfManager.shelves.contains(where: { $0.panel?.isVisible ?? false }) {
+            let closeAll = NSMenuItem(title: "Close All Shelves", action: #selector(closeAllShelves), keyEquivalent: "")
+            closeAll.target = self
+            menu.addItem(closeAll)
+        }
         addShelfList(to: menu)
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
