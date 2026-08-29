@@ -2,15 +2,12 @@ import CoreGraphics
 @testable import DropoverClone
 import XCTest
 
-/// The recognizer has to be able to say *which gate* rejected a sample.
+/// The recognizer has to be able to say *which* stage rejected a sample.
 /// Twelve stages that all fail as "nothing happens" is what made the failure
 /// in design.md §10 cost four sessions.
 final class ShakeSampleOutcomeTests: XCTestCase {
     private func makeRecognizer() -> ShakeGestureRecognizer {
-        var configuration = ShakeGestureRecognizer.Configuration.default
-        configuration.minDistance = 12
-        configuration.minSpeed = 400
-        return ShakeGestureRecognizer(configuration: configuration)
+        ShakeGestureRecognizer()
     }
 
     func testFirstSampleHasNothingToCompareAgainst() {
@@ -21,74 +18,92 @@ final class ShakeSampleOutcomeTests: XCTestCase {
         XCTAssertEqual(recognizer.lastOutcome, .firstSample)
     }
 
-    /// The rejection that matters: this is the gate that silently kills the
-    /// gesture on a high-polling-rate mouse, because it measures the gap
-    /// between two consecutive *events* rather than the size of the gesture.
-    func testASmallStepIsRejectedOnDistanceAndSaysSo() {
+    /// Movement below `directionQuantum` is gathered, not discarded. This is
+    /// what makes the recognizer independent of polling rate: at 1000 Hz it
+    /// takes many samples to travel 6 pt, at 60 Hz it takes one, and either
+    /// way a direction is taken every 6 pt.
+    func testSmallMovementIsGatheredRatherThanRejected() {
         let recognizer = makeRecognizer()
         _ = recognizer.feed(position: .zero, timestamp: 0)
 
-        // 8pt in 8ms — 1000pt/s, comfortably past minSpeed, still under the
-        // 12pt gate. Exactly what a 125Hz mouse produces mid-shake.
-        _ = recognizer.feed(position: CGPoint(x: 8, y: 0), timestamp: 0.008)
+        _ = recognizer.feed(position: CGPoint(x: 2, y: 0), timestamp: 0.001)
+        XCTAssertEqual(recognizer.lastOutcome, .accumulating(2))
 
-        XCTAssertEqual(recognizer.lastOutcome, .belowMinDistance(8))
-        XCTAssertEqual(recognizer.lastMeasurement?.distance, 8)
-        XCTAssertEqual(recognizer.lastMeasurement?.speed ?? 0, 1000, accuracy: 1)
-    }
+        _ = recognizer.feed(position: CGPoint(x: 4, y: 0), timestamp: 0.002)
+        XCTAssertEqual(recognizer.lastOutcome, .accumulating(4))
 
-    func testASlowButLargeStepIsRejectedOnSpeed() {
-        let recognizer = makeRecognizer()
-        _ = recognizer.feed(position: .zero, timestamp: 0)
-
-        // 20pt over 200ms — clears the distance gate, 100pt/s is far too slow.
-        _ = recognizer.feed(position: CGPoint(x: 20, y: 0), timestamp: 0.2)
-
-        XCTAssertEqual(recognizer.lastOutcome, .belowMinSpeed(100))
-    }
-
-    func testAnAcceptedSampleGoingTheSameWayReportsAStroke() {
-        let recognizer = makeRecognizer()
-        _ = recognizer.feed(position: .zero, timestamp: 0)
-        _ = recognizer.feed(position: CGPoint(x: 20, y: 0), timestamp: 0.01)
+        // Crossing the quantum finally yields a direction.
+        _ = recognizer.feed(position: CGPoint(x: 7, y: 0), timestamp: 0.003)
         XCTAssertEqual(recognizer.lastOutcome, .continuedStroke)
+    }
 
-        _ = recognizer.feed(position: CGPoint(x: 40, y: 0), timestamp: 0.02)
+    func testTravellingTheSameWayExtendsOneStroke() {
+        let recognizer = makeRecognizer()
+        _ = recognizer.feed(position: .zero, timestamp: 0)
+        for step in 1 ... 5 {
+            _ = recognizer.feed(position: CGPoint(x: CGFloat(step) * 20, y: 0), timestamp: Double(step) * 0.01)
+        }
 
         XCTAssertEqual(recognizer.lastOutcome, .continuedStroke)
     }
 
-    func testAReversalIsCountedAndReported() {
+    /// A twitch that reverses after a few points is jitter, and must not
+    /// count toward a gesture.
+    func testAReversalEndingATinyStrokeIsJitter() {
         let recognizer = makeRecognizer()
         _ = recognizer.feed(position: .zero, timestamp: 0)
-        _ = recognizer.feed(position: CGPoint(x: 20, y: 0), timestamp: 0.01)
-
+        _ = recognizer.feed(position: CGPoint(x: 10, y: 0), timestamp: 0.01)
         _ = recognizer.feed(position: CGPoint(x: 0, y: 0), timestamp: 0.02)
+
+        guard case let .strokeTooShort(length) = recognizer.lastOutcome else {
+            return XCTFail("expected a too-short stroke, got \(recognizer.lastOutcome)")
+        }
+        XCTAssertLessThan(length, ShakeGestureRecognizer.Configuration.default.minStrokeLength)
+    }
+
+    /// The rule that stops a window drag becoming a shelf: an arm long enough
+    /// to be travel rather than oscillation doesn't count, and resets the
+    /// gesture so crossing the screen twice never accumulates.
+    func testAReversalEndingALongTravelDoesNotCount() {
+        let recognizer = makeRecognizer()
+        _ = recognizer.feed(position: .zero, timestamp: 0)
+        _ = recognizer.feed(position: CGPoint(x: 900, y: 0), timestamp: 0.3)
+        _ = recognizer.feed(position: CGPoint(x: 0, y: 0), timestamp: 0.6)
+
+        guard case let .strokeTooLong(length) = recognizer.lastOutcome else {
+            return XCTFail("expected a too-long stroke, got \(recognizer.lastOutcome)")
+        }
+        XCTAssertGreaterThan(length, ShakeGestureRecognizer.Configuration.default.maxStrokeLength)
+    }
+
+    func testAReversalEndingAPlausibleStrokeCounts() {
+        let recognizer = makeRecognizer()
+        _ = recognizer.feed(position: .zero, timestamp: 0)
+        _ = recognizer.feed(position: CGPoint(x: 120, y: 0), timestamp: 0.05)
+        _ = recognizer.feed(position: CGPoint(x: 0, y: 0), timestamp: 0.10)
 
         XCTAssertEqual(recognizer.lastOutcome, .reversal(count: 1))
     }
 
-    func testFiringIsReported() {
-        let recognizer = makeRecognizer()
-        var time: TimeInterval = 0
+    /// The bound the old recognizer lacked entirely: reversals spread out in
+    /// time are a drag, not a shake. Half a second apart means no more than
+    /// two ever coexist in the 0.6s window, however long the drag goes on.
+    func testReversalsOutsideTheWindowNeverAccumulate() {
+        var configuration = ShakeGestureRecognizer.Configuration.default
+        configuration.requiredReversals = 3
+        configuration.idleResetInterval = 10 // isolate the window from the idle rule
+        let recognizer = ShakeGestureRecognizer(configuration: configuration)
+
+        var fired = false
         var x: CGFloat = 0
-        for dx: CGFloat in [20, -20, 20, -20, 20] {
-            x += dx
-            time += 0.01
-            _ = recognizer.feed(position: CGPoint(x: x, y: 0), timestamp: time)
+        var time = 0.0
+        for _ in 0 ..< 12 {
+            x = x == 0 ? 120 : 0
+            time += 0.5
+            fired = recognizer.feed(position: CGPoint(x: x, y: 0), timestamp: time) || fired
         }
 
-        XCTAssertEqual(recognizer.lastOutcome, .fired)
-    }
-
-    func testAnIdleGapIsReported() {
-        let recognizer = makeRecognizer()
-        _ = recognizer.feed(position: .zero, timestamp: 0)
-
-        _ = recognizer.feed(position: CGPoint(x: 1, y: 0), timestamp: 5.0)
-
-        // The idle reset is noted even though the sample then fails a gate.
-        XCTAssertNotEqual(recognizer.lastOutcome, .firstSample)
+        XCTAssertFalse(fired, "twelve reversals half a second apart is a wandering drag, not a shake")
     }
 }
 
@@ -107,44 +122,42 @@ final class ShakeDiagnosticsCounterTests: XCTestCase {
     func testRecordingOffCostsNothing() {
         diagnostics.isRecording = false
 
-        diagnostics.record(outcome: .fired, measurement: nil)
+        diagnostics.record(outcome: .fired)
         diagnostics.flush()
 
         XCTAssertEqual(diagnostics.snapshot.eventsReceived, 0)
     }
 
     func testCountersAccumulatePerOutcome() {
-        diagnostics.record(outcome: .belowMinDistance(8), measurement: .init(distance: 8, speed: 1000))
-        diagnostics.record(outcome: .belowMinSpeed(100), measurement: .init(distance: 20, speed: 100))
-        diagnostics.record(outcome: .fired, measurement: .init(distance: 30, speed: 3000))
+        diagnostics.record(outcome: .accumulating(3))
+        diagnostics.record(outcome: .strokeTooShort(10), strokeLength: 10)
+        diagnostics.record(outcome: .strokeTooLong(900), strokeLength: 900)
+        diagnostics.record(outcome: .fired, strokeLength: 150)
         diagnostics.flush()
 
-        XCTAssertEqual(diagnostics.snapshot.eventsReceived, 3)
-        XCTAssertEqual(diagnostics.snapshot.belowMinDistance, 1)
-        XCTAssertEqual(diagnostics.snapshot.belowMinSpeed, 1)
+        XCTAssertEqual(diagnostics.snapshot.eventsReceived, 4)
+        XCTAssertEqual(diagnostics.snapshot.accumulating, 1)
+        XCTAssertEqual(diagnostics.snapshot.strokeTooShort, 1)
+        XCTAssertEqual(diagnostics.snapshot.strokeTooLong, 1)
         XCTAssertEqual(diagnostics.snapshot.fires, 1)
-        XCTAssertEqual(diagnostics.snapshot.largestDistance, 30)
-        XCTAssertEqual(diagnostics.snapshot.largestSpeed, 3000)
+        XCTAssertEqual(diagnostics.snapshot.longestStroke, 900)
     }
 
-    func testDominantRejectionNamesTheGateDoingTheDamage() {
+    func testDominantRejectionNamesTheStageDoingTheDamage() {
         for _ in 0 ..< 20 {
-            diagnostics.record(
-                outcome: .belowMinDistance(8),
-                measurement: .init(distance: 8, speed: 1000)
-            )
+            diagnostics.record(outcome: .strokeTooLong(1500), strokeLength: 1500)
         }
         diagnostics.flush()
 
         let dominant = diagnostics.snapshot.dominantRejection
 
         XCTAssertNotNil(dominant)
-        XCTAssertTrue(dominant?.contains("distance") == true, "got: \(dominant ?? "nil")")
+        XCTAssertTrue(dominant?.contains("too long") == true, "got: \(dominant ?? "nil")")
     }
 
     func testNoDominantRejectionWhenSamplesAreGettingThrough() {
         for _ in 0 ..< 20 {
-            diagnostics.record(outcome: .continuedStroke, measurement: .init(distance: 30, speed: 3000))
+            diagnostics.record(outcome: .continuedStroke)
         }
         diagnostics.flush()
 
@@ -153,7 +166,7 @@ final class ShakeDiagnosticsCounterTests: XCTestCase {
 
     func testOutcomeDescriptionsAreHumanReadable() {
         XCTAssertTrue(ShakeDiagnostics.describe(.fired).contains("fired"))
-        XCTAssertTrue(ShakeDiagnostics.describe(.belowMinDistance(8)).contains("minDistance"))
+        XCTAssertTrue(ShakeDiagnostics.describe(.strokeTooLong(900)).contains("travelling"))
         XCTAssertTrue(ShakeDiagnostics.describe(.reversal(count: 2)).contains("2"))
     }
 }

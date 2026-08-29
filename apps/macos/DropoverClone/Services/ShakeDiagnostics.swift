@@ -27,18 +27,20 @@ final class ShakeDiagnostics: ObservableObject {
         var eventsReceived = 0
         var eventsPerSecond: Double = 0
 
-        var belowMinDistance = 0
-        var belowMinSpeed = 0
+        var accumulating = 0
+        var strokeTooShort = 0
+        var strokeTooLong = 0
         var continuedStroke = 0
         var reversals = 0
         var idleResets = 0
         var coolingDown = 0
         var fires = 0
 
-        /// The best any single sample managed — what to compare the
-        /// thresholds against when everything is being rejected.
-        var largestDistance: CGFloat = 0
-        var largestSpeed: CGFloat = 0
+        /// The longest completed stroke seen — what to compare
+        /// `minStrokeLength`/`maxStrokeLength` against when reversals are
+        /// being discarded.
+        var longestStroke: CGFloat = 0
+        var shortestCountedStroke: CGFloat = 0
 
         var lastOutcome = "—"
         var lastEventAt: Date?
@@ -53,8 +55,8 @@ final class ShakeDiagnostics: ObservableObject {
         /// the single line worth reading first.
         var dominantRejection: String? {
             let counts = [
-                ("distance", belowMinDistance),
-                ("speed", belowMinSpeed)
+                ("stroke too short — jitter", strokeTooShort),
+                ("stroke too long — travelling, not oscillating", strokeTooLong)
             ]
             guard let (name, count) = counts.max(by: { $0.1 < $1.1 }), count > 0 else { return nil }
             let total = max(eventsReceived, 1)
@@ -126,7 +128,7 @@ final class ShakeDiagnostics: ObservableObject {
     /// Records one sample's fate. Called from the event tap callback.
     func record(
         outcome: ShakeGestureRecognizer.SampleOutcome,
-        measurement: ShakeGestureRecognizer.Measurement?,
+        strokeLength: CGFloat? = nil,
         eventTimestamp: TimeInterval? = nil
     ) {
         guard isRecording else { return }
@@ -141,9 +143,13 @@ final class ShakeDiagnostics: ObservableObject {
             recordClockComparison(eventTimestamp: eventTimestamp, now: now)
         }
 
-        if let measurement {
-            live.largestDistance = max(live.largestDistance, measurement.distance)
-            live.largestSpeed = max(live.largestSpeed, measurement.speed)
+        if let strokeLength {
+            live.longestStroke = max(live.longestStroke, strokeLength)
+        }
+        if case let .reversal(count) = outcome, count == 1, let strokeLength {
+            live.shortestCountedStroke = live.shortestCountedStroke == 0
+                ? strokeLength
+                : min(live.shortestCountedStroke, strokeLength)
         }
 
         count(outcome)
@@ -154,8 +160,9 @@ final class ShakeDiagnostics: ObservableObject {
     /// tally has one arm per outcome and will only grow.
     private func count(_ outcome: ShakeGestureRecognizer.SampleOutcome) {
         switch outcome {
-        case .belowMinDistance: live.belowMinDistance += 1
-        case .belowMinSpeed: live.belowMinSpeed += 1
+        case .accumulating: live.accumulating += 1
+        case .strokeTooShort: live.strokeTooShort += 1
+        case .strokeTooLong: live.strokeTooLong += 1
         case .continuedStroke: live.continuedStroke += 1
         case .reversal: live.reversals += 1
         case .idleReset: live.idleResets += 1
@@ -202,10 +209,9 @@ final class ShakeDiagnostics: ObservableObject {
     private func logSummary() {
         let summary = """
         events=\(live.eventsReceived) rate=\(Int(live.eventsPerSecond))/s \
-        rejected(distance)=\(live.belowMinDistance) rejected(speed)=\(live.belowMinSpeed) \
+        tooShort=\(live.strokeTooShort) tooLong=\(live.strokeTooLong) \
         strokes=\(live.continuedStroke) reversals=\(live.reversals) fires=\(live.fires) \
-        maxDistance=\(String(format: "%.1f", live.largestDistance))pt \
-        maxSpeed=\(String(format: "%.0f", live.largestSpeed))pt/s \
+        longestStroke=\(String(format: "%.0f", live.longestStroke))pt \
         clockRatio=\(String(format: "%.3f", live.clockRatio))
         """
         Log.shake.info("📊 \(summary, privacy: .public)")
@@ -216,8 +222,9 @@ final class ShakeDiagnostics: ObservableObject {
         case .firstSample: "first sample"
         case .idleReset: "idle — streak reset"
         case .coolingDown: "cooling down"
-        case let .belowMinDistance(distance): String(format: "moved %.1fpt — below minDistance", distance)
-        case let .belowMinSpeed(speed): String(format: "%.0fpt/s — below minSpeed", speed)
+        case let .accumulating(travelled): String(format: "gathering direction — %.1fpt so far", travelled)
+        case let .strokeTooShort(length): String(format: "stroke %.0fpt — jitter, under minStrokeLength", length)
+        case let .strokeTooLong(length): String(format: "stroke %.0fpt — travelling, over maxStrokeLength", length)
         case .continuedStroke: "same direction"
         case let .reversal(count): "reversal \(count)"
         case .fired: "🎉 fired"

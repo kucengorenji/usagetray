@@ -56,11 +56,11 @@ struct ShakeDiagnosticsView: View {
             if isRecording {
                 Section("Thresholds a sample is measured against") {
                     let configuration = CursorShakeDetector.shared.activeConfiguration
-                    metric("Minimum distance", String(format: "%.0f pt", configuration.minDistance))
-                    metric("Minimum speed", String(format: "%.0f pt/s", configuration.minSpeed))
-                    metric("Reversals needed", "\(configuration.requiredReversals)")
+                    metric("Reversals needed", "\(configuration.requiredReversals) within \(String(format: "%.1f", configuration.window))s")
+                    metric("Stroke must be", "\(Int(configuration.minStrokeLength))–\(Int(configuration.maxStrokeLength)) pt")
+                    metric("Direction sampled every", "\(Int(configuration.directionQuantum)) pt")
 
-                    Text("Minimum distance is measured between two consecutive events, so a faster-reporting mouse has to move faster to clear it. Compare it against the largest distance above.")
+                    Text("A shake oscillates in place — short arms, packed tightly in time. A drag travels — long arms, spread out. Nothing here is measured per event, so the same gesture works whatever rate the device reports at.")
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -79,15 +79,15 @@ struct ShakeDiagnosticsView: View {
     private var counters: some View {
         metric("Events received", "\(diagnostics.snapshot.eventsReceived)")
         metric("Event rate", String(format: "%.0f/s", diagnostics.snapshot.eventsPerSecond))
-        metric("Rejected — too close", "\(diagnostics.snapshot.belowMinDistance)")
-        metric("Rejected — too slow", "\(diagnostics.snapshot.belowMinSpeed)")
+        metric("Gathering direction", "\(diagnostics.snapshot.accumulating)")
+        metric("Stroke too short", "\(diagnostics.snapshot.strokeTooShort)")
+        metric("Stroke too long", "\(diagnostics.snapshot.strokeTooLong)")
         metric("Same direction", "\(diagnostics.snapshot.continuedStroke)")
         metric("Idle resets", "\(diagnostics.snapshot.idleResets)")
         metric("In cooldown", "\(diagnostics.snapshot.coolingDown)")
         metric("Reversals", "\(diagnostics.snapshot.reversals)")
         metric("Fires", "\(diagnostics.snapshot.fires)")
-        metric("Largest distance", String(format: "%.1f pt", diagnostics.snapshot.largestDistance))
-        metric("Largest speed", String(format: "%.0f pt/s", diagnostics.snapshot.largestSpeed))
+        metric("Longest stroke", String(format: "%.0f pt", diagnostics.snapshot.longestStroke))
         metric("Last sample", diagnostics.snapshot.lastOutcome)
         metric("Clock ratio", String(format: "%.3f", diagnostics.snapshot.clockRatio))
 
