@@ -91,3 +91,41 @@ final class ShakeTraceTests: XCTestCase {
         )
     }
 }
+
+/// Every service that owns a location must be usable without touching the
+/// user's real files (`PRD.md` Q3). This is the audit, as a test — the
+/// selection tests once cleared a real shelf, staged files and all.
+final class TestIsolationTests: XCTestCase {
+    func testStagingCanBePointedAtAScratchDirectory() throws {
+        let scratch = FileManager.default.temporaryDirectory
+            .appendingPathComponent("IsolationTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+
+        let staging = ShelfStagingService(root: scratch)
+        XCTAssertEqual(staging.root, scratch)
+
+        let source = scratch.appendingPathComponent("source.txt")
+        try Data("hello".utf8).write(to: source)
+        let staged = staging.stageFileSync(sourceURL: source, itemID: UUID())
+
+        XCTAssertNotNil(staged)
+        XCTAssertTrue(staged?.path.hasPrefix(scratch.path) == true, "staged outside the scratch directory")
+    }
+
+    func testShelfManagerCanBeBuiltWithoutPersistence() {
+        let manager = ShelfManager(persistence: nil)
+        let shelf = manager.createDefaultShelf()
+
+        shelf.store.add(ShelfItem(text: "not written to disk"))
+
+        XCTAssertEqual(shelf.store.items.count, 1)
+    }
+
+    func testDiagnosticsCanBeBuiltWithoutWritingPreferences() {
+        let diagnostics = ShakeDiagnostics(isRecording: true, persistsPreference: false)
+
+        diagnostics.isRecording = false
+
+        XCTAssertFalse(diagnostics.isRecording)
+    }
+}

@@ -15,6 +15,12 @@ XCCONFIG="Signing.xcconfig"
 # run. See the signing step below for why it matters.
 CERT_NAME="${CERT_NAME:-DropoverCloneDev}"
 
+# Machine-specific and rewritten below, so it is generated rather than tracked.
+if [ ! -f "$XCCONFIG" ]; then
+  echo "📝 ${XCCONFIG} not found — creating it from the template."
+  cp "${XCCONFIG}.template" "$XCCONFIG"
+fi
+
 if [ ! -d "$PROJECT" ]; then
   echo "⚙️  ${PROJECT} not found — generating via xcodegen..."
   xcodegen generate

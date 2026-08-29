@@ -23,6 +23,7 @@ CERT_NAME="${CERT_NAME:-DropoverCloneDev}"
 KEYCHAIN="${KEYCHAIN:-${HOME}/Library/Keychains/login.keychain-db}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 XCCONFIG="${REPO_ROOT}/Signing.xcconfig"
+[ -f "$XCCONFIG" ] || cp "${XCCONFIG}.template" "$XCCONFIG"
 
 # Points both build paths at the certificate. build.sh reads the identity
 # itself, but a build started from Xcode only sees this file — leave it at
