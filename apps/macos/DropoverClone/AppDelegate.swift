@@ -16,6 +16,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// Permissions already alerted about since launch — one alert each, at
     /// most, per run.
     private var promptedPermissions: Set<ShakePermission> = []
+    /// What was granted last time we looked, so a permission going away can
+    /// be told apart from one that was never given.
+    private var grantedPermissions: Set<ShakePermission> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Set app as accessory (UIElement / Agent App - no Dock icon)
@@ -101,6 +104,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             AppPreferences.setPermissionPromptDeclined(false, for: permission)
         }
 
+        let revoked = ShakePermission.allCases.filter { grantedPermissions.contains($0) && !$0.isTrusted }
+        grantedPermissions = Set(ShakePermission.allCases.filter(\.isTrusted))
+        if !revoked.isEmpty {
+            handleRevoked(revoked)
+        }
+
         let missing = ShakePermission.missing
         guard missing.isEmpty else {
             Log.app.warning("⚠️ Shake gesture disabled — missing: \(missing.map(\.displayName).joined(separator: ", "), privacy: .public)")
@@ -109,6 +118,29 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         startShakeDetector()
         return true
+    }
+
+    /// A permission that was granted and now isn't earns one fresh prompt,
+    /// even if it was already prompted for this launch.
+    ///
+    /// Without this the app goes completely silent after a `tccutil reset` or
+    /// a revocation in System Settings. The "at most once per launch" rule
+    /// and a persisted "Later" between them mean no alert, no explanation,
+    /// and a gesture that just stops working — and the poll that would have
+    /// noticed the grant coming back has already stopped itself, because at
+    /// the time everything was fine. That combination cost most of a session
+    /// to diagnose from the outside.
+    private func handleRevoked(_ permissions: [ShakePermission]) {
+        for permission in permissions {
+            Log.app.warning("\(permission.displayName, privacy: .public) was revoked — asking again.")
+            promptedPermissions.remove(permission)
+            AppPreferences.setPermissionPromptDeclined(false, for: permission)
+        }
+        // The tap is inert now; let it be created again when the grant comes
+        // back, and start watching for that.
+        shakeDetectorStarted = false
+        startPermissionPolling()
+        promptForFirstMissingPermission()
     }
 
     private func promptForFirstMissingPermission() {
