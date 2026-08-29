@@ -1,115 +1,134 @@
 # task.md — Dropover Clone
 
-The **live** task list: open bugs and what's next. `TASKS.md` is the
-historical log of T0.1–T4.6 (all done, all committed); it isn't being added
-to any more. Design rationale lives in `design.md`.
+The live task list. `PRD.md` says what we're building and what "done" means;
+`design.md` says how it's built and why. `TASKS.md` is the frozen historical
+log of T0.1–T4.6 and is not added to any more.
 
-**Status as of 2026-08-29** — branch `feature/foundation`, Fase 5 complete
-through `ca6859f`.
+**Status:** 2026-08-29 · branch `feature/foundation` · last commit `3a1089a`
+· build clean · 96 tests green · SwiftLint + SwiftFormat clean.
 
-- ✅ `./build.sh` succeeds; the build now verifies the *product's* signature
-  and says so when it came out ad-hoc
-- ✅ 94 unit tests pass, 0 failures
-- ✅ SwiftLint and SwiftFormat both clean
-- ⚠️ **The signing certificate has never been created on this machine.**
-  `security find-identity -v -p codesigning` reports 0 valid identities, so
-  every build — including the current one — is ad-hoc, and Accessibility +
-  Input Monitoring stop applying on each rebuild while System Settings keeps
-  showing the switches on. Nothing in the code can fix this; it needs
-  `./scripts/create-signing-cert.sh` run once. **This is the reason the shake
-  gesture doesn't work**, not the recognizer.
-
-Definition of done, unchanged: build succeeds + tests green + surgical diff
-+ one commit per task.
+**Definition of done, per task:** build succeeds + tests green + lint clean +
+surgical diff + one commit.
 
 ---
 
-## Fase 5 — Done
+## Where we actually are
 
-- [x] **T4.7** — one code identity for both build paths (`Signing.xcconfig`
-      read by Xcode *and* `build.sh`, identity resolved before `xcodebuild`),
-      plus a post-build check that says outright when the product is ad-hoc,
-      and `CodeSignature.isAdHoc` saying the same at runtime.
-- [x] **T5.1 — the vanishing drop.** Three ways of asking for a shelf gave
-      three different answers about which shelf was meant: the hotkey and
-      menu bar item opened `shelves.first`, shake opened the most recent
-      unpinned one, and a drop onto the menu bar icon or the notch created a
-      brand-new one. Files dropped on the menu bar icon landed on a new
-      shelf, and clicking that same icon afterwards opened the *empty
-      default* — the drop looked lost. Everything now goes through
-      `ShelfManager.shelfToReopen`, the status menu lists the open shelves so
-      none can become unreachable, and `pendingDropCount` stops a shelf being
-      discarded while a drop is still loading onto it.
-- [x] **T5.2 — B-1 + B-2.** "Move to Folder…" required `stagedURL` instead of
-      `resolvedURL`, so it can no longer move the user's original file; the
-      staging completion cleans up after itself when its item has gone; and
-      orphaned staging directories are swept at launch.
-- [x] **T5.3 — B-9.** The shake cooldown no longer hands the next gesture a
-      free reversal from a direction up to 1.5 s old.
-- [x] **T5.4 — B-3 + B-4 + B-5.** The hotkey always re-registers (a failed
-      first registration used to make every later rebind a silent no-op),
-      rejects a modifier-less combo that would swallow a key system-wide,
-      cancels on Esc, and names keys from the real keyboard layout. The
-      status menu shares that formatter instead of hardcoding "Opt + Space",
-      and now lives in its own file.
-- [x] **T5.5 — B-6 + B-7 + B-8 + B-10.** Pending saves flush on quit; the
-      selection follows the store; archives expire after a week; Settings
-      shows the staging path actually in use.
+| PRD ref | Area | State |
+|---|---|---|
+| C1 | Shake | ❌ Broken — `design.md` §10 |
+| C1 | Hotkey / menu bar / notch | ✅ |
+| C2 | Receive a drop | ✅ |
+| C3 | Drag out | ✅ (P1.7 copy-vs-move missing) |
+| C4 | Shelf lifecycle | ✅ |
+| C5 | Persistence | ✅ |
+| X1 | Permissions & signing | ✅ Solved — certificate-based, survives rebuilds |
+| X2 | Observability | ❌ Absent — the thing that cost the most |
+| Q2 | Realistic tests | ❌ Absent — 96 green while C1 is broken |
+| Q4 | Commit gate | ❌ Absent |
 
-## Fase 5 — Remaining
+The next three phases are ordered so that **we can see what we're doing
+before we change what we're doing.**
 
-- [ ] **T5.6 — run `./scripts/create-signing-cert.sh`** (needs a real user at
-      the keyboard: it writes to the login keychain and macOS asks for
-      authorisation). Then `tccutil reset Accessibility com.mikelrisyad.dropover-clone`,
-      the same for `ListenEvent`, rebuild, and grant both once more. The
-      build stops printing its ad-hoc warning when this has worked.
-- [ ] **T5.7 — verify by hand what tests can't reach.** Everything in Fase 5
-      is covered by unit tests except the AppKit seams: drop on the menu bar
-      icon → click it again → the files are still there; drag a large folder
-      in and immediately pick "Move to Folder…"; rebind the hotkey to a taken
-      combo and check the pane says so.
-- [ ] **T5.8 — decide what to do about `Signing.xcconfig`.** It's committed
-      and machine-specific, and `build.sh` rewrites it in place, so it will
-      churn in the diff on any machine without the certificate. Either
-      gitignore it and generate it from a template, or leave it and accept
-      the noise.
-- [ ] **T5.9 — nothing runs the linters.** No CI, no hooks; `build.sh`
-      doesn't call them. T5.4 shipped a compile error past a green-looking
-      check for exactly this reason (SwiftFormat's `--self remove` stripped a
-      `self.` an os.Logger autoclosure required). A pre-commit hook or a
-      `--lint` step in `build.sh` would have caught it.
-- [ ] **T5.10 — `CODE_SIGN_STYLE: Automatic` alongside an explicit
-      `CODE_SIGN_IDENTITY`** is a contradiction; with a manual identity it
-      should be `Manual`. It only passes today because
-      `CODE_SIGNING_REQUIRED=NO` makes every signing failure non-fatal.
+---
 
-## Fase 6 — Parity gaps (not bugs)
+## Fase 6 — See the failure (X2, Q1)
 
-Deliberate omissions, listed so they aren't rediscovered as bugs. Also in
-README's "Known limitations".
+Do this first. Every subsequent task is guesswork without it, which is the
+mistake that produced §10.
 
-- [ ] Extra shelves don't survive a quit — only the default shelf is
-      persisted (`ShelfManager`'s doc comment has the reasoning).
-- [ ] Pinned shelves aren't listed in the menu bar, so a pinned shelf that's
-      been closed can't be reopened from there.
-- [ ] Changing the staging directory needs a restart and doesn't migrate
-      what's already staged.
-- [ ] "Drag the whole shelf" is a lazy zip of the collapsed card's stack, not
-      true simultaneous multi-item drag. It also can't represent a
-      text-or-links-only shelf, which fails with "No file items to compress".
-- [ ] Drag-out always copies; Dropover's ⌥/⌘ copy-vs-move modifiers (Tip #9)
-      aren't implemented.
-- [ ] The notch target only exists on a screen that has a notch — no
-      top-edge fallback for external monitors.
+- [ ] **T6.1 — `ShakeDiagnostics`.** A counter set the recognizer and the
+      detector both write to: events received, events/sec, samples below the
+      noise floor, strokes closed (with lengths), reversals counted, fires,
+      and the reason the last sample was rejected. Off by default, enabled by
+      a preference so no rebuild is needed to turn it on.
+- [ ] **T6.2 — Surface it.** A "Shake Diagnostics" section in Settings
+      showing those counters live, plus a periodic `os_log` summary. Target:
+      shake a few times, read one line, know which of the twelve stages is
+      dead.
+- [ ] **T6.3 — Stage reporting for the whole pipeline.** Stages 1–6 (identity,
+      both permissions, tap created, tap enabled, events arriving) each report
+      state, so "nothing happened" always resolves to a named stage.
 
-## Fase 7 — Hardening (nothing here is blocking)
+**Exit:** a single command answers "why didn't it fire?" for any of stages
+1–12.
 
-- [ ] No UI-level tests at all: every trigger path (shake → panel, drop →
-      item, drag-out) is verified by hand. The pure pieces are well covered;
-      the AppKit seams aren't covered at all.
-- [ ] `deinit` on `CursorShakeDetector` / `GlobalHotkeyManager` is
-      unreachable in practice (both are singletons) — harmless, but it means
-      teardown has never actually run.
-- [ ] The app is unsandboxed and unnotarized by necessity (event tap +
-      arbitrary file staging). Fine for local use; it's the wall between this
-      and anything distributable.
+## Fase 7 — Record reality (Q2)
+
+- [ ] **T7.1 — Trace capture.** A debug-only mode that writes the raw
+      `(position, timestamp)` stream to a JSON file. Capture from this Mac at
+      its real event rate.
+- [ ] **T7.2 — Capture the corpus.** At minimum: a deliberate shake; a gentle
+      shake; a slow drag of a slider; dragging a window; a normal
+      Finder-to-Finder file drag; a diagonal shake. Check the traces into
+      `DropoverCloneTests/Traces/`.
+- [ ] **T7.3 — Trace-driven tests.** Replay each trace through the recognizer
+      and assert fires / doesn't fire. Add a resampler so one trace can be
+      replayed at 60 Hz, 125 Hz and 1000 Hz, asserting the verdict is
+      identical (PRD §7.3).
+
+**Exit:** PRD §7 criteria 1–3 are executable. Note the ordering: the traces
+must be captured against the **current** recognizer, so they record what the
+device really sends rather than what the new algorithm hopes for.
+
+## Fase 8 — Fix the algorithm (C1.1–C1.3, Q5)
+
+Only after Fase 7 can this be verified rather than believed.
+
+- [ ] **T8.1 — Rewrite `ShakeGestureRecognizer` stroke-based**, per
+      `design.md` §10.4. Keep it pure and AppKit-free.
+- [ ] **T8.2 — Map sensitivity onto stroke amplitude** so the slider controls
+      the gesture size in points (~80 pt at 0, ~25 pt at 1) and no hardcoded
+      gate can dominate it (C1.3). Delete `minSpeed`/`minDistance`.
+- [ ] **T8.3 — Prove rate invariance** against the resampled traces (Q5).
+- [ ] **T8.4 — Retire the synthetic square-wave tests**, or keep them
+      explicitly labelled as algebraic edge cases, never as evidence the
+      feature works.
+- [ ] **T8.5 — Say that shake needs a button held** (C1.4) in Settings, next
+      to the sensitivity slider. It's currently only a code comment, and it's
+      the first thing a user gets wrong.
+
+**Exit:** PRD §7, all five criteria.
+
+## Fase 9 — Stop the bleeding (Q4)
+
+Small, and every item here has already cost real time once.
+
+- [ ] **T9.1 — Pre-commit hook**: `swiftformat --lint`, `swiftlint`, and the
+      test suite. A compile error reached a commit because SwiftFormat's
+      `--self remove` stripped a `self.` an `os.Logger` autoclosure needed,
+      and nothing ran before the commit.
+- [ ] **T9.2 — `Signing.xcconfig` churn.** It's committed, machine-specific,
+      and rewritten in place by `build.sh`. Either gitignore it and generate
+      from a template, or accept the diff noise — but decide.
+- [ ] **T9.3 — Audit remaining real-data reach in tests** (Q3). T5.6 fixed
+      `ShelfManager` and the archive sweep; `ShelfStagingService.shared` is
+      still a singleton pointing at the real staging directory.
+- [ ] **T9.4 — A persisted "Later" hides the permission prompt entirely.**
+      After a `tccutil reset` the app goes silent with no alert — correct by
+      design, baffling in practice. Re-prompt when a permission goes from
+      granted back to missing.
+
+## Fase 10 — Parity (P1)
+
+Ordered by value per unit of work, not by Dropover's tip numbering.
+
+- [ ] **T10.1 — Copy vs. move on drag out** (P1.7, Tip #9). Small, mechanical,
+      used constantly.
+- [ ] **T10.2 — New shelf from clipboard** (P1.10, Tip #3). Small; the item
+      initializers and hotkey infrastructure already exist.
+- [ ] **T10.3 — Persist extra shelves** (P2). Currently session-only by
+      design; with the status-menu shelf list in place it now makes sense.
+- [ ] **T10.4 — Dock a shelf to a screen edge** (P2, Tip #12). The largest
+      remaining parity item: new placement modes and edge hit zones.
+
+## Backlog — known, unscheduled
+
+- Whole-shelf drag is a lazy zip, not true simultaneous multi-item drag; it
+  fails outright on a text-or-links-only shelf ("No file items to compress").
+- The notch target only exists on a screen that has a notch — no top-edge
+  fallback for external displays.
+- Changing the staging directory needs a restart and doesn't migrate what's
+  already staged.
+- No UI-level tests at all; every AppKit seam is verified by hand.
+- `deinit` on the two singletons is unreachable, so teardown has never run.

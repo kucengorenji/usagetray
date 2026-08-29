@@ -261,3 +261,122 @@ Sandboxing and notarization; iCloud/network sync; persisting extra shelves;
 a shelf switcher UI; true simultaneous multi-item drag (would mean rewriting
 the item views as a `List` with a selection binding — a materially riskier
 change than the lazy-zip approach it would replace).
+
+---
+
+## 10. Why the shake gesture kept not working
+
+Written after four sessions spent on one symptom. The value here is the
+*shape* of the failure, which is more general than the bug.
+
+### 10.1 One symptom, twelve causes
+
+Summoning by shake passes through twelve stages, and **every one of them
+fails the same way: nothing happens.**
+
+```
+ 1  code identity stable        →  a TCC grant can apply at all
+ 2  Accessibility granted
+ 3  Input Monitoring granted
+ 4  CGEvent.tapCreate succeeds
+ 5  tap enabled, not disabled by timeout
+ 6  a mouse button is held      →  the mask excludes .mouseMoved
+ 7  timestamp converted from mach units
+ 8  sample clears minDistance
+ 9  sample clears minSpeed
+10  direction reversal detected
+11  3 reversals inside the idle window
+12  not in cooldown             →  shelf appears
+```
+
+Stages 1–3 were broken for days (ad-hoc signing pinned each grant to a
+cdhash that every rebuild invalidated). Fixing them changed nothing visible,
+because stage 8 was *also* broken — so the evidence after each fix was
+identical to the evidence before it. That is what made this expensive: not
+the difficulty of any one bug, but that the pipeline had **no way to report
+where it stopped**. We bisected twelve stages by guessing.
+
+The structural lesson is `PRD.md` Q1: a feature that can fail in twelve
+places must say which one. Diagnostics are not a debugging aid to add when
+stuck — for this feature they are part of the feature.
+
+### 10.2 The algorithmic bug: thresholds tied to polling rate
+
+`ShakeGestureRecognizer` gates every sample on `minDistance = 12pt` — the
+distance between **two consecutive events**. That makes the threshold a
+function of the device's event rate, which the algorithm never sees:
+
+| Device rate | Gap between events | Speed needed to clear 12 pt |
+|---|---|---|
+| 60 Hz | 16.7 ms | 719 pt/s |
+| 125 Hz | 8 ms | **1500 pt/s** |
+| 1000 Hz gaming mouse | 1 ms | 12000 pt/s |
+
+Meanwhile `minSpeed` — the only thing the sensitivity slider controls — sits
+at 239 pt/s at the user's setting. So `minDistance` is 3–6× stricter than
+`minSpeed` on ordinary hardware: **it dominates, and the slider is
+decorative.** Dragging it to maximum changes nothing the user can feel.
+
+Worse, the faster the device reports, the harder the gesture becomes. A
+shake stroke of ~100 pt over ~80 ms is a real, vigorous shake; sampled at
+125 Hz it arrives as ten ~10 pt deltas, each rejected, and not one reversal
+is ever counted. The gesture is *physically correct and algorithmically
+invisible*.
+
+### 10.3 Why 96 green tests never caught it
+
+The recognizer's tests feed **one sample per direction change**:
+
+```swift
+for dx: CGFloat in [20, -20, 20, -20, 20] {
+    x += dx
+    t += 0.01                       // 20 pt per 10 ms = 2000 pt/s
+    results.append(recognizer.feed(position: CGPoint(x: x, y: 0), timestamp: t))
+}
+```
+
+That is a square wave at 100 Hz with the direction inverting on every single
+sample. No pointing device produces it. Real input is a smooth oscillation
+sampled far faster than it turns, so consecutive deltas are *small* and
+mostly *same-direction* — precisely the case the tests never construct.
+
+The suite therefore verifies the algorithm against a caricature of its own
+input, and passes with complete confidence while the feature is dead. This
+is `PRD.md` Q2: an algorithm that consumes a hardware event stream has to be
+tested against a **recording** of that stream. Synthetic points can only
+confirm the assumptions we already made — including the wrong ones.
+
+### 10.4 The fix: strokes, not samples
+
+Counting samples is the mistake. The gesture is about **strokes** — runs of
+motion in one direction — and a stroke is the same physical thing whether it
+arrives as 5 events or 500.
+
+```
+for each sample:
+    delta = position - lastPosition
+    if |delta| < noiseFloor: ignore          # jitter, rate-independent
+    projection = delta · currentDirection
+    if projection >= 0:
+        strokeLength += |delta|              # still going the same way
+    else:
+        if strokeLength >= minStrokeLength:  # a real stroke just ended
+            reversals += 1
+        currentDirection = normalize(delta)
+        strokeLength = |delta|
+    if reversals >= requiredReversals within window: FIRE
+```
+
+Properties this buys:
+
+- **Rate invariance** (`PRD.md` Q5). Ten 10 pt deltas and one 100 pt delta
+  are the same stroke. A 60 Hz mouse and a 1000 Hz mouse need the identical
+  physical gesture.
+- **A slider that works.** `minStrokeLength` is the amplitude of the gesture
+  in points — the thing the user is actually adjusting — so sensitivity maps
+  onto it directly and legibly (roughly 80 pt at 0, 25 pt at 1).
+- **Deliberate drags stay safe.** Dragging a slider is one long stroke; it
+  never accumulates reversals. The old speed filter existed to reject that,
+  and stroke amplitude plus the time window rejects it more honestly.
+- **Testability against reality.** Strokes are what a recorded trace
+  contains, so traces become the natural test input.
