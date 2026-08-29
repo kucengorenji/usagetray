@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The shake pipeline, made visible.
@@ -9,7 +10,9 @@ import SwiftUI
 /// one glance, not one session.
 struct ShakeDiagnosticsView: View {
     @ObservedObject private var diagnostics = ShakeDiagnostics.shared
+    @ObservedObject private var recorder = ShakeTraceRecorder.shared
     @State private var isRecording = ShakeDiagnostics.shared.isRecording
+    @State private var traceLabel = ""
 
     /// Stage states are read, not observed — none of them post a change
     /// notification, and this pane is only on screen while being watched.
@@ -46,6 +49,10 @@ struct ShakeDiagnosticsView: View {
                 }
             }
 
+            Section("Trace capture") {
+                traceSection
+            }
+
             if isRecording {
                 Section("Thresholds a sample is measured against") {
                     let configuration = CursorShakeDetector.shared.activeConfiguration
@@ -61,7 +68,7 @@ struct ShakeDiagnosticsView: View {
             }
         }
         .padding(20)
-        .frame(width: 420, height: 620)
+        .frame(width: 440, height: 760)
         .onReceive(poll) { _ in
             refreshStages()
         }
@@ -75,6 +82,8 @@ struct ShakeDiagnosticsView: View {
         metric("Rejected — too close", "\(diagnostics.snapshot.belowMinDistance)")
         metric("Rejected — too slow", "\(diagnostics.snapshot.belowMinSpeed)")
         metric("Same direction", "\(diagnostics.snapshot.continuedStroke)")
+        metric("Idle resets", "\(diagnostics.snapshot.idleResets)")
+        metric("In cooldown", "\(diagnostics.snapshot.coolingDown)")
         metric("Reversals", "\(diagnostics.snapshot.reversals)")
         metric("Fires", "\(diagnostics.snapshot.fires)")
         metric("Largest distance", String(format: "%.1f pt", diagnostics.snapshot.largestDistance))
@@ -98,6 +107,49 @@ struct ShakeDiagnosticsView: View {
         Button("Reset counters") {
             ShakeDiagnostics.shared.reset()
         }
+    }
+
+    /// Recording the raw event stream to a file, so a gesture someone
+    /// actually performed can be replayed in a test rather than imagined.
+    @ViewBuilder
+    private var traceSection: some View {
+        if recorder.isRecording {
+            HStack {
+                Text("Recording \"\(traceLabel)\"")
+                Spacer()
+                Text("\(recorder.sampleCount) samples")
+                    .font(.system(.body, design: .monospaced))
+                    .foregroundColor(.secondary)
+            }
+            Button("Stop and save") {
+                recorder.stop()
+            }
+        } else {
+            TextField("What is this gesture? e.g. brisk shake", text: $traceLabel)
+            Button("Start recording") {
+                recorder.start(label: traceLabel)
+            }
+            .disabled(traceLabel.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+
+        if let url = recorder.lastWrittenURL {
+            HStack {
+                Text(url.lastPathComponent)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer()
+                Button("Reveal") {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                }
+            }
+        }
+
+        Text("Hold a file and perform the gesture, then stop. Label it honestly — half the value of the corpus is that each trace says what it is.")
+            .font(.caption)
+            .foregroundColor(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func stageRow(_ stage: ShakeStage) -> some View {
