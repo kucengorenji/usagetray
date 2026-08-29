@@ -72,6 +72,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Reached from outside the app
 
+    /// Used by the Shortcuts actions, which deliberately don't decide for
+    /// themselves which shelf to use — that rule already has one answer.
+    func addItemsFromIntent(_ items: [ShelfItem]) {
+        let shelf = shelfManager.shelfForDrop()
+        for item in items {
+            shelf.store.add(item)
+        }
+        shelfManager.markActive(shelf)
+        shelf.panel.show(anchor: NSEvent.mouseLocation, contextual: .beside)
+    }
+
+    /// The files on the shelf last used, for the "get files" action.
+    func currentShelfFileURLs() -> [URL] {
+        (shelfManager.shelfToReopen?.store.items ?? []).compactMap(\.resolvedURL)
+    }
+
     /// The Services menu entry: "Add to Dropover Clone", available anywhere
     /// a file or a piece of text can be selected.
     @objc func addToShelf(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString>?) {
