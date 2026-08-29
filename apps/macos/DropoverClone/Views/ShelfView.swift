@@ -51,6 +51,9 @@ struct ShelfView: View {
                     isDropTargeted: isDropTargeted,
                     actions: actions,
                     onCloseOrClear: closeOrClear,
+                    // Dragging the whole shelf exports a zip of its contents,
+                    // so it always copies — "move" there would mean emptying
+                    // the shelf, which isn't what that gesture means.
                     onDragStarted: noteDragStarted
                 )
             }
@@ -124,7 +127,7 @@ struct ShelfView: View {
                 NSPasteboard.general.setString(text, forType: .string)
                 showStatus("Text extracted & copied!")
             },
-            onDragStarted: noteDragStarted
+            onDragStarted: { noteDragStarted(of: item) }
         )
     }
 
@@ -133,6 +136,15 @@ struct ShelfView: View {
     /// same items in several places. The hiding itself happens on mouse up,
     /// in AppDelegate: ordering the panel out here, mid-drag, would pull the
     /// rug out from under the drag session that just started.
+    /// Records that this item's drag asked for a move. Acted on in
+    /// `AppDelegate` when the mouse comes up — removing it here, mid-drag,
+    /// would pull the file out from under the drag session carrying it.
+    private func noteDragStarted(of item: ShelfItem) {
+        noteDragStarted()
+        guard DragOutOperation.current() == .move else { return }
+        shelf.itemsToRemoveAfterDragOut.insert(item.id)
+    }
+
     private func noteDragStarted() {
         shelf.hidesAfterDragOut = !NSEvent.modifierFlags.contains(.shift)
         // Tells the modifier trigger to sit this drag out: a modifier held

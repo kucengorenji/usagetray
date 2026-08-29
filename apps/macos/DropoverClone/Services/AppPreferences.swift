@@ -20,6 +20,7 @@ enum AppPreferences {
         static let modifierTriggerEnabled = "modifierTriggerEnabled"
         static let modifierTriggerKey = "modifierTriggerKey"
         static let dropDestination = "dropDestination"
+        static let dragOutOperation = "dragOutOperation"
     }
 
     static var hotkeyKeyCode: UInt32 {
@@ -99,6 +100,21 @@ enum AppPreferences {
             return destination
         }
         set { defaults.set(newValue.rawValue, forKey: Key.dropDestination) }
+    }
+
+    /// Whether dragging an item out of a shelf copies it or moves it.
+    /// Copy by default — a shelf you can empty by accident is worse than one
+    /// that keeps a duplicate. Hold ⌘ during a drag to invert it once.
+    static var dragOutOperation: DragOutOperation {
+        get {
+            guard let raw = defaults.string(forKey: Key.dragOutOperation),
+                  let operation = DragOutOperation(rawValue: raw)
+            else {
+                return .copy
+            }
+            return operation
+        }
+        set { defaults.set(newValue.rawValue, forKey: Key.dragOutOperation) }
     }
 
     /// Whether to collect shake-pipeline counters. Off by default — it runs

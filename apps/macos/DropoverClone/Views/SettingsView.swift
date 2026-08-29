@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var modifierTriggerEnabled = AppPreferences.modifierTriggerEnabled
     @State private var modifierTriggerKey = AppPreferences.modifierTriggerKey
     @State private var dropDestination = AppPreferences.dropDestination
+    @State private var dragOutOperation = AppPreferences.dragOutOperation
     @State private var dropToMenuBarEnabled = AppPreferences.dropToMenuBarEnabled
     @State private var dropToNotchEnabled = AppPreferences.dropToNotchEnabled
     @State private var shakeSensitivity = AppPreferences.shakeSensitivity
@@ -89,6 +90,22 @@ struct SettingsView: View {
                 }
 
                 Text(dropDestination.explanation)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Section("Dragging Out") {
+                Picker("Dragging an item out", selection: $dragOutOperation) {
+                    ForEach(DragOutOperation.allCases) { operation in
+                        Text(operation.displayName).tag(operation)
+                    }
+                }
+                .onChange(of: dragOutOperation) { newValue in
+                    AppPreferences.dragOutOperation = newValue
+                }
+
+                Text("Hold ⌘ while you start a drag to do the opposite just that once. Hold ⇧ to keep the shelf open afterwards.")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
