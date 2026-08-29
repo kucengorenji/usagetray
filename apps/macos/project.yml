@@ -20,7 +20,13 @@ settings:
     SWIFT_VERSION: "5.9"
     ARCHS: "$(ARCHS_STANDARD)"
     ONLY_ACTIVE_ARCH: NO
-    CODE_SIGN_STYLE: Automatic
+    # Manual, not Automatic. Automatic signing means "let Xcode pick a
+    # provisioning profile from a developer account", so it demands a
+    # DEVELOPMENT_TEAM and fails the build without one — it only appeared to
+    # work while the identity was ad-hoc, which needs no profile at all. The
+    # identity here is a local self-signed certificate with no team behind
+    # it by design, which is exactly what manual signing is for.
+    CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "$(LOCAL_CODE_SIGN_IDENTITY)"
     CODE_SIGNING_REQUIRED: NO
     CODE_SIGNING_ALLOWED: YES
