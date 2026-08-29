@@ -31,8 +31,17 @@ final class ManagedShelf: ObservableObject, Identifiable {
     /// was just dropped to be added to a store nothing can reach any more.
     /// Deliberately not `@Published`: it gates teardown, it isn't view state.
     var pendingDropCount = 0 {
-        didSet { updateReceivingIndicator() }
+        didSet {
+            hasDropInFlight = pendingDropCount > 0
+            updateReceivingIndicator()
+        }
     }
+
+    /// A drop is being read *right now*. Immediate, unlike
+    /// `isReceivingDrop` — the shelf holds its lifted pose while this is
+    /// true, so the give when items land belongs to the same gesture as the
+    /// drop rather than arriving afterwards as a separate bounce.
+    @Published private(set) var hasDropInFlight = false
 
     /// Whether a drop has been waiting long enough to be worth saying so.
     ///

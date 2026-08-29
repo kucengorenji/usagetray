@@ -68,6 +68,27 @@ enum Motion {
         isReduced ? nil : .easeOut(duration: 0.11)
     }
 
+    /// How long between one dropped item landing and the next.
+    ///
+    /// Five files dropped together used to be added in a single runloop turn,
+    /// so they all appeared in the same frame — one lump rather than a
+    /// handful of things arriving. A short gap turns that into a cascade.
+    static let arrivalStagger: TimeInterval = 0.045
+
+    /// Past this many, the rest arrive together. A fifty-file drop taking two
+    /// seconds to finish landing would be a worse problem than the one the
+    /// stagger solves.
+    static let maxStaggeredArrivals = 8
+
+    /// How far the shelf gives when something lands on it.
+    static let catchSquash: CGFloat = 0.972
+
+    /// The shelf settling after catching something. Loose enough to overshoot
+    /// slightly, which is what reads as weight.
+    static var settle: Animation? {
+        isReduced ? nil : .spring(response: 0.3, dampingFraction: 0.52)
+    }
+
     /// Items arriving on and leaving a shelf. Slightly springy — things being
     /// dropped somewhere should feel like they landed.
     static var items: Animation? {
