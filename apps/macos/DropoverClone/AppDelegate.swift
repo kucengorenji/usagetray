@@ -33,6 +33,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ShelfStagingService.shared.removeOrphanedStaging(
             keepingItemIDs: Set(defaultShelf.store.items.map(\.id))
         )
+        InstantActionsService.removeExpiredArchives()
 
         // Setup Menu Bar Status Item
         setupStatusBar()
@@ -55,6 +56,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         startShakePermissionFlow()
 
         Log.app.info("🚀 Dropover Clone Agent initialized!")
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        // save() queues its write, so quitting right after a drop, rename or
+        // delete could take the process away with the write still pending.
+        ShelfPersistenceService.shared.flush()
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {

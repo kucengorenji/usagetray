@@ -57,6 +57,41 @@ class InstantActionsService {
         return base
     }
 
+    /// Deletes archives older than `maxAge`.
+    ///
+    /// Every "Compress to ZIP" and every whole-shelf drag-out writes one, and
+    /// nothing ever removed them — this directory only grew. It deliberately
+    /// isn't the system temp directory (which the OS can sweep, taking an
+    /// archive the user hasn't moved yet with it), so the expiry has to live
+    /// here instead. A week is long enough that an archive is still there
+    /// when someone comes back to it, short enough to stay bounded.
+    static let archiveMaxAge: TimeInterval = 7 * 24 * 60 * 60
+
+    @discardableResult
+    static func removeExpiredArchives(maxAge: TimeInterval = archiveMaxAge, now: Date = Date()) -> Int {
+        guard let directory = try? archivesDirectory() else { return 0 }
+        let contents = (try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        )) ?? []
+
+        var removed = 0
+        for url in contents where url.pathExtension == "zip" {
+            guard let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                  now.timeIntervalSince(modified) > maxAge
+            else {
+                continue
+            }
+            try? FileManager.default.removeItem(at: url)
+            removed += 1
+        }
+        if removed > 0 {
+            Log.shelf.info("Removed \(removed, privacy: .public) expired archive(s).")
+        }
+        return removed
+    }
+
     private static func uniqueZipDestination(in directory: URL) -> URL {
         let baseName = "Shelf_Archive_\(Int(Date().timeIntervalSince1970))"
         var candidate = directory.appendingPathComponent("\(baseName).zip")

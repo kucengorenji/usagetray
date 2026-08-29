@@ -214,6 +214,22 @@ final class ShelfManager {
         // panel has to follow. Driven from here rather than from inside
         // ShelfView so the AppKit side stays out of the SwiftUI view, the
         // same split the rest of this file already keeps.
+        // Removing an item left its id behind in the selection: only the
+        // multi-select branch of the delete path cleared anything, so the
+        // hover ✕ left the detail header counting rows that no longer exist.
+        managed.store.$items
+            .sink { [weak managed] items in
+                guard let managed else { return }
+                let liveIDs = Set(items.map(\.id))
+                if !managed.selectedItemIDs.isSubset(of: liveIDs) {
+                    managed.selectedItemIDs.formIntersection(liveIDs)
+                }
+                if let lastSelected = managed.lastSelectedItemID, !liveIDs.contains(lastSelected) {
+                    managed.lastSelectedItemID = nil
+                }
+            }
+            .store(in: &managed.cancellables)
+
         managed.$isExpanded
             .removeDuplicates()
             .sink { [weak managed] expanded in
