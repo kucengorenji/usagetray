@@ -380,3 +380,51 @@ Properties this buys:
   and stroke amplitude plus the time window rejects it more honestly.
 - **Testability against reality.** Strokes are what a recorded trace
   contains, so traces become the natural test input.
+
+### 10.5 Postscript: the same mistake, twice, in the same function
+
+§10.2 blamed `minDistance`. Measurement said otherwise, and the real answer
+was one layer below it.
+
+With `ShakeDiagnostics` in place, a single shake produced:
+
+```
+events=1526  rate=79/s  rejected(distance)=357  rejected(speed)=1165
+strokes=3  reversals=0  fires=0  clockRatio=41.671
+```
+
+`clockRatio` compares elapsed time as the recognizer measures it against the
+wall clock. It should read 1.000. **41.671 is exactly 125/3** — this Mac's
+mach timebase. `CGEvent.timestamp` is already in nanoseconds, and T4.1 had
+added a mach-timebase conversion to it, inflating every `dt` by 41.67×.
+
+Everything follows from that one line: every speed read 41.67× too small (so
+`minSpeed` was unreachable), and the 0.4 s idle reset became 9.6 ms of real
+time — shorter than the 12.7 ms between events — so **every single sample
+reset the reversal streak**. `reversals=0` across 1526 events was not a
+threshold being missed. It was the streak being wiped between every pair of
+samples.
+
+Note the shape. T4.1 was itself a fix for "shake fires unpredictably", and it
+made things worse in a way nothing could see. Three commits before it
+(`91d7c97`, `27f4575`, `78877b3`) had tried to fix the same symptom by
+changing the *gating*. Five attempts, all reasoning about the wrong layer,
+because the layer below was unobservable.
+
+And the tests could not have helped. `ShakeTimestampTests` built its input
+with `machTime(fromSeconds:)` — the exact inverse of the function under test:
+
+```swift
+let converted = CursorShakeDetector.seconds(fromMachTime: machTime(fromSeconds: seconds))
+XCTAssertEqual(converted, seconds)          // tautology
+```
+
+A test cannot check a unit it also invents. §10.3 said the same thing about
+the recognizer's square-wave inputs; this is the second instance in the same
+feature. The rule worth keeping: **when a value's unit comes from outside,
+verify it against a reference you did not derive** — here, the wall clock.
+`clockRatio` stays in the diagnostics permanently for that reason.
+
+The distance gate from §10.2 is still wrong — it is still tied to polling
+rate, and Fase 8 still replaces it. It just was not what was killing the
+gesture.

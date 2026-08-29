@@ -5,104 +5,58 @@ import XCTest
 /// Locks down the `CGEvent.timestamp` → seconds conversion the shake
 /// detector feeds into `ShakeGestureRecognizer`.
 ///
-/// This used to be a plain `/ 1_000_000_000.0`, which is only correct on a
-/// machine whose mach timebase is 1:1 (Intel). On Apple Silicon it's 125/3,
-/// so every `dt` came out ~41.67x too small — which silently disabled the
-/// speed filter, the idle reset, and the cooldown all at once. These tests
-/// drive the recognizer with *mach-unit* timestamps (what the event tap
-/// actually hands over) rather than pre-converted seconds, so the
-/// conversion itself is part of what's under test.
+/// The previous version of this file is the cautionary tale. It built its
+/// input with `machTime(fromSeconds:)` — the exact inverse of the function
+/// under test — so every case round-tripped through the assumption that was
+/// wrong, and passed with total confidence while the conversion was off by
+/// 41.67x. A test cannot check a unit it also invents.
+///
+/// What follows asserts the unit *directly*, against constants no helper
+/// derived. The live guard is `ShakeDiagnostics.clockRatio`, which compares
+/// this conversion against the wall clock — a reference we don't control,
+/// which is exactly why it caught what these tests could not.
 final class ShakeTimestampTests: XCTestCase {
-    private var timebase: mach_timebase_info_data_t = {
-        var info = mach_timebase_info_data_t()
-        mach_timebase_info(&info)
-        return info
-    }()
-
-    /// The inverse of what the detector does: seconds → raw mach units, so a
-    /// test can express intent in seconds and still exercise the conversion.
-    private func machTime(fromSeconds seconds: TimeInterval) -> UInt64 {
-        UInt64((seconds * 1_000_000_000.0 * TimeInterval(timebase.denom) / TimeInterval(timebase.numer)).rounded())
+    func testTheRawValueIsNanoseconds() {
+        // Stated as a fact about the unit, not as a round trip.
+        XCTAssertEqual(CursorShakeDetector.seconds(fromEventTimestamp: 1_000_000_000), 1.0, accuracy: 1e-9)
+        XCTAssertEqual(CursorShakeDetector.seconds(fromEventTimestamp: 500_000_000), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(CursorShakeDetector.seconds(fromEventTimestamp: 10_000_000), 0.01, accuracy: 1e-9)
     }
 
-    func testConversionRoundTripsThroughTheMachTimebase() {
-        for seconds in [0.001, 0.01, 0.5, 1.0, 60.0] {
-            let converted = CursorShakeDetector.seconds(fromMachTime: machTime(fromSeconds: seconds))
-            XCTAssertEqual(converted, seconds, accuracy: 0.000_001, "\(seconds)s should survive the round trip")
+    /// The regression that cost four sessions: applying the mach timebase to
+    /// a value already in nanoseconds. On Apple Silicon that is a 41.67x
+    /// inflation of every interval.
+    func testTheMachTimebaseIsNotApplied() throws {
+        var timebase = mach_timebase_info_data_t()
+        mach_timebase_info(&timebase)
+        guard timebase.numer != timebase.denom else {
+            throw XCTSkip("1:1 timebase — the two conversions coincide, so there is nothing to tell apart here.")
         }
+
+        let oneSecond = CursorShakeDetector.seconds(fromEventTimestamp: 1_000_000_000)
+        let ifTimebaseWereApplied = 1.0 * Double(timebase.numer) / Double(timebase.denom)
+
+        XCTAssertEqual(oneSecond, 1.0, accuracy: 1e-9)
+        XCTAssertNotEqual(oneSecond, ifTimebaseWereApplied, accuracy: 0.001)
     }
 
-    func testConversionAppliesTheTimebaseRatio() {
-        // The bug in one line: on any machine where numer != denom, dividing
-        // the raw value by 1e9 is not the same as converting it.
-        let raw = machTime(fromSeconds: 1.0)
-        let naive = TimeInterval(raw) / 1_000_000_000.0
-        let correct = CursorShakeDetector.seconds(fromMachTime: raw)
+    func testIntervalsSurviveTheConversion() {
+        // 12.7ms apart — the real spacing measured at the ~79/s event rate
+        // this Mac produces during a drag.
+        let first = CursorShakeDetector.seconds(fromEventTimestamp: 1_000_000_000)
+        let second = CursorShakeDetector.seconds(fromEventTimestamp: 1_012_700_000)
 
-        XCTAssertEqual(correct, 1.0, accuracy: 0.000_001)
-        if timebase.numer != timebase.denom {
-            XCTAssertNotEqual(naive, correct, accuracy: 0.001, "the naive conversion must not be mistaken for the real one")
-        }
+        XCTAssertEqual(second - first, 0.0127, accuracy: 1e-9)
     }
 
-    func testSlowDeliberateDragWithRealTimestampsDoesNotTrigger() {
-        // 20pt every 500ms = 40pt/s, far below the 200...800pt/s threshold
-        // range. Under the old conversion this read as ~1667pt/s on Apple
-        // Silicon and fired — the exact false-positive users were hitting.
-        let recognizer = ShakeGestureRecognizer()
-        var fired = false
-        var x: CGFloat = 0
-        var seconds: TimeInterval = 0
+    /// With the conversion correct, a sample moving 12pt in one 12.7ms frame
+    /// is ~945pt/s — a real, ordinary shake. Under the inflated conversion
+    /// the same motion read as 23pt/s and could never clear any threshold.
+    func testARealFrameProducesARealisticSpeed() {
+        let dt = CursorShakeDetector.seconds(fromEventTimestamp: 1_012_700_000)
+            - CursorShakeDetector.seconds(fromEventTimestamp: 1_000_000_000)
+        let speed = 12.0 / dt
 
-        for dx: CGFloat in [20, -20, 20, -20, 20, -20] {
-            x += dx
-            seconds += 0.5
-            let timestamp = CursorShakeDetector.seconds(fromMachTime: machTime(fromSeconds: seconds))
-            fired = recognizer.feed(position: CGPoint(x: x, y: 0), timestamp: timestamp) || fired
-        }
-
-        XCTAssertFalse(fired, "a slow back-and-forth drag must not register as a shake")
-    }
-
-    func testFastShakeWithRealTimestampsTriggers() {
-        // 20pt every 10ms = 2000pt/s — a real shake, and it still has to work
-        // once the conversion is correct.
-        let recognizer = ShakeGestureRecognizer()
-        var fired = false
-        var x: CGFloat = 0
-        var seconds: TimeInterval = 0
-
-        for dx: CGFloat in [20, -20, 20, -20, 20] {
-            x += dx
-            seconds += 0.01
-            let timestamp = CursorShakeDetector.seconds(fromMachTime: machTime(fromSeconds: seconds))
-            fired = recognizer.feed(position: CGPoint(x: x, y: 0), timestamp: timestamp) || fired
-        }
-
-        XCTAssertTrue(fired, "a fast back-and-forth shake should still trigger")
-    }
-
-    func testCooldownSpansRealSecondsNotMachUnits() {
-        let recognizer = ShakeGestureRecognizer()
-        var fireCount = 0
-        var x: CGFloat = 0
-        var seconds: TimeInterval = 0
-
-        // Two full shakes 0.5s apart — well inside the 1.5s cooldown, so only
-        // the first may fire. Under the old conversion the cooldown lasted
-        // ~36ms of real time and the second burst fired too.
-        for burst in 0 ..< 2 {
-            if burst == 1 { seconds += 0.5 }
-            for dx: CGFloat in [20, -20, 20, -20, 20] {
-                x += dx
-                seconds += 0.01
-                let timestamp = CursorShakeDetector.seconds(fromMachTime: machTime(fromSeconds: seconds))
-                if recognizer.feed(position: CGPoint(x: x, y: 0), timestamp: timestamp) {
-                    fireCount += 1
-                }
-            }
-        }
-
-        XCTAssertEqual(fireCount, 1, "the second shake falls inside the cooldown and must be swallowed")
+        XCTAssertEqual(speed, 945, accuracy: 5)
     }
 }

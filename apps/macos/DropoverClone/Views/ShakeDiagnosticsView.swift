@@ -80,6 +80,14 @@ struct ShakeDiagnosticsView: View {
         metric("Largest distance", String(format: "%.1f pt", diagnostics.snapshot.largestDistance))
         metric("Largest speed", String(format: "%.0f pt/s", diagnostics.snapshot.largestSpeed))
         metric("Last sample", diagnostics.snapshot.lastOutcome)
+        metric("Clock ratio", String(format: "%.3f", diagnostics.snapshot.clockRatio))
+
+        if diagnostics.snapshot.clockRatio > 0, abs(diagnostics.snapshot.clockRatio - 1) > 0.1 {
+            Text("Clock ratio should be ~1.000. It isn't, so every dt the recognizer measures is scaled wrong — and with it every speed, the idle reset and the cooldown.")
+                .font(.caption)
+                .foregroundColor(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
 
         if let dominant = diagnostics.snapshot.dominantRejection {
             Text(dominant)

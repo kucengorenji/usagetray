@@ -84,31 +84,33 @@ class CursorShakeDetector {
         return minSpeedRange.upperBound - CGFloat(clamped) * span
     }
 
-    /// Queried once — the timebase is fixed for the lifetime of the machine,
-    /// and this sits on the event-tap callback path.
-    private static let machTimebase: mach_timebase_info_data_t = {
-        var info = mach_timebase_info_data_t()
-        mach_timebase_info(&info)
-        return info
-    }()
-
     /// Converts a `CGEvent.timestamp` into seconds.
     ///
-    /// `CGEvent.timestamp` is in **mach absolute time units**, not
-    /// nanoseconds — this used to be a plain `/ 1_000_000_000.0`, which is
-    /// only correct where the timebase happens to be 1:1. On Apple Silicon
-    /// it's 125/3 (one tick ≈ 41.67ns), so every `dt` handed to the
-    /// recognizer came out ~41.67x too small: the speed filter was
-    /// effectively disabled (every move looked 41x faster than it was, so
-    /// the Settings sensitivity slider did nothing at all), the 0.4s idle
-    /// reset became ~9.6ms (so the reversal streak never reset and counted
-    /// unrelated moves together), and the 1.5s cooldown became ~36ms (so one
-    /// gesture could fire repeatedly). Pure and static so it's unit-testable
-    /// without an event tap.
-    static func seconds(fromMachTime raw: UInt64) -> TimeInterval {
-        let info = machTimebase
-        guard info.denom != 0 else { return TimeInterval(raw) / 1_000_000_000.0 }
-        return TimeInterval(raw) * TimeInterval(info.numer) / TimeInterval(info.denom) / 1_000_000_000.0
+    /// The raw value is **already in nanoseconds**, so this is a plain
+    /// divide. That is not what this used to do, and the story is worth
+    /// keeping because the same mistake happened twice.
+    ///
+    /// T4.1 changed this from `/ 1e9` to a mach-timebase conversion
+    /// (`* numer / denom / 1e9`), on the reasoning that `CGEvent.timestamp`
+    /// is in mach absolute time units — which is what Apple's own
+    /// documentation implies in places. On Apple Silicon the timebase is
+    /// 125/3, so that multiplied every `dt` by 41.67. Every speed came out
+    /// 41.67x too small, the 0.4s idle reset became 9.6ms of real time — so
+    /// *every* sample reset the reversal streak — and the gesture became
+    /// unreachable no matter how hard anyone shook.
+    ///
+    /// It was measured, finally, rather than argued about:
+    /// `ShakeDiagnostics.clockRatio` compares elapsed time as this function
+    /// reports it against the wall clock. It read **41.671** — exactly 125/3.
+    /// A correct conversion reads 1.000, which this one does.
+    ///
+    /// The old tests could not have caught it: they built their input with
+    /// `machTime(fromSeconds:)`, the exact inverse of the function under
+    /// test, so they round-tripped through the very assumption that was
+    /// wrong. `clockRatio` stays in the diagnostics as the guard that
+    /// actually works — it compares against a clock we did not derive.
+    static func seconds(fromEventTimestamp raw: UInt64) -> TimeInterval {
+        TimeInterval(raw) / 1_000_000_000.0
     }
 
     func startMonitoring() {
@@ -181,12 +183,13 @@ class CursorShakeDetector {
         // computed separately, from a fresh NSEvent.mouseLocation, at the
         // moment the shelf is actually shown (FloatingPanel.showNearMouse).
         let position = event.location
-        let timestamp = Self.seconds(fromMachTime: event.timestamp)
+        let timestamp = Self.seconds(fromEventTimestamp: event.timestamp)
 
         let didFire = recognizer.feed(position: position, timestamp: timestamp)
         ShakeDiagnostics.shared.record(
             outcome: recognizer.lastOutcome,
-            measurement: recognizer.lastMeasurement
+            measurement: recognizer.lastMeasurement,
+            eventTimestamp: timestamp
         )
 
         if didFire {
