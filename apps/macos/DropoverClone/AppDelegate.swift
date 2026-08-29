@@ -217,73 +217,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         shelf.panel.show(near: anchor, placement: .below)
     }
 
-    /// Rebuilt each time it's shown, so the permission warning below
-    /// reflects the current state rather than whatever was true at launch.
-    ///
-    /// Deliberately NOT assigned to `statusItem.menu` up front: doing so
-    /// makes AppKit show the menu on every click and swallow
-    /// `button.action`, so a plain left-click could never reach
-    /// `statusBarButtonClicked`. We show it ourselves, only on right-click.
-    private func makeStatusMenu() -> NSMenu {
-        let menu = NSMenu()
-        menu.addItem(NSMenuItem(title: "Dropover Clone v0.9", action: nil, keyEquivalent: ""))
-        menu.addItem(NSMenuItem.separator())
-
-        // The one visible sign that the shake gesture is inert — without it,
-        // dismissing the onboarding alert (which now never re-appears by
-        // itself) would leave no hint that anything is missing.
-        let missing = ShakePermission.missing
-        if !missing.isEmpty {
-            let item = NSMenuItem(title: "⚠️ Shake needs \(missing.map(\.displayName).joined(separator: " + "))…", action: #selector(openSettings), keyEquivalent: "")
-            item.target = self
-            menu.addItem(item)
-            menu.addItem(NSMenuItem.separator())
-        }
-
-        menu.addItem(NSMenuItem(title: "Show/Hide Shelf (Opt + Space)", action: #selector(toggleShelf), keyEquivalent: " "))
-        menu.addItem(NSMenuItem(title: "Clear Shelf Items", action: #selector(clearShelfItems), keyEquivalent: ""))
-        addShelfList(to: menu)
-        menu.addItem(NSMenuItem.separator())
-        menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
-        menu.addItem(NSMenuItem.separator())
-        menu.addItem(NSMenuItem(title: "Quit Dropover Clone", action: #selector(quitApp), keyEquivalent: "q"))
-        return menu
-    }
-
-    /// Every open shelf, so none of them can become unreachable.
-    ///
-    /// A pinned shelf is skipped by `summonShelf()` by design, and a shelf
-    /// that isn't the most recent one isn't what the hotkey opens — between
-    /// them, a shelf holding real files could end up with no gesture that
-    /// brings it back. This is the way back, and it's also what tells the
-    /// user their drop went *somewhere* rather than nowhere.
-    private func addShelfList(to menu: NSMenu) {
-        let shelves = shelfManager.shelves
-        guard shelves.count > 1 || shelves.contains(where: { !$0.store.items.isEmpty }) else { return }
-
-        menu.addItem(NSMenuItem.separator())
-        let header = NSMenuItem(title: "Shelves", action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-
-        for shelf in shelves {
-            let summary = shelf.store.items.isEmpty
-                ? "empty"
-                : ShelfItemSummary.title(for: shelf.store.items)
-            let item = NSMenuItem(title: "   \(shelf.name) — \(summary)", action: #selector(showShelf(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = shelf
-            item.state = shelf === shelfManager.activeShelf ? .on : .off
-            menu.addItem(item)
-        }
-    }
-
     private func startHotkey() {
         GlobalHotkeyManager.shared.onHotkeyTriggered = { [weak self] in
             self?.toggleShelf()
         }
         GlobalHotkeyManager.shared.startMonitoring()
-        Log.app.info("✅ Hotkey active (Opt+Space).")
+        if GlobalHotkeyManager.shared.isRegistered {
+            Log.app.info("✅ Hotkey active (\(HotkeyDescription.current, privacy: .public)).")
+        } else {
+            Log.app.warning("⚠️ Hotkey \(HotkeyDescription.current, privacy: .public) could not be registered — another app already claims it.")
+        }
     }
 
     private func startShakeDetector() {
@@ -395,7 +338,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem?.menu = nil // detach again so the next left-click reaches this action
     }
 
-    @objc private func toggleShelf() {
+    @objc func toggleShelf() {
         // The shelf last summoned or dropped onto, not `shelves.first`.
         // Targeting the default specifically meant that dropping files onto
         // the menu bar icon (which opens a new shelf) and then clicking that
@@ -405,13 +348,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Brings one specific shelf back, from the status menu's list.
-    @objc private func showShelf(_ sender: NSMenuItem) {
+    @objc func showShelf(_ sender: NSMenuItem) {
         guard let shelf = sender.representedObject as? ManagedShelf else { return }
         shelfManager.markActive(shelf)
         shelf.panel.showNearMouse()
     }
 
-    @objc private func clearShelfItems() {
+    @objc func clearShelfItems() {
         shelfManager.shelfToReopen?.store.clear()
     }
 
@@ -422,7 +365,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// wires up when it builds a full standard app menu — something an
     /// `.accessory` (no Dock icon) app never gets, so that selector finds no
     /// responder here and silently does nothing.
-    @objc private func openSettings() {
+    @objc func openSettings() {
         if settingsWindow == nil {
             let hosting = NSHostingController(rootView: SettingsView())
             let window = NSWindow(contentViewController: hosting)
@@ -436,7 +379,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
-    @objc private func quitApp() {
+    @objc func quitApp() {
         NSApplication.shared.terminate(nil)
     }
 }

@@ -8,12 +8,15 @@ import SwiftUI
 struct HotkeyRecorderView: NSViewRepresentable {
     @Binding var isRecording: Bool
     var onCapture: (UInt32, UInt32) -> Void
+    /// Esc, which cancels rather than being recorded as the combo.
+    var onCancel: () -> Void
 
     func makeNSView(context: Context) -> RecorderNSView {
         let view = RecorderNSView()
         view.onCapture = { keyCode, modifiers in
             onCapture(keyCode, modifiers)
         }
+        view.onCancel = onCancel
         return view
     }
 
@@ -29,6 +32,7 @@ struct HotkeyRecorderView: NSViewRepresentable {
     final class RecorderNSView: NSView {
         var isRecording = false
         var onCapture: ((UInt32, UInt32) -> Void)?
+        var onCancel: (() -> Void)?
 
         override var acceptsFirstResponder: Bool {
             true
@@ -37,6 +41,14 @@ struct HotkeyRecorderView: NSViewRepresentable {
         override func keyDown(with event: NSEvent) {
             guard isRecording else {
                 super.keyDown(with: event)
+                return
+            }
+
+            // Esc backs out instead of becoming the shortcut — recording used
+            // to be a state with no way out except pressing something you
+            // then had to undo.
+            guard Int(event.keyCode) != kVK_Escape else {
+                onCancel?()
                 return
             }
 
@@ -57,49 +69,58 @@ struct HotkeyRecorderControl: View {
     @State private var keyCode: UInt32 = AppPreferences.hotkeyKeyCode
     @State private var modifiers: UInt32 = AppPreferences.hotkeyModifiers
     @State private var isRecording = false
+    /// Why the last capture didn't take. Both cases are otherwise invisible:
+    /// the combo looks accepted while nothing has actually been registered.
+    @State private var message: String?
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(displayString)
-                .frame(minWidth: 90)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Color.primary.opacity(0.06))
-                .cornerRadius(6)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text(HotkeyDescription.string(keyCode: keyCode, modifiers: modifiers))
+                    .frame(minWidth: 90)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.primary.opacity(0.06))
+                    .cornerRadius(6)
 
-            Button(isRecording ? "Press keys…" : "Record") {
-                isRecording.toggle()
+                Button(isRecording ? "Press keys… (Esc to cancel)" : "Record") {
+                    isRecording.toggle()
+                    message = nil
+                }
+            }
+
+            if let message {
+                Text(message)
+                    .font(.caption)
+                    .foregroundColor(.orange)
             }
         }
         .background(
-            HotkeyRecorderView(isRecording: $isRecording) { newKeyCode, newModifiers in
-                keyCode = newKeyCode
-                modifiers = newModifiers
-                isRecording = false
-                GlobalHotkeyManager.shared.register(keyCode: newKeyCode, modifiers: newModifiers)
-            }
+            HotkeyRecorderView(
+                isRecording: $isRecording,
+                onCapture: capture,
+                onCancel: { isRecording = false }
+            )
             .frame(width: 0, height: 0)
         )
     }
 
-    private var displayString: String {
-        var parts: [String] = []
-        if modifiers & UInt32(controlKey) != 0 { parts.append("⌃") }
-        if modifiers & UInt32(optionKey) != 0 { parts.append("⌥") }
-        if modifiers & UInt32(shiftKey) != 0 { parts.append("⇧") }
-        if modifiers & UInt32(cmdKey) != 0 { parts.append("⌘") }
-        parts.append(Self.keyName(for: keyCode))
-        return parts.joined()
-    }
-
-    private static func keyName(for keyCode: UInt32) -> String {
-        switch Int(keyCode) {
-        case kVK_Space: "Space"
-        case kVK_Return: "Return"
-        case kVK_Tab: "Tab"
-        case kVK_Escape: "Esc"
-        case kVK_Delete: "Delete"
-        default: "Key \(keyCode)"
+    private func capture(_ newKeyCode: UInt32, _ newModifiers: UInt32) {
+        // A bare key would be claimed system-wide, swallowing it in every
+        // app for as long as this one runs.
+        guard HotkeyDescription.isRegisterable(modifiers: newModifiers) else {
+            message = "Add ⌘, ⌥ or ⌃ — a shortcut without one would swallow that key in every app."
+            return
         }
+
+        isRecording = false
+        keyCode = newKeyCode
+        modifiers = newModifiers
+
+        guard GlobalHotkeyManager.shared.register(keyCode: newKeyCode, modifiers: newModifiers) else {
+            message = "\(HotkeyDescription.string(keyCode: newKeyCode, modifiers: newModifiers)) is already claimed by another app — pick a different combo."
+            return
+        }
+        message = nil
     }
 }
