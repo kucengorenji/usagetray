@@ -102,6 +102,16 @@ protocol QuickLookProviding: AnyObject {
     var quickLookSelectedIndex: Int { get }
 }
 
+/// The keyboard commands a shelf answers while its panel is focused.
+///
+/// Dropover registers the same set per shelf — copy, paste, clear, close —
+/// and they are the ones that need no pointer at all once a shelf is up.
+protocol ShelfKeyCommandHandling: AnyObject {
+    func copyContents()
+    func pasteIntoShelf()
+    func clearContents()
+}
+
 /// QLPreviewPanelDataSource/Delegate conformance and its @objc members have
 /// to live in the class body, not an extension: Swift disallows @objc members
 /// (and @objc-protocol conformances) in extensions of a generic class.
@@ -115,6 +125,8 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
     /// Set by whoever owns this panel (see `ShelfManager`) so spacebar can
     /// preview whatever that shelf currently holds.
     weak var quickLookProvider: QuickLookProviding?
+    /// The shelf this panel belongs to, for its keyboard commands.
+    weak var keyCommandHandler: ShelfKeyCommandHandling?
 
     init(contentView: Content) {
         let hosting = NSHostingView(rootView: contentView)
@@ -265,12 +277,46 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
     /// window's own override, so while the rename text field is being
     /// edited, Space still types a space rather than being hijacked here.
     override func keyDown(with event: NSEvent) {
+        // AppKit dispatches keyDown to the first responder before it ever
+        // reaches here, so while the rename field is being edited ⌘C and a
+        // space still do what they do in a text field.
+        if handleShelfCommand(event) {
+            return
+        }
+
         let spaceKeyCode: UInt16 = 49
         guard event.keyCode == spaceKeyCode else {
             super.keyDown(with: event)
             return
         }
         toggleQuickLook()
+    }
+
+    /// The shelf's own keyboard commands. Returns whether one was handled.
+    ///
+    /// Deliberately requires ⌘: an unmodified letter is something the user
+    /// might be typing, and clearing a shelf by brushing a key would be
+    /// unforgivable. Clear is ⌘⌫ rather than a bare Delete for the same
+    /// reason.
+    private func handleShelfCommand(_ event: NSEvent) -> Bool {
+        guard let handler = keyCommandHandler, event.modifierFlags.contains(.command) else { return false }
+
+        let deleteKeyCode: UInt16 = 51
+        if event.keyCode == deleteKeyCode {
+            handler.clearContents()
+            return true
+        }
+
+        switch event.charactersIgnoringModifiers?.lowercased() {
+        case "c":
+            handler.copyContents()
+            return true
+        case "v":
+            handler.pasteIntoShelf()
+            return true
+        default:
+            return false
+        }
     }
 
     private func toggleQuickLook() {

@@ -58,6 +58,17 @@ extension AppDelegate {
         }
         addShelfList(to: menu)
         menu.addItem(NSMenuItem.separator())
+        // A keyboard command nobody can discover isn't one. These work while
+        // a shelf has focus, and this is the only place that says so.
+        let shortcuts = NSMenuItem(title: "While a shelf is focused: ⌘C copy · ⌘V paste · ⌘⌫ clear · Space preview · Esc close", action: nil, keyEquivalent: "")
+        shortcuts.isEnabled = false
+        shortcuts.attributedTitle = NSAttributedString(
+            string: shortcuts.title,
+            attributes: [.font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize)]
+        )
+        menu.addItem(shortcuts)
+        menu.addItem(NSMenuItem.separator())
+
         menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Quit Dropover Clone", action: #selector(quitApp), keyEquivalent: "q"))
