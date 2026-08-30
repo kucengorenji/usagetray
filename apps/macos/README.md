@@ -119,6 +119,23 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 
 Settings (Menu bar icon → Settings…) covers: Launch at Login, the hotkey combo (click Record, then press the combo you want), the menu bar and notch drop targets, permission status, shake enable/sensitivity, and where items get staged.
 
+## What's new in 4.1
+
+Items in a shelf landed at visibly different sizes, and some showed a plain
+icon where others showed a preview. Two unrelated causes.
+
+- **Fitting looks right for one item and wrong for several.** A file's icon
+  is square and fills its frame; a Quick Look preview of a page is portrait
+  and shrinks to about three-quarters of the width to fit. A pile of both
+  therefore lands at different apparent sizes. Every item now fills the same
+  footprint, so a stack reads as a stack of cards.
+- **Whether an item got a preview was a race.** Files are copied into staging
+  in the background, and asking Quick Look before that finishes — or while
+  the original was a temporary the source app had already cleaned up — fails
+  and falls back to the file's icon. That was then cached forever, decided
+  differently per item. A fallback is now retried once the staged copy
+  exists.
+
 ## What's new in 4.0
 
 The drop, watched frame by frame against the real thing. Three faults, and

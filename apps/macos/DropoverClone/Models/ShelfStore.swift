@@ -101,6 +101,10 @@ final class ShelfStore: ObservableObject {
                     return
                 }
                 self.items[index].stagedURL = stagedURL
+                // The staged copy is stable where the original may not have
+                // been, so anything that could only manage a plain icon
+                // before gets another go at a real preview.
+                ThumbnailCache.shared.retryIfFallback(item.id)
                 self.persist()
             }
         }
