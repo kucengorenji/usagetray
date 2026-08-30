@@ -73,10 +73,6 @@ struct ShelfActionsMenu: View {
                 .foregroundColor(.primary.opacity(0.62))
         }
         .menuStyle(.borderlessButton)
-        // A Menu isn't a Button, so it never saw ShelfControlStyle — which
-        // is why this was the one control on the shelf that didn't change
-        // the cursor or react to the pointer at all.
-        .shelfControlHover()
         .menuIndicator(.hidden)
         .frame(width: ShelfMetrics.circleButtonDiameter, height: ShelfMetrics.circleButtonDiameter)
         // The circle goes *outside* the Menu, not on its label: a
@@ -88,6 +84,15 @@ struct ShelfActionsMenu: View {
                 .overlay(Circle().strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5))
         )
         .contentShape(Circle())
+        // Last, so it wraps the whole control — circle included.
+        //
+        // It sat directly after `.menuStyle` at first, which put it *inside*
+        // the frame and the background: the chevron grew and brightened
+        // while the disc behind it stayed exactly where it was, so the icon
+        // appeared to change shape on hover rather than the button
+        // responding. Modifiers wrap rather than set properties, so where
+        // one goes in the chain is what it applies to.
+        .shelfControlHover()
         .help("Shelf actions")
     }
 }
