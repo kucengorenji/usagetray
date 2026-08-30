@@ -68,31 +68,17 @@ struct ShelfActionsMenu: View {
             Divider()
             Button("Close Shelf", action: actions.onClose)
         } label: {
-            Image(systemName: "chevron.down")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(.primary.opacity(0.62))
+            // The chrome lives in ShelfCircleChrome, which owns the circle,
+            // the cursor and the hover fill — so the chevron behaves exactly
+            // like the close button opposite it, despite a Menu not being
+            // able to use a ButtonStyle.
+            ShelfCircleChrome {
+                Image(systemName: "chevron.down")
+            }
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .frame(width: ShelfMetrics.circleButtonDiameter, height: ShelfMetrics.circleButtonDiameter)
-        // The circle goes *outside* the Menu, not on its label: a
-        // borderless-button Menu lays its label out itself and the
-        // background drawn inside it never appears.
-        .background(
-            Circle()
-                .fill(Color.black.opacity(0.22))
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5))
-        )
-        .contentShape(Circle())
-        // Last, so it wraps the whole control — circle included.
-        //
-        // It sat directly after `.menuStyle` at first, which put it *inside*
-        // the frame and the background: the chevron grew and brightened
-        // while the disc behind it stayed exactly where it was, so the icon
-        // appeared to change shape on hover rather than the button
-        // responding. Modifiers wrap rather than set properties, so where
-        // one goes in the chain is what it applies to.
-        .shelfControlHover()
+        .fixedSize()
         .help("Shelf actions")
     }
 }
