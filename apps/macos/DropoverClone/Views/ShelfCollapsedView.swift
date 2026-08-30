@@ -101,10 +101,20 @@ struct ShelfCollapsedView: View {
             Image(systemName: "arrow.down.doc.fill")
                 .font(.system(size: 26))
                 .foregroundColor(isDropTargeted ? .accentColor : .secondary.opacity(0.45))
+            // Given the full width rather than sized to its own glyphs.
+            //
+            // "Drag & Drop" and "Drop it here" are not the same width, so a
+            // box that hugged its text changed size when the label changed —
+            // and since the stack centres its children on the *widest* one,
+            // that shifted the icon sideways every time a drag arrived. The
+            // box is constant now; only the letters inside it change.
             Text(isDropTargeted ? "Drop it here" : "Drag & Drop")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundColor(isDropTargeted ? .accentColor : .secondary.opacity(0.8))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
         }
+        .frame(maxWidth: .infinity)
         .padding(.bottom, 6)
         .animation(Motion.snappy, value: isDropTargeted)
     }

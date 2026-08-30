@@ -70,20 +70,18 @@ struct ShelfActionsMenu: View {
             Divider()
             Button("Close Shelf", action: actions.onClose)
         } label: {
-            // The chrome lives in ShelfCircleChrome, which owns the circle,
-            // the cursor and the hover fill — so the chevron behaves exactly
-            // like the close button opposite it, despite a Menu not being
-            // able to use a ButtonStyle.
-            ShelfCircleChrome(isHovered: isHovered) {
-                Image(systemName: "chevron.down")
-            }
+            Image(systemName: "chevron.down")
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .fixedSize()
-        // Outside the Menu, not inside its label: a Menu wraps its label in
-        // an AppKit control that does its own mouse tracking, so a SwiftUI
-        // .onHover in there never fires at all.
+        // Outside the Menu, both of them.
+        //
+        // A borderless-button Menu lays its label out itself, so a circle
+        // drawn inside the label never appears — which is what left this
+        // control with no border, and with nothing giving it a size, no
+        // alignment with the close button opposite. And a Menu's label never
+        // sees .onHover either, because AppKit is doing the tracking.
+        .shelfCircleChrome(isHovered: isHovered)
         .shelfPointer($isHovered)
         .help("Shelf actions")
     }
