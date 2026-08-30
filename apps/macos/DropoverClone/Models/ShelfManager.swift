@@ -409,10 +409,25 @@ final class ShelfManager {
             }
             .store(in: &managed.cancellables)
 
+        // The expanded shelf is as tall as what it holds, so its size follows
+        // the item count as well as the expand state — adding a fifth item to
+        // an open shelf grows it by a row.
         managed.$isExpanded
             .removeDuplicates()
-            .sink { [weak managed] expanded in
-                managed?.panel.animateResize(to: ShelfMetrics.windowSize(expanded: expanded))
+            .map { [weak managed] expanded in
+                ShelfMetrics.windowSize(expanded: expanded, itemCount: managed?.store.items.count ?? 0)
+            }
+            .sink { [weak managed] size in
+                managed?.panel.animateResize(to: size)
+            }
+            .store(in: &managed.cancellables)
+
+        managed.store.$items
+            .map(\.count)
+            .removeDuplicates()
+            .sink { [weak managed] count in
+                guard let managed, managed.isExpanded else { return }
+                managed.panel.animateResize(to: ShelfMetrics.windowSize(expanded: true, itemCount: count))
             }
             .store(in: &managed.cancellables)
     }

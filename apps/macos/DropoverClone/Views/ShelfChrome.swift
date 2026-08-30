@@ -11,7 +11,35 @@ import SwiftUI
 /// target unambiguous.
 enum ShelfMetrics {
     static let collapsedSize = CGSize(width: 200, height: 200)
-    static let expandedSize = CGSize(width: 520, height: 420)
+
+    static let expandedWidth: CGFloat = 520
+    /// The header, and the padding under the last row.
+    private static let expandedChrome: CGFloat = 74
+    /// One row of the grid, including its label and the gap below it.
+    private static let gridRowHeight: CGFloat = 108
+    /// Four across, which is what 520 points fits.
+    private static let gridColumns = 4
+    private static let minimumExpandedHeight: CGFloat = 200
+    private static let maximumExpandedHeight: CGFloat = 460
+
+    /// The expanded shelf is as tall as what it holds.
+    ///
+    /// It used to be a flat 520x420 whatever was on it, so four items left
+    /// most of the card empty — a large pane of dark glass with a strip of
+    /// content at the top, which is nothing like the real thing and reads as
+    /// a window that failed to lay out. Dropover sizes to its contents, and
+    /// a shelf holding two things should look like it holds two things.
+    static func expandedSize(itemCount: Int) -> CGSize {
+        let rows = max(1, Int(ceil(Double(itemCount) / Double(gridColumns))))
+        let wanted = expandedChrome + CGFloat(rows) * gridRowHeight
+        return CGSize(
+            width: expandedWidth,
+            height: min(max(wanted, minimumExpandedHeight), maximumExpandedHeight)
+        )
+    }
+
+    /// Kept for the places that only need a nominal size.
+    static let expandedSize = CGSize(width: expandedWidth, height: 420)
 
     /// Transparent margin between the card and the edge of its window.
     ///
@@ -23,21 +51,23 @@ enum ShelfMetrics {
     static let shadowPadding: CGFloat = 22
 
     /// The window a card of this state needs — the card plus its margin.
-    static func windowSize(expanded: Bool) -> CGSize {
-        let card = size(expanded: expanded)
+    static func windowSize(expanded: Bool, itemCount: Int = 0) -> CGSize {
+        let card = size(expanded: expanded, itemCount: itemCount)
         return CGSize(
             width: card.width + shadowPadding * 2,
             height: card.height + shadowPadding * 2
         )
     }
 
-    static let collapsedCornerRadius: CGFloat = 26
-    static let expandedCornerRadius: CGFloat = 20
+    // Both came down: the card was rounder than the real one, which on a
+    // small panel reads as soft rather than crisp.
+    static let collapsedCornerRadius: CGFloat = 22
+    static let expandedCornerRadius: CGFloat = 17
 
     static let circleButtonDiameter: CGFloat = 30
 
-    static func size(expanded: Bool) -> CGSize {
-        expanded ? expandedSize : collapsedSize
+    static func size(expanded: Bool, itemCount: Int = 0) -> CGSize {
+        expanded ? expandedSize(itemCount: itemCount) : collapsedSize
     }
 
     static func cornerRadius(expanded: Bool) -> CGFloat {

@@ -45,31 +45,36 @@ struct ShelfGlass: ViewModifier {
 
     private var edgeLight: LinearGradient {
         LinearGradient(
-            colors: [Color.white.opacity(0.30), Color.white.opacity(0.06), .clear],
+            colors: [Color.white.opacity(0.34), Color.white.opacity(0.08), .clear],
             startPoint: .top,
             endPoint: .center
         )
     }
 
-    /// Nothing at all in the resting state without a colour: the lit edge
-    /// already defines the card, and an outline on top of it is what made
-    /// this look pasted onto the screen instead of lying over it.
+    /// A hairline is right after all.
+    ///
+    /// This was removed once, on a backwards reading of a screenshot. The
+    /// real shelf does carry a faint light edge all the way round — it is
+    /// what separates a dark card from a dark desktop, and without it the
+    /// shelf dissolves into whatever is behind it. The mistake the first
+    /// time was its *weight*, not its existence: near-white at plusLighter
+    /// is a drawn border, and this is a tenth of that.
     private var outline: Color {
         if isTargeted { return .accentColor }
-        return tint ?? .clear
+        return tint ?? Color.white.opacity(0.12)
     }
 
     private var outlineWidth: CGFloat {
         if isTargeted { return 2.5 }
-        return tint == nil ? 0 : 2
+        return tint == nil ? 0.5 : 2
     }
 
     private var shadowOpacity: Double {
-        isTargeted ? 0.3 : 0.16
+        isTargeted ? 0.42 : 0.28
     }
 
     private var shadowRadius: CGFloat {
-        isTargeted ? 22 : 11
+        isTargeted ? 24 : 14
     }
 
     private var shadowOffset: CGFloat {
