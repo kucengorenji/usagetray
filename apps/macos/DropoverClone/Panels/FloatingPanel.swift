@@ -187,7 +187,7 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
         }
 
         isFadingOut = true
-        Motion.animate(Motion.appear, timing: .easeIn) { _ in
+        Motion.animate(Motion.appear, timing: CAMediaTimingFunction(name: .easeIn)) { _ in
             animator().alphaValue = 0
         } completion: { [weak self] in
             guard let self, isFadingOut else { return }

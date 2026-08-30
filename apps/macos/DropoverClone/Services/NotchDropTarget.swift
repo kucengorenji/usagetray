@@ -145,7 +145,7 @@ final class NotchDropTarget {
                 highlightWindow.animator().alphaValue = 1
             }
         } else {
-            Motion.animate(Motion.appear, timing: .easeIn) { _ in
+            Motion.animate(Motion.appear, timing: CAMediaTimingFunction(name: .easeIn)) { _ in
                 highlightWindow.animator().alphaValue = 0
             } completion: {
                 highlightWindow.orderOut(nil)

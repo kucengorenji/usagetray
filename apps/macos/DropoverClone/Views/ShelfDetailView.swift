@@ -39,6 +39,9 @@ struct ShelfDetailView: View {
 
     private var header: some View {
         ZStack(alignment: .top) {
+            // Behind the header controls, never over them.
+            ShelfGrabHandle()
+
             HStack(spacing: 10) {
                 CircleGhostButton(systemName: "chevron.left", help: "Collapse the shelf") {
                     shelf.isExpanded = false
@@ -58,7 +61,6 @@ struct ShelfDetailView: View {
                 viewModeButton(.list, systemName: "list.bullet", help: "List view")
                 ShelfActionsMenu(shelf: shelf, hasItems: !items.isEmpty, actions: actions)
             }
-            ShelfGrabHandle()
         }
         .padding(.horizontal, 12)
         .padding(.top, 10)
@@ -118,7 +120,7 @@ struct ShelfDetailView: View {
             // Things dropped somewhere should look like they landed, and
             // things removed shouldn't leave a hole that snaps shut.
             .animation(Motion.items, value: items.map(\.id))
-            .animation(Motion.swiftUI(Motion.resize), value: shelf.viewMode)
+            .animation(Motion.smooth, value: shelf.viewMode)
         }
     }
 

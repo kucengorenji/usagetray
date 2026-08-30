@@ -23,6 +23,14 @@ struct WindowDragHandle: NSViewRepresentable {
     func updateNSView(_ nsView: DragHandleNSView, context: Context) {}
 
     final class DragHandleNSView: NSView {
+        /// The shelf is a nonactivating panel, so it is almost never the key
+        /// window. Without this the first click on it is spent making the
+        /// window key and the drag never starts — which is why grabbing the
+        /// shelf felt like it needed two attempts.
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+            true
+        }
+
         override func mouseDown(with event: NSEvent) {
             // The standard AppKit API for "drag the window starting from
             // this specific view", used exactly because

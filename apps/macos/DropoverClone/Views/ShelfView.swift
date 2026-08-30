@@ -89,6 +89,17 @@ struct ShelfView: View {
         ShelfMetrics.cornerRadius(expanded: shelf.isExpanded)
     }
 
+    /// Everything about the card's shape, gathered into one value.
+    ///
+    /// Corner radius, border colour, border width, shadow and lift each used
+    /// to animate off their own trigger on their own curve — so expanding
+    /// popped the corners part-way through the resize, and a drag arriving
+    /// recoloured the border before the lift caught up. They are one shape
+    /// changing, so they animate as one.
+    private var cardGeometry: String {
+        "\(shelf.isExpanded)-\(shelf.colour.rawValue)-\(isDropTargeted)"
+    }
+
     var body: some View {
         Group {
             if shelf.isExpanded {
@@ -100,6 +111,7 @@ struct ShelfView: View {
                     isEditingName: $isEditingName,
                     callbacks: callbacks(for:)
                 )
+                .transition(.opacity)
             } else {
                 ShelfCollapsedView(
                     shelf: shelf,
@@ -112,8 +124,13 @@ struct ShelfView: View {
                     // the shelf, which isn't what that gesture means.
                     onDragStarted: noteDragStarted
                 )
+                .transition(.opacity)
             }
         }
+        // The two states are different layouts of the same shelf, so they
+        // dissolve into each other while the card resizes around them. A cut
+        // makes it read as one shelf being replaced by another.
+        .animation(Motion.smooth, value: shelf.isExpanded)
         // Fills whatever the window gives it, rather than declaring its own
         // size. The window is the single thing that animates between the
         // collapsed and expanded sizes; the card follows it exactly. Two
@@ -155,9 +172,8 @@ struct ShelfView: View {
         // The margin the shadow and the lift live in. Without it both were
         // drawn and then clipped away by the window bounds.
         .padding(ShelfMetrics.shadowPadding)
-        .animation(Motion.swiftUI(0.12), value: isDropTargeted)
+        .animation(Motion.smooth, value: cardGeometry)
         .animation(Motion.settle, value: shelf.hasDropInFlight)
-        .animation(Motion.swiftUI(Motion.appear), value: shelf.colour)
         .overlay(alignment: .bottom) {
             if let statusMessage {
                 statusToast(statusMessage)
@@ -165,7 +181,7 @@ struct ShelfView: View {
                 receivingIndicator
             }
         }
-        .animation(Motion.swiftUI(Motion.appear), value: shelf.isReceivingDrop)
+        .animation(Motion.smooth, value: shelf.isReceivingDrop)
         // Drag & Drop receiver — shared by both states.
         .onDrop(of: [.fileURL, .url, .plainText, .image], isTargeted: $isDropTargeted) { providers in
             handleIncomingDrop(providers: providers)

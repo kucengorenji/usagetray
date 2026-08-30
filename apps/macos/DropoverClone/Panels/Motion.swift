@@ -14,24 +14,69 @@ enum Motion {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
+    // MARK: - Springs, not durations
+
+    //
+    // Everything interactive here used to be `easeOut(duration:)`, and that
+    // single choice is most of why the app felt unfinished.
+    //
+    // A duration curve cannot be interrupted sensibly. Move the pointer
+    // quickly across three buttons and each one restarts its 0.11s ease from
+    // wherever it happened to be — the eye reads that as stutter, because
+    // the motion has no memory of the velocity it already had. A spring is
+    // solved from current position *and* current velocity, so an interruption
+    // continues rather than restarting. That is the whole difference between
+    // motion that feels considered and motion that feels bolted on, and no
+    // amount of tuning durations gets there.
+    //
+    // Three springs, and everything picks one. Response is roughly "how long
+    // to settle"; damping below 1 overshoots, which is what reads as weight.
+
+    /// Controls answering the pointer: hover, press, cursor-driven state.
+    /// Fast and critically damped — a button that wobbles is a toy.
+    static var snappy: Animation? {
+        isReduced ? nil : .spring(response: 0.22, dampingFraction: 0.9)
+    }
+
+    /// Layout: things resizing, moving, swapping. Slower, because they are
+    /// bigger — motion that ignores size reads as everything weighing the
+    /// same.
+    static var smooth: Animation? {
+        isReduced ? nil : .spring(response: 0.36, dampingFraction: 0.86)
+    }
+
+    /// Things arriving or being caught. Loose enough to overshoot, which is
+    /// what gives them mass.
+    static var bouncy: Animation? {
+        isReduced ? nil : .spring(response: 0.34, dampingFraction: 0.68)
+    }
+
     /// A shelf arriving or leaving. Short — it appears mid-drag, and anything
     /// slower is in the way of what the user is actually doing.
-    static let appear: TimeInterval = 0.14
+    static let appear: TimeInterval = 0.16
     /// Growing between the collapsed card and the detail view.
-    static let resize: TimeInterval = 0.18
-    /// Sliding to or from a screen edge. A touch slower: it's a bigger
-    /// distance, and nobody is waiting on it.
-    static let dock: TimeInterval = 0.22
+    static let resize: TimeInterval = 0.3
+    /// Sliding to or from a screen edge.
+    static let dock: TimeInterval = 0.26
 
-    /// How small a shelf starts before it settles into place. Small enough to
-    /// read as arriving rather than as a zoom.
+    /// How small a shelf starts before it settles into place.
     static let appearScale: CGFloat = 0.94
+
+    /// A cubic curve that overshoots slightly before settling.
+    ///
+    /// AppKit window animation only takes a bezier, so it cannot have a real
+    /// spring — but control points beyond 1 do overshoot, which is close
+    /// enough that a window resizing under a springy card reads as one
+    /// movement rather than two systems disagreeing.
+    static var windowSpring: CAMediaTimingFunction {
+        CAMediaTimingFunction(controlPoints: 0.32, 1.45, 0.6, 1)
+    }
 
     /// Runs an AppKit animation at `duration`, or applies it instantly when
     /// motion is reduced.
     static func animate(
         _ duration: TimeInterval,
-        timing: CAMediaTimingFunctionName = .easeOut,
+        timing: CAMediaTimingFunction? = nil,
         _ body: (NSAnimationContext) -> Void,
         completion: (() -> Void)? = nil
     ) {
@@ -50,22 +95,16 @@ enum Motion {
 
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
-            context.timingFunction = CAMediaTimingFunction(name: timing)
+            context.timingFunction = timing ?? windowSpring
             body(context)
         } completionHandler: {
             completion?()
         }
     }
 
-    /// The SwiftUI counterpart, for content that moves inside a shelf.
-    static func swiftUI(_ duration: TimeInterval) -> Animation? {
-        isReduced ? nil : .easeOut(duration: duration)
-    }
-
-    /// A control acknowledging the pointer or a press. Very short: this has
-    /// to feel like the button responding, not like it animating.
+    /// Kept as the name the views already use for control-level motion.
     static var control: Animation? {
-        isReduced ? nil : .easeOut(duration: 0.11)
+        snappy
     }
 
     /// How long between one dropped item landing and the next.
@@ -83,15 +122,14 @@ enum Motion {
     /// How far the shelf gives when something lands on it.
     static let catchSquash: CGFloat = 0.972
 
-    /// The shelf settling after catching something. Loose enough to overshoot
-    /// slightly, which is what reads as weight.
+    /// The shelf settling after catching something.
     static var settle: Animation? {
-        isReduced ? nil : .spring(response: 0.3, dampingFraction: 0.52)
+        isReduced ? nil : .spring(response: 0.3, dampingFraction: 0.55)
     }
 
     /// Items arriving on and leaving a shelf. Slightly springy — things being
     /// dropped somewhere should feel like they landed.
     static var items: Animation? {
-        isReduced ? nil : .spring(response: 0.32, dampingFraction: 0.78)
+        bouncy
     }
 }
