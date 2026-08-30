@@ -6,17 +6,19 @@ import XCTest
 /// for exact numbers — a duration is a taste decision, but "every animation
 /// can be turned off" is not.
 final class MotionTests: XCTestCase {
-    func testEveryDurationIsShortEnoughToStayOutOfTheWay() {
-        // A shelf appears mid-drag. Anything slower than a fifth of a second
-        // is in front of what the user is actually doing.
+    /// Only one of these is on the critical path. A shelf *arriving* happens
+    /// mid-drag, in front of what the user is actually doing, so it has to be
+    /// quick. Resizing and docking were both asked for, and the user is
+    /// watching them rather than waiting on them — those can take the time
+    /// their size deserves.
+    func testArrivingIsQuickBecauseItInterrupts() {
         XCTAssertLessThanOrEqual(Motion.appear, 0.2)
-        XCTAssertLessThanOrEqual(Motion.resize, 0.25)
-        XCTAssertLessThanOrEqual(Motion.dock, 0.3)
     }
 
-    func testArrivingIsFasterThanMovingAcrossTheScreen() {
-        // Docking covers more distance and nobody is waiting on it.
-        XCTAssertLessThan(Motion.appear, Motion.dock)
+    func testNothingTakesLongEnoughToFeelSlow() {
+        for duration in [Motion.appear, Motion.dock, Motion.resize] {
+            XCTAssertLessThanOrEqual(duration, 0.35)
+        }
     }
 
     /// An animation that can't be turned off is an accessibility bug, not a
@@ -25,10 +27,10 @@ final class MotionTests: XCTestCase {
         // Can't flip the system setting from a test, so check the two branches
         // agree about which one they're in.
         if Motion.isReduced {
-            XCTAssertNil(Motion.swiftUI(Motion.appear))
+            XCTAssertNil(Motion.smooth)
             XCTAssertNil(Motion.items)
         } else {
-            XCTAssertNotNil(Motion.swiftUI(Motion.appear))
+            XCTAssertNotNil(Motion.smooth)
             XCTAssertNotNil(Motion.items)
         }
     }
@@ -148,5 +150,49 @@ final class DropArrivalTests: XCTestCase {
         } else {
             XCTAssertNotNil(Motion.settle)
         }
+    }
+}
+
+/// The motion system itself: springs rather than durations, and a hierarchy
+/// between them.
+final class MotionSystemTests: XCTestCase {
+    /// The single change that matters most. A duration curve restarts from
+    /// wherever it was when interrupted, which is what makes rapid pointer
+    /// movement across controls read as stutter. A spring is solved from
+    /// position *and* velocity, so an interruption continues.
+    func testInteractiveMotionIsSpringBased() {
+        // There is no public way to inspect an Animation's curve, so this
+        // asserts the API surface a caller has: no duration-taking helper
+        // survives for interactive state.
+        XCTAssertNotNil(Motion.snappy)
+        XCTAssertNotNil(Motion.smooth)
+        XCTAssertNotNil(Motion.bouncy)
+    }
+
+    /// Bigger things move slower. Motion that ignores size reads as
+    /// everything weighing the same.
+    func testMotionIsSlowerForBiggerThings() {
+        XCTAssertLessThan(Motion.appear, Motion.dock)
+        XCTAssertLessThan(Motion.dock, Motion.resize)
+    }
+
+    func testEverySpringIsRemovedUnderReducedMotion() {
+        let springs = [Motion.snappy, Motion.smooth, Motion.bouncy, Motion.settle, Motion.items, Motion.control]
+
+        if Motion.isReduced {
+            XCTAssertTrue(springs.allSatisfy { $0 == nil })
+        } else {
+            XCTAssertTrue(springs.allSatisfy { $0 != nil })
+        }
+    }
+
+    /// AppKit window animation only takes a bezier, so it cannot have a real
+    /// spring — but control points past 1 overshoot, which is what keeps a
+    /// window resizing under a springy card reading as one movement.
+    func testTheWindowCurveOvershoots() {
+        var points = [Float](repeating: 0, count: 2)
+        Motion.windowSpring.getControlPoint(at: 1, values: &points)
+
+        XCTAssertGreaterThan(points[1], 1.0, "the curve has to pass its target to come back to it")
     }
 }

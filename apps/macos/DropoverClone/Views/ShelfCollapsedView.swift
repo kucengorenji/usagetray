@@ -19,12 +19,15 @@ struct ShelfCollapsedView: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
+                // First in the stack, so it is drawn *behind* the corner
+                // buttons rather than over them.
+                ShelfGrabHandle()
+
                 HStack(alignment: .top) {
                     CircleGhostButton(systemName: "xmark", help: "Close shelf (hold ⌥ to empty it instead)", action: onCloseOrClear)
                     Spacer()
                     ShelfActionsMenu(shelf: shelf, hasItems: !items.isEmpty, actions: actions)
                 }
-                ShelfGrabHandle()
             }
             .padding(.horizontal, 10)
             .padding(.top, 10)

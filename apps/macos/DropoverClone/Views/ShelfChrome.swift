@@ -132,32 +132,42 @@ struct ShelfGrabHandle: View {
     @State private var isHovered = false
 
     /// How tall a strip across the top of the shelf drags the window.
+    private static let stripHeight: CGFloat = 30
+
+    /// How far the strip stops short of each side.
     ///
-    /// The draggable area used to be the visible capsule and nothing more —
-    /// 38x5 points, which is a smaller target than most cursors are precise
-    /// about. The grip is still what you *see*, but the whole strip either
-    /// side of it is what you can grab.
-    private static let grabStripHeight: CGFloat = 30
+    /// The close button and the actions menu live in those corners, and the
+    /// strip is drawn *behind* them — but a strip that reached the edges
+    /// would still swallow their clicks, which is exactly what widening it
+    /// did the first time. It stops clear of both.
+    private static let clearanceForCornerButtons: CGFloat =
+        ShelfMetrics.circleButtonDiameter + 18
 
     var body: some View {
-        Capsule()
-            .fill(Color.secondary.opacity(isHovered ? 0.65 : 0.35))
-            .frame(width: isHovered ? 48 : 38, height: 5)
-            .frame(maxWidth: .infinity)
-            .frame(height: Self.grabStripHeight)
-            .contentShape(Rectangle())
-            .background(WindowDragHandle())
-            .animation(Motion.control, value: isHovered)
-            .onHover { hovering in
-                isHovered = hovering
-                // An open hand says "this moves" before you commit to it.
-                if hovering {
-                    NSCursor.openHand.push()
-                } else {
-                    NSCursor.pop()
+        ZStack {
+            // The thing you actually grab. Nothing is drawn over it that can
+            // take a click.
+            WindowDragHandle()
+                .onHover { hovering in
+                    isHovered = hovering
+                    if hovering {
+                        NSCursor.openHand.push()
+                    } else {
+                        NSCursor.pop()
+                    }
                 }
-            }
-            .help("Drag to move the shelf")
+
+            // The thing you see. Decoration only — it must never intercept
+            // the press that starts the drag.
+            Capsule()
+                .fill(Color.primary.opacity(isHovered ? 0.45 : 0.22))
+                .frame(width: isHovered ? 52 : 40, height: 5)
+                .allowsHitTesting(false)
+        }
+        .frame(height: Self.stripHeight)
+        .padding(.horizontal, Self.clearanceForCornerButtons)
+        .animation(Motion.control, value: isHovered)
+        .help("Drag to move the shelf")
     }
 }
 

@@ -119,6 +119,31 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 
 Settings (Menu bar icon → Settings…) covers: Launch at Login, the hotkey combo (click Record, then press the combo you want), the menu bar and notch drop targets, permission status, shake enable/sensitivity, and where items get staged.
 
+## What's new in 3.6
+
+**The drag strip covered the buttons.** Widening it in 3.5 made it span the
+whole top of the shelf — and it was the last child of its stack, so it was
+drawn *over* the close button and the actions menu and swallowed their
+clicks. It sits behind them now and stops clear of both corners. Dragging
+also took two attempts, because the shelf is a nonactivating panel and the
+first click was spent making it key; the strip accepts the first mouse now.
+
+**Springs instead of durations, everywhere interactive.** This is most of why
+the app felt unfinished, and no amount of tuning durations would have fixed
+it. A duration curve can't be interrupted sensibly — move the pointer quickly
+across three buttons and each restarts its ease from wherever it was, which
+the eye reads as stutter. A spring is solved from position *and* velocity, so
+an interruption continues instead of restarting. Three springs now, and
+everything picks one.
+
+**Bigger things move slower.** Motion that ignores size makes everything feel
+like it weighs the same.
+
+**The card is one shape, not four properties.** Corner radius, border,
+shadow and lift each animated off their own trigger on their own curve, so
+expanding popped the corners part-way through and a drag recoloured the
+border before the lift caught up.
+
 ## What's new in 3.5
 
 Five things reported from actually using it:
