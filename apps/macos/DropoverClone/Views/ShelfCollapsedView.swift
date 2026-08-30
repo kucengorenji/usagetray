@@ -90,19 +90,23 @@ struct ShelfCollapsedView: View {
 
     private var emptyState: some View {
         VStack(spacing: 8) {
+            // Nothing here moves or grows.
+            //
+            // It used to scale 16% and shift 3pt down to "lean toward" the
+            // incoming file. Both are transforms — they change nothing about
+            // layout — so what they produced was an icon visibly sliding and
+            // growing while everything around it stayed put, which reads as
+            // a glitch rather than as a response. Same rule as the corner
+            // controls: the geometry holds still and the colour answers.
             Image(systemName: "arrow.down.doc.fill")
                 .font(.system(size: 30))
                 .foregroundColor(isDropTargeted ? .accentColor : .secondary.opacity(0.45))
-                // Leans toward the incoming file rather than only lighting
-                // up, so an empty shelf reads as reaching for the drop.
-                .scaleEffect(isDropTargeted ? 1.16 : 1)
-                .offset(y: isDropTargeted ? 3 : 0)
             Text(isDropTargeted ? "Drop it here" : "Drag & Drop")
                 .font(.system(size: 12, weight: .medium))
-                .foregroundColor(isDropTargeted ? .accentColor : .secondary)
+                .foregroundColor(isDropTargeted ? .accentColor : .secondary.opacity(0.8))
         }
         .padding(.bottom, 6)
-        .animation(Motion.items, value: isDropTargeted)
+        .animation(Motion.snappy, value: isDropTargeted)
     }
 
     /// The newest items fanned out, newest on top — and draggable as one

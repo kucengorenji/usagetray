@@ -95,13 +95,17 @@ enum ShelfMetrics {
 /// the button lighting up — which reads as a bug, because a control that
 /// moves when you approach it is one you have to aim at twice.
 struct ShelfCircleChrome<Content: View>: View {
-    @State private var isHovered = false
+    /// Passed in rather than detected here.
+    ///
+    /// A `Menu` wraps its label in an AppKit control that handles its own
+    /// mouse tracking, so a SwiftUI `.onHover` *inside* the label never
+    /// fires — which is exactly how the actions chevron lost its cursor
+    /// again after the chrome was unified. Detection has to happen at the
+    /// level that actually receives the pointer; only the appearance lives
+    /// here.
+    let isHovered: Bool
 
-    let content: Content
-
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
+    @ViewBuilder let content: Content
 
     var body: some View {
         content
@@ -120,16 +124,34 @@ struct ShelfCircleChrome<Content: View>: View {
             )
             .contentShape(Circle())
             .animation(Motion.snappy, value: isHovered)
-            .onHover { hovering in
-                isHovered = hovering
-                // On a panel that never takes focus, the cursor is the
-                // clearest signal a thing can be clicked.
-                if hovering {
-                    NSCursor.pointingHand.push()
-                } else {
-                    NSCursor.pop()
-                }
+    }
+}
+
+/// Tracks the pointer and sets the cursor.
+///
+/// Kept separate from the chrome above so it can be applied at whichever
+/// level actually sees the mouse — outside a `Menu`, on the `Button` itself
+/// for everything else.
+struct ShelfPointerTracking: ViewModifier {
+    @Binding var isHovered: Bool
+
+    func body(content: Content) -> some View {
+        content.onHover { hovering in
+            isHovered = hovering
+            // On a panel that never takes focus, the cursor is the clearest
+            // signal a thing can be clicked.
+            if hovering {
+                NSCursor.pointingHand.push()
+            } else {
+                NSCursor.pop()
             }
+        }
+    }
+}
+
+extension View {
+    func shelfPointer(_ isHovered: Binding<Bool>) -> some View {
+        modifier(ShelfPointerTracking(isHovered: isHovered))
     }
 }
 
@@ -140,26 +162,10 @@ struct ShelfCircleChrome<Content: View>: View {
 /// arrives is one you end up aiming at twice, and it is not how any native
 /// Mac control behaves.
 struct ShelfControlStyle: ButtonStyle {
-    @State private var isHovered = false
-
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(pressedOrHoveredOpacity(configuration.isPressed))
+            .opacity(configuration.isPressed ? 0.5 : 1)
             .animation(Motion.snappy, value: configuration.isPressed)
-            .animation(Motion.snappy, value: isHovered)
-            .onHover { hovering in
-                isHovered = hovering
-                if hovering {
-                    NSCursor.pointingHand.push()
-                } else {
-                    NSCursor.pop()
-                }
-            }
-    }
-
-    private func pressedOrHoveredOpacity(_ isPressed: Bool) -> Double {
-        if isPressed { return 0.5 }
-        return isHovered ? 1 : 0.72
     }
 }
 
@@ -169,13 +175,16 @@ struct CircleGhostButton: View {
     let help: String
     let action: () -> Void
 
+    @State private var isHovered = false
+
     var body: some View {
         Button(action: action) {
-            ShelfCircleChrome {
+            ShelfCircleChrome(isHovered: isHovered) {
                 Image(systemName: systemName)
             }
         }
         .buttonStyle(ShelfControlStyle())
+        .shelfPointer($isHovered)
         .help(help)
     }
 }

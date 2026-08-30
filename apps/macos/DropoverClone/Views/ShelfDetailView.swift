@@ -8,6 +8,7 @@ struct ShelfDetailView: View {
     let isDropTargeted: Bool
     let actions: ShelfActions
     @Binding var isEditingName: Bool
+    @State private var hoveredMode: ShelfViewMode?
     /// Built per item by `ShelfView`, which owns the selection and the
     /// actions that touch the store.
     let callbacks: (ShelfItem) -> ShelfItemCallbacks
@@ -95,7 +96,7 @@ struct ShelfDetailView: View {
             // when it is the mode in use. Selected reads as *lit*, not as
             // filled with accent colour — a bold blue disc in the header
             // pulled the eye away from the items, which are the point.
-            ShelfCircleChrome {
+            ShelfCircleChrome(isHovered: hoveredMode == mode) {
                 Image(systemName: systemName)
             }
             .overlay(
@@ -105,6 +106,10 @@ struct ShelfDetailView: View {
             )
         }
         .buttonStyle(ShelfControlStyle())
+        .shelfPointer(Binding(
+            get: { hoveredMode == mode },
+            set: { hoveredMode = $0 ? mode : nil }
+        ))
         .help(help)
     }
 
