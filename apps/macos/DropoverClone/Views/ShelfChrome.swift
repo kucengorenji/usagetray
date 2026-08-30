@@ -100,20 +100,16 @@ enum ShelfMetrics {
 /// glyph off centre, so the icon appeared to shift and resize rather than
 /// the button lighting up — which reads as a bug, because a control that
 /// moves when you approach it is one you have to aim at twice.
-struct ShelfCircleChrome<Content: View>: View {
+struct ShelfCircleChrome: ViewModifier {
     /// Passed in rather than detected here.
     ///
     /// A `Menu` wraps its label in an AppKit control that handles its own
     /// mouse tracking, so a SwiftUI `.onHover` *inside* the label never
-    /// fires — which is exactly how the actions chevron lost its cursor
-    /// again after the chrome was unified. Detection has to happen at the
-    /// level that actually receives the pointer; only the appearance lives
-    /// here.
+    /// fires. Detection has to happen at the level that actually receives
+    /// the pointer; only the appearance lives here.
     let isHovered: Bool
 
-    @ViewBuilder let content: Content
-
-    var body: some View {
+    func body(content: Content) -> some View {
         content
             .font(.system(size: 11, weight: .semibold))
             .foregroundColor(.primary.opacity(isHovered ? 0.95 : 0.6))
@@ -130,6 +126,24 @@ struct ShelfCircleChrome<Content: View>: View {
             )
             .contentShape(Circle())
             .animation(Motion.snappy, value: isHovered)
+    }
+}
+
+extension View {
+    /// The round chrome a shelf's corner controls wear.
+    ///
+    /// A modifier rather than a container, because *where* it is applied has
+    /// to differ per control and only the caller knows which. On a `Button`
+    /// it wraps the glyph inside the label; on a `Menu` it has to go
+    /// **outside** the whole thing — a borderless-button Menu lays its label
+    /// out itself and a background drawn inside it never appears at all.
+    ///
+    /// That is not a guess: it was written down when this was first built,
+    /// then broken by folding the circle into a shared container view, which
+    /// left the actions chevron with no circle and, with nothing to give it
+    /// a size, no alignment with the close button opposite either.
+    func shelfCircleChrome(isHovered: Bool) -> some View {
+        modifier(ShelfCircleChrome(isHovered: isHovered))
     }
 }
 
@@ -185,9 +199,8 @@ struct CircleGhostButton: View {
 
     var body: some View {
         Button(action: action) {
-            ShelfCircleChrome(isHovered: isHovered) {
-                Image(systemName: systemName)
-            }
+            Image(systemName: systemName)
+                .shelfCircleChrome(isHovered: isHovered)
         }
         .buttonStyle(ShelfControlStyle())
         .shelfPointer($isHovered)

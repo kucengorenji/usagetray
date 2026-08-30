@@ -96,14 +96,13 @@ struct ShelfDetailView: View {
             // when it is the mode in use. Selected reads as *lit*, not as
             // filled with accent colour — a bold blue disc in the header
             // pulled the eye away from the items, which are the point.
-            ShelfCircleChrome(isHovered: hoveredMode == mode) {
-                Image(systemName: systemName)
-            }
-            .overlay(
-                Circle()
-                    .strokeBorder(Color.white.opacity(shelf.viewMode == mode ? 0.32 : 0), lineWidth: 1)
-                    .animation(Motion.snappy, value: shelf.viewMode)
-            )
+            Image(systemName: systemName)
+                .shelfCircleChrome(isHovered: hoveredMode == mode)
+                .overlay(
+                    Circle()
+                        .strokeBorder(Color.white.opacity(shelf.viewMode == mode ? 0.32 : 0), lineWidth: 1)
+                        .animation(Motion.snappy, value: shelf.viewMode)
+                )
         }
         .buttonStyle(ShelfControlStyle())
         .shelfPointer(Binding(
