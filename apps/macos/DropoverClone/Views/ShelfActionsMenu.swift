@@ -16,6 +16,8 @@ struct ShelfActions {
 }
 
 struct ShelfActionsMenu: View {
+    @State private var isHovered = false
+
     @ObservedObject var shelf: ManagedShelf
     let hasItems: Bool
     let actions: ShelfActions
@@ -72,13 +74,17 @@ struct ShelfActionsMenu: View {
             // the cursor and the hover fill — so the chevron behaves exactly
             // like the close button opposite it, despite a Menu not being
             // able to use a ButtonStyle.
-            ShelfCircleChrome {
+            ShelfCircleChrome(isHovered: isHovered) {
                 Image(systemName: "chevron.down")
             }
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+        // Outside the Menu, not inside its label: a Menu wraps its label in
+        // an AppKit control that does its own mouse tracking, so a SwiftUI
+        // .onHover in there never fires at all.
+        .shelfPointer($isHovered)
         .help("Shelf actions")
     }
 }
