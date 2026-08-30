@@ -14,19 +14,18 @@ struct ShelfDetailView: View {
 
     private static let gridColumns = [GridItem(.adaptive(minimum: 104), spacing: 8)]
 
-    /// Arriving items drop in from just above their place in the list, the
-    /// same gesture the collapsed pile uses — a shelf that catches things
-    /// one way when it is small and another way when it is open reads as two
-    /// different shelves.
+    /// Arriving items rise into place from below, the same gesture the
+    /// collapsed pile uses — a shelf that catches things one way when it is
+    /// small and another way when it is open reads as two different shelves.
     ///
-    /// Leaving is quieter: removing something shouldn't be as loud as adding
-    /// it.
+    /// Leaving is quieter than arriving: taking something away shouldn't be
+    /// as loud as adding it.
     private static var itemArrival: AnyTransition {
         .asymmetric(
-            insertion: .scale(scale: 0.9)
+            insertion: .offset(y: 16)
                 .combined(with: .opacity)
-                .combined(with: .offset(y: -10)),
-            removal: .scale(scale: 0.94).combined(with: .opacity)
+                .combined(with: .scale(scale: 0.94)),
+            removal: .offset(y: 8).combined(with: .opacity)
         )
     }
 

@@ -238,6 +238,11 @@ struct ShelfView: View {
     private func handleIncomingDrop(providers: [NSItemProvider]) {
         shelf.pendingDropCount += 1
         ShelfDropLoader.loadItems(from: providers) { items in
+            // Start every preview now, not when each item comes into view.
+            // By the time an item slides in, its picture is usually already
+            // resolved — which is what removes the "generic icon, then the
+            // real one pops in later" entirely in the common case.
+            ThumbnailCache.shared.prewarm(items, displaySize: 50)
             addInSequence(items)
         }
     }
@@ -258,7 +263,6 @@ struct ShelfView: View {
         }
 
         store.add(next)
-        noteCatch()
 
         let rest = Array(remaining.dropFirst())
         guard !rest.isEmpty else {
@@ -281,10 +285,9 @@ struct ShelfView: View {
         }
     }
 
-    /// Nothing to do here any more: the give now belongs to whatever is
-    /// holding the items, so the shelf's frame — and the buttons in its
-    /// corners — stay exactly where they are.
-    private func noteCatch() {}
+    // Nothing to do here any more: the give now belongs to whatever is
+    // holding the items, so the shelf's frame — and the buttons in its
+    // corners — stay exactly where they are.
 
     /// Cmd/Shift-click semantics, matching Finder: plain click replaces the
     /// selection with just this item; Cmd-click toggles it without touching
