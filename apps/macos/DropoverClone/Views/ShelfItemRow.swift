@@ -16,10 +16,7 @@ struct ShelfItemRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(nsImage: item.icon)
-                .resizable().scaledToFit()
-                .frame(width: 28, height: 28)
-                .cornerRadius(4)
+            ShelfItemThumbnail(item: item, size: 28, cornerRadius: 4)
 
             VStack(alignment: .leading, spacing: 2) {
                 if isRenaming {

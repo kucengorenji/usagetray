@@ -33,12 +33,14 @@ final class ShelfStore: ObservableObject {
     func remove(_ item: ShelfItem) {
         items.removeAll { $0.id == item.id }
         ShelfStagingService.shared.removeStaged(itemID: item.id)
+        Task { @MainActor in ThumbnailCache.shared.forget(item.id) }
         persist()
     }
 
     func clear() {
         for item in items {
             ShelfStagingService.shared.removeStaged(itemID: item.id)
+            Task { @MainActor [id = item.id] in ThumbnailCache.shared.forget(id) }
         }
         items.removeAll()
         persist()

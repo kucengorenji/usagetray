@@ -119,6 +119,28 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 
 Settings (Menu bar icon → Settings…) covers: Launch at Login, the hotkey combo (click Record, then press the combo you want), the menu bar and notch drop targets, permission status, shake enable/sensitivity, and where items get staged.
 
+## What's new in 3.7
+
+**Dropped items looked rough for a moment, then sharpened.** Two causes, both
+in the same line of code.
+
+The view drew `Image(nsImage: item.icon)`, and `icon` is a *computed*
+property: for an image it ran `NSImage(contentsOf:)` — a disk read and a
+decode — and for a file it asked `NSWorkspace` for a fresh icon. Every time
+the body evaluated, which during a spring animation is **every frame**. What
+you saw was AppKit drawing whichever representation happened to be ready,
+usually a small one magnified, until the animation stopped and one last
+render had time to resolve the full-resolution version.
+
+The arrival transition then scales the item up from 0.6, and Core Animation
+magnifies the bitmap it already has rather than redrawing at each size — so
+even a correct image is soft while it grows.
+
+Items are now resolved **once** and held, and rendered at twice their display
+size so the growth has pixels to magnify. And since the work happens once,
+it can afford to be better work: files get a real **Quick Look preview** of
+their contents where one exists, instead of a generic document icon.
+
 ## What's new in 3.6
 
 **The drag strip covered the buttons.** Widening it in 3.5 made it span the

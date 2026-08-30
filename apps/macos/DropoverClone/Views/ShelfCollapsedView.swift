@@ -82,10 +82,7 @@ struct ShelfCollapsedView: View {
     private var itemStack: some View {
         ZStack {
             ForEach(Array(items.suffix(3).enumerated()), id: \.element.id) { index, item in
-                Image(nsImage: item.icon)
-                    .resizable().scaledToFit()
-                    .frame(width: 50, height: 50)
-                    .cornerRadius(6)
+                ShelfItemThumbnail(item: item, size: 50)
                     .shadow(color: .black.opacity(0.16), radius: 3, y: 1)
                     .rotationEffect(.degrees(Double(index - 1) * 6))
                     .offset(x: CGFloat(index - 1) * 15, y: CGFloat(1 - index) * 2)
