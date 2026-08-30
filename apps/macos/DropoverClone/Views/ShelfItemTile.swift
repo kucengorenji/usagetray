@@ -18,7 +18,7 @@ struct ShelfItemTile: View {
     var body: some View {
         VStack(spacing: 6) {
             ZStack(alignment: .topTrailing) {
-                ShelfItemThumbnail(item: item, size: 52, cornerRadius: 5)
+                ShelfItemThumbnail(item: item, size: 52, cornerRadius: 5, fills: true)
                     .frame(maxWidth: .infinity)
 
                 if isHovered {

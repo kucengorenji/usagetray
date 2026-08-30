@@ -110,7 +110,7 @@ struct ShelfCollapsedView: View {
     private var itemStack: some View {
         ZStack {
             ForEach(Array(items.suffix(3).enumerated()), id: \.element.id) { index, item in
-                ShelfItemThumbnail(item: item, size: 50)
+                ShelfItemThumbnail(item: item, size: 50, fills: true)
                     // Lighter and wider than before: a heavy shadow on a
                     // tight fan turned three documents into one dark blob.
                     .shadow(color: .black.opacity(0.10), radius: 2.5, y: 1)
