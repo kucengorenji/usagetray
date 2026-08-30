@@ -119,6 +119,28 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 
 Settings (Menu bar icon → Settings…) covers: Launch at Login, the hotkey combo (click Record, then press the combo you want), the menu bar and notch drop targets, permission status, shake enable/sensitivity, and where items get staged.
 
+## What's new in 4.0
+
+The drop, watched frame by frame against the real thing. Three faults, and
+they compounded into exactly the sequence you'd notice: pause, item appears,
+icon changes by itself later.
+
+- **Items entered from above.** They should rise into the shelf from below —
+  you're putting something *onto* a surface, and things that land on one
+  arrive at it rather than descending onto it. Flipped, in both the collapsed
+  pile and the detail view.
+- **There was a dead moment after letting go.** Reading a drop is
+  asynchronous, and since the card stopped lifting in 3.8 nothing at all
+  happened between the release and the item appearing. The drop border now
+  stays lit until what you dropped is actually there, so the gesture is
+  continuous.
+- **The icon changed by itself, later.** An item appeared with a generic
+  glyph and the real preview replaced it with no animation whenever it
+  finished — which reads as the icon changing at random, because what
+  triggers it is a background thumbnail, not anything you did. Previews are
+  now started the moment a drop is read, the placeholder is the file's own
+  icon rather than a generic glyph, and the two crossfade.
+
 ## What's new in 3.9
 
 Held next to the real Dropover, two things gave this away — and neither was

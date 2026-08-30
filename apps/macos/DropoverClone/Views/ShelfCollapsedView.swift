@@ -21,23 +21,26 @@ struct ShelfCollapsedView: View {
 
     /// How an item joins the pile.
     ///
-    /// Restrained on purpose. The first version came in from 46pt away,
-    /// turned 14° and scaled from 0.55 — which is a web animation: it draws
-    /// attention to the transition rather than to the thing that arrived.
-    /// AppKit's own insertions are quick, small, and mostly a fade with a
-    /// little scale; the movement exists to say *where the thing came from*,
-    /// not to perform.
+    /// **Upward, from below the pile.** It used to come down from above,
+    /// which is backwards: you are putting something *onto* a shelf, and
+    /// things that land on a surface arrive at it, they don't descend onto
+    /// it from off-screen. Rising into place is also what the real Dropover
+    /// does, and side by side it is the difference between an item appearing
+    /// and an item being *put there*.
     ///
-    /// So: a short fall from just above its resting place, and a scale close
-    /// enough to 1 that it reads as settling rather than growing. No
-    /// rotation — the pile's fan is a layout, and an item spinning into it
-    /// fights that.
+    /// Restrained otherwise. An earlier version came in from 46pt away,
+    /// turned 14° and scaled from 0.55, which draws attention to the
+    /// transition rather than to what arrived. AppKit's own insertions are
+    /// quick and small: the movement says where a thing came from, it
+    /// doesn't perform.
     private static var insertion: AnyTransition {
         .asymmetric(
-            insertion: .scale(scale: 0.88)
+            insertion: .offset(y: 22)
                 .combined(with: .opacity)
-                .combined(with: .offset(y: -16)),
-            removal: .scale(scale: 0.92).combined(with: .opacity)
+                .combined(with: .scale(scale: 0.9)),
+            // Leaving is quieter than arriving, and goes back the way it
+            // came rather than inventing a second direction.
+            removal: .offset(y: 10).combined(with: .opacity)
         )
     }
 

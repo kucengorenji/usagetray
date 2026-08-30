@@ -28,22 +28,32 @@ struct ShelfItemThumbnail: View {
     @State private var image: NSImage?
 
     var body: some View {
-        Group {
+        ZStack {
+            // The cheap icon, there from the very first frame so an item
+            // never appears as an empty square.
+            Image(nsImage: ThumbnailCache.shared.placeholder(for: item))
+                .resizable()
+                .scaledToFit()
+                .opacity(image == nil ? 1 : 0)
+
+            // The real preview, once it exists.
             if let image {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFit()
-            } else {
-                // Never an empty frame: the cheap icon is there from the
-                // first render, and the real preview replaces it when it
-                // arrives.
-                Image(nsImage: ThumbnailCache.shared.placeholder(for: item))
-                    .resizable()
-                    .scaledToFit()
+                    .transition(.opacity)
             }
         }
         .frame(width: size, height: size)
         .cornerRadius(cornerRadius)
+        // Crossfaded rather than swapped.
+        //
+        // The preview used to replace the placeholder with no animation at
+        // all, so an item appeared with a generic icon and then the picture
+        // *popped* in some time later — which reads as the icon changing by
+        // itself, seemingly at random, because what triggers it is a
+        // background thumbnail finishing rather than anything the user did.
+        .animation(Motion.smooth, value: image == nil)
         .task(id: item.id) {
             image = await ThumbnailCache.shared.thumbnail(for: item, displaySize: size)
         }
@@ -68,7 +78,25 @@ final class ThumbnailCache {
         if let cached = cache[item.id] {
             return cached
         }
+        // The file's own icon, not a generic glyph. It is cheap and
+        // synchronous, and it already looks like the thing — so when the
+        // Quick Look preview crossfades in over it, the change is a picture
+        // sharpening rather than one image becoming a different one.
+        if let url = item.resolvedURL, item.type == .file || item.type == .image {
+            return NSWorkspace.shared.icon(forFile: url.path)
+        }
         return Self.symbol(for: item)
+    }
+
+    /// Starts resolving an item's preview without waiting for it to be shown.
+    ///
+    /// Called as a drop is being added, so by the time the item slides into
+    /// view its real picture is usually already there and no crossfade is
+    /// needed at all.
+    func prewarm(_ items: [ShelfItem], displaySize: CGFloat) {
+        for item in items where cache[item.id] == nil {
+            Task { _ = await thumbnail(for: item, displaySize: displaySize) }
+        }
     }
 
     /// The real thing: a Quick Look preview of the file's contents where one

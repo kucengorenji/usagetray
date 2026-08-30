@@ -116,7 +116,7 @@ enum Motion {
     /// Five files dropped together used to be added in a single runloop turn,
     /// so they all appeared in the same frame — one lump rather than a
     /// handful of things arriving. A short gap turns that into a cascade.
-    static let arrivalStagger: TimeInterval = 0.045
+    static let arrivalStagger: TimeInterval = 0.035
 
     /// Past this many, the rest arrive together. A fifty-file drop taking two
     /// seconds to finish landing would be a worse problem than the one the
