@@ -91,19 +91,18 @@ struct ShelfDetailView: View {
 
     private func viewModeButton(_ mode: ShelfViewMode, systemName: String, help: String) -> some View {
         Button { shelf.viewMode = mode } label: {
-            Image(systemName: systemName)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(.primary.opacity(shelf.viewMode == mode ? 0.95 : 0.55))
-                .frame(width: ShelfMetrics.circleButtonDiameter, height: ShelfMetrics.circleButtonDiameter)
-                // Selected reads as *lit*, not as filled with accent colour.
-                // A bold blue disc in the header pulled the eye away from the
-                // items, which are what the view is for.
-                .background(
-                    Circle()
-                        .fill(Color.white.opacity(shelf.viewMode == mode ? 0.16 : 0.06))
-                        .overlay(Circle().strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5))
-                )
-                .contentShape(Circle())
+            // Same chrome as every other corner control, plus a lit ring
+            // when it is the mode in use. Selected reads as *lit*, not as
+            // filled with accent colour — a bold blue disc in the header
+            // pulled the eye away from the items, which are the point.
+            ShelfCircleChrome {
+                Image(systemName: systemName)
+            }
+            .overlay(
+                Circle()
+                    .strokeBorder(Color.white.opacity(shelf.viewMode == mode ? 0.32 : 0), lineWidth: 1)
+                    .animation(Motion.snappy, value: shelf.viewMode)
+            )
         }
         .buttonStyle(ShelfControlStyle())
         .help(help)

@@ -79,55 +79,51 @@ enum ShelfMetrics {
     }
 }
 
-extension View {
-    /// The circular, low-contrast chrome Dropover uses for the shelf's own
-    /// controls. A modifier rather than a `ButtonStyle` so `Menu` labels can
-    /// wear it too.
-    func circleGhostChrome() -> some View {
-        font(.system(size: 12, weight: .semibold))
-            .foregroundColor(.primary.opacity(0.62))
+/// The round control in a shelf's corner: close, the actions chevron, the
+/// grid and list switches.
+///
+/// One component rather than a modifier each of them composes, because they
+/// were each building their own circle and each answering the pointer
+/// slightly differently — and a `Menu` cannot use a `ButtonStyle` at all,
+/// which is why the chevron ended up with no cursor while the close button
+/// beside it had one.
+///
+/// **Nothing here scales.** Hover feedback used to grow the control 5%,
+/// which is a web habit: AppKit controls answer the pointer by changing
+/// their *fill*, not their size. On a `Menu` the growth also nudged the
+/// glyph off centre, so the icon appeared to shift and resize rather than
+/// the button lighting up — which reads as a bug, because a control that
+/// moves when you approach it is one you have to aim at twice.
+struct ShelfCircleChrome<Content: View>: View {
+    @State private var isHovered = false
+
+    let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundColor(.primary.opacity(isHovered ? 0.95 : 0.6))
             .frame(width: ShelfMetrics.circleButtonDiameter, height: ShelfMetrics.circleButtonDiameter)
             .background(
                 Circle()
-                    .fill(Color.black.opacity(0.22))
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5))
+                    .fill(Color.black.opacity(isHovered ? 0.34 : 0.22))
+                    .overlay(
+                        Circle().strokeBorder(
+                            Color.white.opacity(isHovered ? 0.18 : 0.08),
+                            lineWidth: 0.5
+                        )
+                    )
             )
             .contentShape(Circle())
-    }
-}
-
-/// The press-and-hover behaviour every control on a shelf shares.
-///
-/// Nothing here had any: `.buttonStyle(.plain)` throughout, so a button gave
-/// no sign it was under the pointer and none that it had been pressed. On a
-/// floating panel that never takes focus, that feedback is the only thing
-/// telling you the click landed.
-///
-/// Deliberately restrained. The shelf appears mid-drag over whatever the
-/// user is really doing, so its controls should acknowledge a press, not
-/// perform.
-struct ShelfControlStyle: ButtonStyle {
-    /// Filled controls dim on press; ghost ones brighten. Same gesture,
-    /// opposite direction, because they start at opposite weights.
-    var isFilled = false
-
-    @State private var isHovered = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            // 1.08 was enough to nudge neighbouring chrome around. A
-            // control should acknowledge the pointer without disturbing what
-            // is next to it.
-            .scaleEffect(configuration.isPressed ? 0.93 : (isHovered ? 1.05 : 1))
-            .opacity(pressedOpacity(configuration.isPressed))
-            .animation(Motion.control, value: configuration.isPressed)
-            .animation(Motion.control, value: isHovered)
-            .contentShape(Rectangle())
+            .animation(Motion.snappy, value: isHovered)
             .onHover { hovering in
                 isHovered = hovering
-                // These are buttons on a panel that never takes focus, so
-                // the cursor is the clearest signal they can be clicked at
-                // all. There was none before.
+                // On a panel that never takes focus, the cursor is the
+                // clearest signal a thing can be clicked.
                 if hovering {
                     NSCursor.pointingHand.push()
                 } else {
@@ -135,29 +131,21 @@ struct ShelfControlStyle: ButtonStyle {
                 }
             }
     }
-
-    private func pressedOpacity(_ isPressed: Bool) -> Double {
-        if isPressed {
-            return isFilled ? 0.65 : 0.55
-        }
-        return isHovered ? 1 : 0.82
-    }
 }
 
-/// The pointer feedback every round control on a shelf shares.
+/// Press feedback for the shelf's smaller controls — the ones on items
+/// rather than in the corners: a dip and a cursor, never a resize.
 ///
-/// A `Menu` is not a `Button`, so `ShelfControlStyle` never touched the
-/// actions chevron — and it was the one control on the shelf with no cursor
-/// and no reaction to the pointer at all, while the close button beside it
-/// had both. Split out as a modifier so anything can wear it, whatever it
-/// happens to be built from.
-struct ShelfControlHover: ViewModifier {
+/// Nothing scales here either. A control that grows when the pointer
+/// arrives is one you end up aiming at twice, and it is not how any native
+/// Mac control behaves.
+struct ShelfControlStyle: ButtonStyle {
     @State private var isHovered = false
 
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(isHovered ? 1.05 : 1)
-            .opacity(isHovered ? 1 : 0.82)
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(pressedOrHoveredOpacity(configuration.isPressed))
+            .animation(Motion.snappy, value: configuration.isPressed)
             .animation(Motion.snappy, value: isHovered)
             .onHover { hovering in
                 isHovered = hovering
@@ -168,11 +156,10 @@ struct ShelfControlHover: ViewModifier {
                 }
             }
     }
-}
 
-extension View {
-    func shelfControlHover() -> some View {
-        modifier(ShelfControlHover())
+    private func pressedOrHoveredOpacity(_ isPressed: Bool) -> Double {
+        if isPressed { return 0.5 }
+        return isHovered ? 1 : 0.72
     }
 }
 
@@ -184,10 +171,11 @@ struct CircleGhostButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemName)
-                .circleGhostChrome()
+            ShelfCircleChrome {
+                Image(systemName: systemName)
+            }
         }
-        .buttonStyle(ShelfControlStyle(isFilled: true))
+        .buttonStyle(ShelfControlStyle())
         .help(help)
     }
 }
@@ -243,6 +231,8 @@ struct ShelfGrabHandle: View {
 
 /// The footer pill that expands the shelf into its detail view.
 struct ShelfSummaryPill: View {
+    @State private var isHovered = false
+
     let title: String
     let action: () -> Void
 
@@ -263,12 +253,22 @@ struct ShelfSummaryPill: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 9, weight: .bold))
             }
-            .foregroundColor(.secondary)
+            .foregroundColor(.primary.opacity(isHovered ? 0.9 : 0.6))
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
-            .background(Capsule().fill(Color.primary.opacity(0.06)))
+            .background(Capsule().fill(Color.white.opacity(isHovered ? 0.14 : 0.07)))
+            .contentShape(Capsule())
+            .animation(Motion.snappy, value: isHovered)
+            .onHover { hovering in
+                isHovered = hovering
+                if hovering {
+                    NSCursor.pointingHand.push()
+                } else {
+                    NSCursor.pop()
+                }
+            }
         }
-        .buttonStyle(ShelfControlStyle(isFilled: true))
+        .buttonStyle(ShelfControlStyle())
         .help("Show every item")
     }
 }
