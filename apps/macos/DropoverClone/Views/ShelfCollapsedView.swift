@@ -7,29 +7,6 @@ import SwiftUI
 /// This is what Dropover shows while you're still collecting things — the
 /// full list is a deliberate second step, not the default view.
 struct ShelfCollapsedView: View {
-    /// Set for a moment as an item lands, so the pile compresses under it.
-    @State private var landing = false
-
-    /// How an item joins the pile.
-    ///
-    /// It comes from above and outside the card, turned further than the fan
-    /// it is joining, and straightens as it settles — the shape of something
-    /// being dropped onto a stack rather than fading into existence in the
-    /// middle of one. Leaving is quieter: it shrinks away without the
-    /// theatre, because removing something shouldn't be as loud as adding it.
-    private static var insertion: AnyTransition {
-        .asymmetric(
-            insertion: .scale(scale: 0.55)
-                .combined(with: .opacity)
-                .combined(with: .offset(x: 10, y: -46))
-                .combined(with: .modifier(
-                    active: TiltedArrival(degrees: -14),
-                    identity: TiltedArrival(degrees: 0)
-                )),
-            removal: .scale(scale: 0.82).combined(with: .opacity)
-        )
-    }
-
     @ObservedObject var shelf: ManagedShelf
     let items: [ShelfItem]
     let isDropTargeted: Bool
@@ -38,6 +15,31 @@ struct ShelfCollapsedView: View {
     /// (Dropover's Tip #13).
     let onCloseOrClear: () -> Void
     let onDragStarted: () -> Void
+
+    /// Set for a moment as an item lands, so the pile compresses under it.
+    @State private var landing = false
+
+    /// How an item joins the pile.
+    ///
+    /// Restrained on purpose. The first version came in from 46pt away,
+    /// turned 14° and scaled from 0.55 — which is a web animation: it draws
+    /// attention to the transition rather than to the thing that arrived.
+    /// AppKit's own insertions are quick, small, and mostly a fade with a
+    /// little scale; the movement exists to say *where the thing came from*,
+    /// not to perform.
+    ///
+    /// So: a short fall from just above its resting place, and a scale close
+    /// enough to 1 that it reads as settling rather than growing. No
+    /// rotation — the pile's fan is a layout, and an item spinning into it
+    /// fights that.
+    private static var insertion: AnyTransition {
+        .asymmetric(
+            insertion: .scale(scale: 0.88)
+                .combined(with: .opacity)
+                .combined(with: .offset(y: -16)),
+            removal: .scale(scale: 0.92).combined(with: .opacity)
+        )
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -106,9 +108,11 @@ struct ShelfCollapsedView: View {
         ZStack {
             ForEach(Array(items.suffix(3).enumerated()), id: \.element.id) { index, item in
                 ShelfItemThumbnail(item: item, size: 50)
-                    .shadow(color: .black.opacity(0.16), radius: 3, y: 1)
-                    .rotationEffect(.degrees(Double(index - 1) * 6))
-                    .offset(x: CGFloat(index - 1) * 15, y: CGFloat(1 - index) * 2)
+                    // Lighter and wider than before: a heavy shadow on a
+                    // tight fan turned three documents into one dark blob.
+                    .shadow(color: .black.opacity(0.10), radius: 2.5, y: 1)
+                    .rotationEffect(.degrees(Double(index - 1) * 8))
+                    .offset(x: CGFloat(index - 1) * 18, y: CGFloat(1 - index) * 3)
                     .zIndex(Double(index))
                     .transition(Self.insertion)
             }
@@ -117,7 +121,7 @@ struct ShelfCollapsedView: View {
         // The stack gives under what lands on it. The card can't — moving it
         // would shuffle the buttons in its corners — but the pile itself is
         // exactly the thing that should take the weight.
-        .scaleEffect(landing ? 0.93 : 1)
+        .scaleEffect(landing ? 0.965 : 1)
         .animation(Motion.items, value: items.map(\.id))
         .animation(Motion.settle, value: landing)
         .onChange(of: items.count) { _ in
@@ -132,14 +136,5 @@ struct ShelfCollapsedView: View {
             return ShelfItemDrag.zipProvider(for: items, shelfName: shelf.name)
         }
         .help("Drag to take the whole shelf as one zip")
-    }
-}
-
-/// The extra turn an arriving item carries, straightening as it lands.
-private struct TiltedArrival: ViewModifier {
-    let degrees: Double
-
-    func body(content: Content) -> some View {
-        content.rotationEffect(.degrees(degrees))
     }
 }

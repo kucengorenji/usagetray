@@ -49,35 +49,6 @@ struct ShelfView: View {
     // here" without moving anything the user might be aiming at. What gives
     // under a landing item is the item stack inside, not the frame.
 
-    /// Resting shadow, deeper while a drag is over the shelf. A shelf that
-    /// floats above the desktop should read as floating even when nothing is
-    /// happening to it.
-    private var shadowOpacity: Double {
-        isDropTargeted ? 0.3 : 0.16
-    }
-
-    private var shadowRadius: CGFloat {
-        isDropTargeted ? 22 : 11
-    }
-
-    private var shadowOffset: CGFloat {
-        isDropTargeted ? 7 : 4
-    }
-
-    /// A drop in progress always wins the border — it is momentary and it
-    /// is feedback. The shelf's own colour holds it the rest of the time.
-    private var borderColour: Color {
-        if isDropTargeted { return .accentColor }
-        return shelf.colour.isTinted ? shelf.colour.tint : Color.primary.opacity(0.08)
-    }
-
-    private var borderWidth: CGFloat {
-        // Carrying the whole "this will land here" message on its own now
-        // that the card no longer lifts, so it is drawn a little heavier.
-        if isDropTargeted { return 2.5 }
-        return shelf.colour.isTinted ? 2 : 1
-    }
-
     private var cornerRadius: CGFloat {
         ShelfMetrics.cornerRadius(expanded: shelf.isExpanded)
     }
@@ -132,41 +103,11 @@ struct ShelfView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(VisualEffectBackground(cornerRadius: cornerRadius))
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        // A hairline of light along the top edge, the way a real pane of
-        // glass catches it. Without it the card's edge dissolves into
-        // whatever is behind it.
-        .overlay(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.28), Color.white.opacity(0.04)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 0.5
-                )
-                .blendMode(.plusLighter)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(borderColour, lineWidth: borderWidth)
-        )
-        // The border is the shelf's answer to "will this land here?", so it
-        // has to arrive quickly — but snapping between two colours mid-drag
-        // reads as a flicker rather than as feedback.
-        // The card lifts to meet a drag rather than only changing colour —
-        // a target that rises is an invitation; a border that changes hue is
-        // a status light.
-
-        // The shelf's shadow, drawn here rather than by AppKit: it can be
-        // animated, it costs nothing per frame, and it has somewhere to go
-        // now that the window reserves a margin for it.
-        .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, y: shadowOffset)
-        // The margin the shadow and the lift live in. Without it both were
-        // drawn and then clipped away by the window bounds.
-        .padding(ShelfMetrics.shadowPadding)
-        .animation(Motion.smooth, value: cardGeometry)
-        .animation(Motion.settle, value: shelf.hasDropInFlight)
+        .modifier(ShelfGlass(
+            cornerRadius: cornerRadius,
+            tint: shelf.colour.isTinted ? shelf.colour.tint : nil,
+            isTargeted: isDropTargeted
+        ))
         .overlay(alignment: .bottom) {
             if let statusMessage {
                 statusToast(statusMessage)
