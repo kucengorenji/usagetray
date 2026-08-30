@@ -7,6 +7,29 @@ import SwiftUI
 /// This is what Dropover shows while you're still collecting things — the
 /// full list is a deliberate second step, not the default view.
 struct ShelfCollapsedView: View {
+    /// Set for a moment as an item lands, so the pile compresses under it.
+    @State private var landing = false
+
+    /// How an item joins the pile.
+    ///
+    /// It comes from above and outside the card, turned further than the fan
+    /// it is joining, and straightens as it settles — the shape of something
+    /// being dropped onto a stack rather than fading into existence in the
+    /// middle of one. Leaving is quieter: it shrinks away without the
+    /// theatre, because removing something shouldn't be as loud as adding it.
+    private static var insertion: AnyTransition {
+        .asymmetric(
+            insertion: .scale(scale: 0.55)
+                .combined(with: .opacity)
+                .combined(with: .offset(x: 10, y: -46))
+                .combined(with: .modifier(
+                    active: TiltedArrival(degrees: -14),
+                    identity: TiltedArrival(degrees: 0)
+                )),
+            removal: .scale(scale: 0.82).combined(with: .opacity)
+        )
+    }
+
     @ObservedObject var shelf: ManagedShelf
     let items: [ShelfItem]
     let isDropTargeted: Bool
@@ -87,25 +110,36 @@ struct ShelfCollapsedView: View {
                     .rotationEffect(.degrees(Double(index - 1) * 6))
                     .offset(x: CGFloat(index - 1) * 15, y: CGFloat(1 - index) * 2)
                     .zIndex(Double(index))
-                    // Dropped onto the pile from above, slightly turned —
-                    // the icons are already a fanned stack, so arriving
-                    // straight and square looks like they were always there.
-                    .transition(
-                        .asymmetric(
-                            insertion: .scale(scale: 0.6)
-                                .combined(with: .opacity)
-                                .combined(with: .offset(y: -14)),
-                            removal: .scale(scale: 0.8).combined(with: .opacity)
-                        )
-                    )
+                    .transition(Self.insertion)
             }
         }
         .frame(height: 62)
+        // The stack gives under what lands on it. The card can't — moving it
+        // would shuffle the buttons in its corners — but the pile itself is
+        // exactly the thing that should take the weight.
+        .scaleEffect(landing ? 0.93 : 1)
         .animation(Motion.items, value: items.map(\.id))
+        .animation(Motion.settle, value: landing)
+        .onChange(of: items.count) { _ in
+            guard !Motion.isReduced else { return }
+            landing = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                landing = false
+            }
+        }
         .onDrag {
             onDragStarted()
             return ShelfItemDrag.zipProvider(for: items, shelfName: shelf.name)
         }
         .help("Drag to take the whole shelf as one zip")
+    }
+}
+
+/// The extra turn an arriving item carries, straightening as it lands.
+private struct TiltedArrival: ViewModifier {
+    let degrees: Double
+
+    func body(content: Content) -> some View {
+        content.rotationEffect(.degrees(degrees))
     }
 }

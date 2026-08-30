@@ -119,6 +119,19 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 
 Settings (Menu bar icon → Settings…) covers: Launch at Login, the hotkey combo (click Record, then press the combo you want), the menu bar and notch drop targets, permission status, shake enable/sensitivity, and where items get staged.
 
+## What's new in 3.8
+
+- **The shelf no longer zooms when you drag over it.** Lifting the card moved
+  the close button and the actions menu with it, and watching the chrome
+  shuffle is more distracting than the feedback is useful. The border and
+  shadow carry the message; nothing you might be aiming at moves.
+- **Items look dropped in.** They arrive from above and outside the card,
+  turned further than the pile they're joining, and straighten as they land.
+  The detail view uses the same gesture, so a shelf catches things the same
+  way whether it's small or open. Leaving is quieter than arriving.
+- **The pile takes the weight, not the frame.** Something landing compresses
+  the stack of icons rather than the whole shelf.
+
 ## What's new in 3.7
 
 **Dropped items looked rough for a moment, then sharpened.** Two causes, both

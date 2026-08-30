@@ -23,8 +23,6 @@ struct ShelfView: View {
     @State private var isDropTargeted = false
     @State private var statusMessage: String?
     @State private var isEditingName = false
-    /// Driven by `noteCatch()` — the shelf's give as an item lands.
-    @State private var catchScale: CGFloat = 1
 
     init(
         shelf: ManagedShelf,
@@ -43,34 +41,27 @@ struct ShelfView: View {
         store.items
     }
 
-    /// The shelf's pose across a whole drop: lifted to meet the drag, held
-    /// there while the drop is still being read, then giving under each item
-    /// as it lands and settling.
-    ///
-    /// Holding the lift is what joins the two halves. Loading is
-    /// asynchronous, so releasing used to drop the card back to rest before
-    /// the items existed — and the give then read as an unrelated bounce
-    /// some time later rather than as the shelf catching what you threw.
-    private var dropScale: CGFloat {
-        if isDropTargeted || shelf.hasDropInFlight {
-            return 1.025
-        }
-        return catchScale
-    }
+    // The card deliberately does not scale when a drag comes over it.
+    //
+    // Lifting it moved the close button and the actions menu with it, and
+    // watching the chrome shuffle sideways is more distracting than the
+    // feedback is useful. The border and the shadow say "this will land
+    // here" without moving anything the user might be aiming at. What gives
+    // under a landing item is the item stack inside, not the frame.
 
     /// Resting shadow, deeper while a drag is over the shelf. A shelf that
     /// floats above the desktop should read as floating even when nothing is
     /// happening to it.
     private var shadowOpacity: Double {
-        isDropTargeted ? 0.28 : 0.16
+        isDropTargeted ? 0.3 : 0.16
     }
 
     private var shadowRadius: CGFloat {
-        isDropTargeted ? 20 : 11
+        isDropTargeted ? 22 : 11
     }
 
     private var shadowOffset: CGFloat {
-        isDropTargeted ? 8 : 4
+        isDropTargeted ? 7 : 4
     }
 
     /// A drop in progress always wins the border — it is momentary and it
@@ -81,7 +72,9 @@ struct ShelfView: View {
     }
 
     private var borderWidth: CGFloat {
-        if isDropTargeted { return 2 }
+        // Carrying the whole "this will land here" message on its own now
+        // that the card no longer lifts, so it is drawn a little heavier.
+        if isDropTargeted { return 2.5 }
         return shelf.colour.isTinted ? 2 : 1
     }
 
@@ -164,7 +157,7 @@ struct ShelfView: View {
         // The card lifts to meet a drag rather than only changing colour —
         // a target that rises is an invitation; a border that changes hue is
         // a status light.
-        .scaleEffect(dropScale)
+
         // The shelf's shadow, drawn here rather than by AppKit: it can be
         // animated, it costs nothing per frame, and it has somewhere to go
         // now that the window reserves a margin for it.
@@ -347,18 +340,10 @@ struct ShelfView: View {
         }
     }
 
-    /// The shelf giving under something landing on it, then settling.
-    ///
-    /// Set outside the animation and released inside it, so the give is
-    /// instant and only the recovery is animated — a squash that eases *in*
-    /// reads as the shelf deflating rather than as catching.
-    private func noteCatch() {
-        guard !Motion.isReduced else { return }
-        catchScale = Motion.catchSquash
-        withAnimation(Motion.settle) {
-            catchScale = 1
-        }
-    }
+    /// Nothing to do here any more: the give now belongs to whatever is
+    /// holding the items, so the shelf's frame — and the buttons in its
+    /// corners — stay exactly where they are.
+    private func noteCatch() {}
 
     /// Cmd/Shift-click semantics, matching Finder: plain click replaces the
     /// selection with just this item; Cmd-click toggles it without touching
