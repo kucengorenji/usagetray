@@ -23,10 +23,10 @@ struct ShelfDetailView: View {
     /// it.
     private static var itemArrival: AnyTransition {
         .asymmetric(
-            insertion: .scale(scale: 0.82)
+            insertion: .scale(scale: 0.9)
                 .combined(with: .opacity)
-                .combined(with: .offset(y: -18)),
-            removal: .scale(scale: 0.9).combined(with: .opacity)
+                .combined(with: .offset(y: -10)),
+            removal: .scale(scale: 0.94).combined(with: .opacity)
         )
     }
 

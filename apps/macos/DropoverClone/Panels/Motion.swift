@@ -45,10 +45,14 @@ enum Motion {
         isReduced ? nil : .spring(response: 0.36, dampingFraction: 0.86)
     }
 
-    /// Things arriving or being caught. Loose enough to overshoot, which is
-    /// what gives them mass.
+    /// Things arriving or being caught.
+    ///
+    /// Damping was 0.68, which overshoots visibly — and an item that bounces
+    /// past its place and comes back is the other half of what read as a web
+    /// animation rather than a Mac one. AppKit settles; it doesn't spring.
+    /// Just under critical: enough give to have weight, not enough to wobble.
     static var bouncy: Animation? {
-        isReduced ? nil : .spring(response: 0.34, dampingFraction: 0.68)
+        isReduced ? nil : .spring(response: 0.3, dampingFraction: 0.85)
     }
 
     /// A shelf arriving or leaving. Short — it appears mid-drag, and anything
@@ -122,9 +126,10 @@ enum Motion {
     /// How far the shelf gives when something lands on it.
     static let catchSquash: CGFloat = 0.972
 
-    /// The shelf settling after catching something.
+    /// The shelf settling after catching something. The one place a little
+    /// overshoot is right, because it is standing in for weight landing.
     static var settle: Animation? {
-        isReduced ? nil : .spring(response: 0.3, dampingFraction: 0.55)
+        isReduced ? nil : .spring(response: 0.26, dampingFraction: 0.7)
     }
 
     /// Items arriving on and leaving a shelf. Slightly springy — things being

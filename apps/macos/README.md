@@ -119,6 +119,29 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 
 Settings (Menu bar icon → Settings…) covers: Launch at Login, the hotkey combo (click Record, then press the combo you want), the menu bar and notch drop targets, permission status, shake enable/sensitivity, and where items get staged.
 
+## What's new in 3.9
+
+Held next to the real Dropover, two things gave this away — and neither was
+the blur.
+
+- **It was outlined, not lit.** A half-point near-white stroke ran all the
+  way around the card, which is a border drawn on a dark rectangle. Real
+  glass has no outline: it catches light along its top edge, loses it by the
+  middle, and carries a faint sheen through the pane. The resting outline is
+  gone entirely.
+- **The material was HUD, which is nearly opaque.** That is meant for a black
+  overlay panel, and it is what made the shelf read as "a dark rectangle with
+  a blur behind it". It uses popover material now — the translucent frosted
+  one AppKit gives menus — and stays emphasised, so it keeps its saturation
+  on a panel that is never the key window.
+- **The insertion was a web animation.** Items came in from 46pt away, turned
+  14°, scaled from 0.55, and overshot on landing. AppKit insertions are
+  quick, small and mostly a fade: the movement says where a thing came from,
+  it doesn't perform. Toned down across the board, and the springs settle
+  instead of bouncing.
+- The icon fan is wider with lighter shadows — a heavy shadow on a tight fan
+  turned three documents into one dark blob.
+
 ## What's new in 3.8
 
 - **The shelf no longer zooms when you drag over it.** Lifting the card moved
