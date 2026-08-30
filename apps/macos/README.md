@@ -119,6 +119,20 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 
 Settings (Menu bar icon → Settings…) covers: Launch at Login, the hotkey combo (click Record, then press the combo you want), the menu bar and notch drop targets, permission status, shake enable/sensitivity, and where items get staged.
 
+## What's new in 4.3
+
+- **The actions chevron had no cursor.** A `Menu` isn't a `Button`, so it
+  never went through the style that gives every other control its pointing
+  hand — it was the one thing on the shelf that didn't react to the pointer
+  at all, sitting right next to a close button that did.
+- **The corner controls sit back into the glass** rather than riding on top
+  of it: smaller, dimmer, a dark recessed disc instead of a light one.
+- **Selected grid/list reads as lit, not filled.** A bold accent-coloured
+  disc in the header pulled the eye away from the items, which are the point
+  of the view.
+- **Grid thumbnails are bigger and page-shaped.** 52pt square was too small
+  to identify a document by, and most of what lands on a shelf is a page.
+
 ## What's new in 4.2
 
 Five differences, found by putting the two shelves side by side — and one of

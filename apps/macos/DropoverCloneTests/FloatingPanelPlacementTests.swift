@@ -245,11 +245,14 @@ final class ExpandedShelfSizingTests: XCTestCase {
     }
 
     /// However much is on it, it must stay on screen and stay scrollable
-    /// rather than growing without limit.
+    /// rather than growing without limit. The exact ceiling is a taste
+    /// decision that moves with the tile size; that it exists is not.
     func testAVeryFullShelfStopsGrowing() {
         let full = ShelfMetrics.expandedSize(itemCount: 400)
+        let plenty = ShelfMetrics.expandedSize(itemCount: 40)
 
-        XCTAssertLessThanOrEqual(full.height, 460)
+        XCTAssertEqual(full.height, plenty.height, "past a point, more items scroll rather than grow the shelf")
+        XCTAssertLessThan(full.height, 600, "and it never gets close to filling a screen")
     }
 
     func testTheWidthDoesNotChangeWithContent() {

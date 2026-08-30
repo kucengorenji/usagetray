@@ -16,11 +16,12 @@ enum ShelfMetrics {
     /// The header, and the padding under the last row.
     private static let expandedChrome: CGFloat = 74
     /// One row of the grid, including its label and the gap below it.
-    private static let gridRowHeight: CGFloat = 108
+    /// Follows the tile: a 74pt thumbnail, two lines of label, and padding.
+    private static let gridRowHeight: CGFloat = 128
     /// Four across, which is what 520 points fits.
     private static let gridColumns = 4
     private static let minimumExpandedHeight: CGFloat = 200
-    private static let maximumExpandedHeight: CGFloat = 460
+    private static let maximumExpandedHeight: CGFloat = 480
 
     /// The expanded shelf is as tall as what it holds.
     ///
@@ -64,7 +65,10 @@ enum ShelfMetrics {
     static let collapsedCornerRadius: CGFloat = 22
     static let expandedCornerRadius: CGFloat = 17
 
-    static let circleButtonDiameter: CGFloat = 30
+    /// Both smaller and more recessed than they were: side by side the
+    /// real shelf's corner controls sit back into the glass rather than
+    /// riding on top of it.
+    static let circleButtonDiameter: CGFloat = 26
 
     static func size(expanded: Bool, itemCount: Int = 0) -> CGSize {
         expanded ? expandedSize(itemCount: itemCount) : collapsedSize
@@ -81,12 +85,12 @@ extension View {
     /// wear it too.
     func circleGhostChrome() -> some View {
         font(.system(size: 12, weight: .semibold))
-            .foregroundColor(.primary.opacity(0.75))
+            .foregroundColor(.primary.opacity(0.62))
             .frame(width: ShelfMetrics.circleButtonDiameter, height: ShelfMetrics.circleButtonDiameter)
             .background(
                 Circle()
-                    .fill(.thinMaterial)
-                    .overlay(Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+                    .fill(Color.black.opacity(0.22))
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5))
             )
             .contentShape(Circle())
     }
@@ -137,6 +141,38 @@ struct ShelfControlStyle: ButtonStyle {
             return isFilled ? 0.65 : 0.55
         }
         return isHovered ? 1 : 0.82
+    }
+}
+
+/// The pointer feedback every round control on a shelf shares.
+///
+/// A `Menu` is not a `Button`, so `ShelfControlStyle` never touched the
+/// actions chevron — and it was the one control on the shelf with no cursor
+/// and no reaction to the pointer at all, while the close button beside it
+/// had both. Split out as a modifier so anything can wear it, whatever it
+/// happens to be built from.
+struct ShelfControlHover: ViewModifier {
+    @State private var isHovered = false
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(isHovered ? 1.05 : 1)
+            .opacity(isHovered ? 1 : 0.82)
+            .animation(Motion.snappy, value: isHovered)
+            .onHover { hovering in
+                isHovered = hovering
+                if hovering {
+                    NSCursor.pointingHand.push()
+                } else {
+                    NSCursor.pop()
+                }
+            }
+    }
+}
+
+extension View {
+    func shelfControlHover() -> some View {
+        modifier(ShelfControlHover())
     }
 }
 

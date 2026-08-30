@@ -92,10 +92,17 @@ struct ShelfDetailView: View {
     private func viewModeButton(_ mode: ShelfViewMode, systemName: String, help: String) -> some View {
         Button { shelf.viewMode = mode } label: {
             Image(systemName: systemName)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(shelf.viewMode == mode ? .accentColor : .secondary)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(.primary.opacity(shelf.viewMode == mode ? 0.95 : 0.55))
                 .frame(width: ShelfMetrics.circleButtonDiameter, height: ShelfMetrics.circleButtonDiameter)
-                .background(Circle().fill(Color.primary.opacity(shelf.viewMode == mode ? 0.12 : 0.07)))
+                // Selected reads as *lit*, not as filled with accent colour.
+                // A bold blue disc in the header pulled the eye away from the
+                // items, which are what the view is for.
+                .background(
+                    Circle()
+                        .fill(Color.white.opacity(shelf.viewMode == mode ? 0.16 : 0.06))
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5))
+                )
                 .contentShape(Circle())
         }
         .buttonStyle(ShelfControlStyle())

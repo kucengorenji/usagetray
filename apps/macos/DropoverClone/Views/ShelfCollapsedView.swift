@@ -110,7 +110,7 @@ struct ShelfCollapsedView: View {
     private var itemStack: some View {
         ZStack {
             ForEach(Array(items.suffix(3).enumerated()), id: \.element.id) { index, item in
-                ShelfItemThumbnail(item: item, size: 62, fills: true)
+                ShelfItemThumbnail(item: item, width: 54, height: 66, cornerRadius: 5, fills: true)
                     // Lighter and wider than before: a heavy shadow on a
                     // tight fan turned three documents into one dark blob.
                     .shadow(color: .black.opacity(0.10), radius: 2.5, y: 1)
@@ -120,7 +120,7 @@ struct ShelfCollapsedView: View {
                     .transition(Self.insertion)
             }
         }
-        .frame(height: 74)
+        .frame(height: 78)
         // The stack gives under what lands on it. The card can't — moving it
         // would shuffle the buttons in its corners — but the pile itself is
         // exactly the thing that should take the weight.
