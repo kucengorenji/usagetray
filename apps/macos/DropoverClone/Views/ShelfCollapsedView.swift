@@ -57,8 +57,8 @@ struct ShelfCollapsedView: View {
                     ShelfActionsMenu(shelf: shelf, hasItems: !items.isEmpty, actions: actions)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.top, 10)
+            .padding(.horizontal, 8)
+            .padding(.top, 8)
 
             Spacer(minLength: 0)
 
@@ -78,12 +78,12 @@ struct ShelfCollapsedView: View {
             if items.isEmpty {
                 // Keeps the card's vertical rhythm identical in both states,
                 // so nothing shifts the moment the first item lands.
-                Color.clear.frame(height: 30)
+                Color.clear.frame(height: 26)
             } else {
                 ShelfSummaryPill(title: ShelfItemSummary.title(for: items)) {
                     shelf.isExpanded = true
                 }
-                .padding(.bottom, 14)
+                .padding(.bottom, 11)
             }
         }
     }
@@ -99,7 +99,7 @@ struct ShelfCollapsedView: View {
             // a glitch rather than as a response. Same rule as the corner
             // controls: the geometry holds still and the colour answers.
             Image(systemName: "arrow.down.doc.fill")
-                .font(.system(size: 30))
+                .font(.system(size: 26))
                 .foregroundColor(isDropTargeted ? .accentColor : .secondary.opacity(0.45))
             Text(isDropTargeted ? "Drop it here" : "Drag & Drop")
                 .font(.system(size: 12, weight: .medium))
@@ -114,17 +114,17 @@ struct ShelfCollapsedView: View {
     private var itemStack: some View {
         ZStack {
             ForEach(Array(items.suffix(3).enumerated()), id: \.element.id) { index, item in
-                ShelfItemThumbnail(item: item, width: 54, height: 66, cornerRadius: 5, fills: true)
+                ShelfItemThumbnail(item: item, width: 50, height: 62, cornerRadius: 5, fills: true)
                     // Lighter and wider than before: a heavy shadow on a
                     // tight fan turned three documents into one dark blob.
                     .shadow(color: .black.opacity(0.10), radius: 2.5, y: 1)
                     .rotationEffect(.degrees(Double(index - 1) * 7))
-                    .offset(x: CGFloat(index - 1) * 20, y: CGFloat(1 - index) * 3)
+                    .offset(x: CGFloat(index - 1) * 16, y: CGFloat(1 - index) * 3)
                     .zIndex(Double(index))
                     .transition(Self.insertion)
             }
         }
-        .frame(height: 78)
+        .frame(height: 72)
         // The stack gives under what lands on it. The card can't — moving it
         // would shuffle the buttons in its corners — but the pile itself is
         // exactly the thing that should take the weight.
