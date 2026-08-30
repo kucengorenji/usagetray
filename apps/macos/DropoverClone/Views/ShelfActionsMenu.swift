@@ -69,16 +69,24 @@ struct ShelfActionsMenu: View {
             Button("Close Shelf", action: actions.onClose)
         } label: {
             Image(systemName: "chevron.down")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(.secondary)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(.primary.opacity(0.62))
         }
         .menuStyle(.borderlessButton)
+        // A Menu isn't a Button, so it never saw ShelfControlStyle — which
+        // is why this was the one control on the shelf that didn't change
+        // the cursor or react to the pointer at all.
+        .shelfControlHover()
         .menuIndicator(.hidden)
         .frame(width: ShelfMetrics.circleButtonDiameter, height: ShelfMetrics.circleButtonDiameter)
         // The circle goes *outside* the Menu, not on its label: a
         // borderless-button Menu lays its label out itself and the
         // background drawn inside it never appears.
-        .background(Circle().fill(Color.primary.opacity(0.07)))
+        .background(
+            Circle()
+                .fill(Color.black.opacity(0.22))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5))
+        )
         .contentShape(Circle())
         .help("Shelf actions")
     }

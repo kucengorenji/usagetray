@@ -21,8 +21,22 @@ import SwiftUI
 /// Core Animation magnifies the bitmap it already has rather than re-drawing
 /// at each size, so without the headroom the growth itself is soft.
 struct ShelfItemThumbnail: View {
+    /// A square footprint, which is what the pile and the list row want.
+    init(item: ShelfItem, size: CGFloat, cornerRadius: CGFloat = 6, fills: Bool = false) {
+        self.init(item: item, width: size, height: size, cornerRadius: cornerRadius, fills: fills)
+    }
+
+    init(item: ShelfItem, width: CGFloat, height: CGFloat, cornerRadius: CGFloat = 6, fills: Bool = false) {
+        self.item = item
+        self.width = width
+        self.height = height
+        self.cornerRadius = cornerRadius
+        self.fills = fills
+    }
+
     let item: ShelfItem
-    let size: CGFloat
+    let width: CGFloat
+    let height: CGFloat
     var cornerRadius: CGFloat = 6
     /// Whether the picture fills its footprint, cropping to do so.
     ///
@@ -50,7 +64,7 @@ struct ShelfItemThumbnail: View {
                     .transition(.opacity)
             }
         }
-        .frame(width: size, height: size)
+        .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         // Crossfaded rather than swapped.
         //
@@ -65,7 +79,7 @@ struct ShelfItemThumbnail: View {
         // somewhere new, and that is exactly when a preview that failed the
         // first time will succeed.
         .task(id: item.resolvedURL?.path ?? item.id.uuidString) {
-            image = await ThumbnailCache.shared.thumbnail(for: item, displaySize: size)
+            image = await ThumbnailCache.shared.thumbnail(for: item, displaySize: max(width, height))
         }
     }
 
@@ -77,7 +91,7 @@ struct ShelfItemThumbnail: View {
             Image(nsImage: nsImage)
                 .resizable()
                 .scaledToFill()
-                .frame(width: size, height: size)
+                .frame(width: width, height: height)
         } else {
             Image(nsImage: nsImage)
                 .resizable()

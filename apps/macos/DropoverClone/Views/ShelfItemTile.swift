@@ -16,9 +16,13 @@ struct ShelfItemTile: View {
     @State private var draftName = ""
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 7) {
             ZStack(alignment: .topTrailing) {
-                ShelfItemThumbnail(item: item, size: 52, cornerRadius: 5, fills: true)
+                // Larger, and a page rather than a square: the grid is where
+                // you identify what you dropped, and 52pt was too small to
+                // read a document by. Portrait matches what most of these
+                // actually are.
+                ShelfItemThumbnail(item: item, width: 60, height: 74, cornerRadius: 4, fills: true)
                     .frame(maxWidth: .infinity)
 
                 if isHovered {
@@ -46,11 +50,11 @@ struct ShelfItemTile: View {
             }
 
             Text(item.fileSizeDescription)
-                .font(.system(size: 9))
+                .font(.system(size: 9.5))
                 .foregroundColor(isSelected ? .white.opacity(0.8) : .secondary)
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 8)
+        .padding(.vertical, 12)
+        .padding(.horizontal, 6)
         .frame(maxWidth: .infinity)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
