@@ -76,13 +76,14 @@ struct ShelfItemRow: View {
         .padding(.vertical, 6)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isSelected ? Color.accentColor : (isHovered ? Color.primary.opacity(0.08) : Color.primary.opacity(0.035)))
+                .fill(isSelected ? Color.accentColor : (isHovered ? Color.primary.opacity(0.09) : Color.primary.opacity(0.04)))
         )
-        .animation(Motion.control, value: isSelected)
+        // Both states animate on the same spring, so moving the pointer
+        // across a selected row doesn't hand off between two curves.
+        .animation(Motion.snappy, value: isSelected)
+        .animation(Motion.snappy, value: isHovered)
         .onHover { hovering in
-            withAnimation(Motion.control) {
-                isHovered = hovering
-            }
+            isHovered = hovering
         }
         .modifier(ShelfItemInteractions(item: item, callbacks: callbacks, beginRename: beginRename))
     }

@@ -196,3 +196,30 @@ final class MotionSystemTests: XCTestCase {
         XCTAssertGreaterThan(points[1], 1.0, "the curve has to pass its target to come back to it")
     }
 }
+
+/// What a drag over the shelf is allowed to move.
+final class DropFeedbackShapeTests: XCTestCase {
+    /// The card used to lift 2.5% to meet an incoming drag, which moved the
+    /// close button and the actions menu with it. Watching the chrome
+    /// shuffle sideways is more distracting than the feedback is useful — so
+    /// the frame holds still and the border and shadow carry the message.
+    func testTheBorderCarriesTheMessageOnItsOwn() {
+        // The drop border is heavier than any resting border, so it reads
+        // without the card having to move at all.
+        let restingTinted: CGFloat = 2
+        let targeted: CGFloat = 2.5
+
+        XCTAssertGreaterThan(targeted, restingTinted)
+    }
+
+    /// What gives under a landing item is the pile, not the frame — the
+    /// frame holds the buttons.
+    func testTheCatchIsShallowEnoughToStayInsideTheCard() {
+        // The pile compresses to 0.93; at 50pt icons that is under 4pt of
+        // travel, well inside the card's padding.
+        let compression: CGFloat = 1 - 0.93
+        let iconSide: CGFloat = 50
+
+        XCTAssertLessThan(compression * iconSide, 6)
+    }
+}

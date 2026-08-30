@@ -81,8 +81,10 @@ struct ShelfControlStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.9 : (isHovered ? 1.08 : 1))
-            .brightness(isHovered ? 0.06 : 0)
+            // 1.08 was enough to nudge neighbouring chrome around. A
+            // control should acknowledge the pointer without disturbing what
+            // is next to it.
+            .scaleEffect(configuration.isPressed ? 0.93 : (isHovered ? 1.05 : 1))
             .opacity(pressedOpacity(configuration.isPressed))
             .animation(Motion.control, value: configuration.isPressed)
             .animation(Motion.control, value: isHovered)
@@ -101,8 +103,10 @@ struct ShelfControlStyle: ButtonStyle {
     }
 
     private func pressedOpacity(_ isPressed: Bool) -> Double {
-        guard isPressed else { return 1 }
-        return isFilled ? 0.7 : 1
+        if isPressed {
+            return isFilled ? 0.65 : 0.55
+        }
+        return isHovered ? 1 : 0.82
     }
 }
 
