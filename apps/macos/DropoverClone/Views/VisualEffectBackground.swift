@@ -10,14 +10,17 @@ import SwiftUI
 /// `NSVisualEffectView` with `.behindWindow` blending, which samples what is
 /// actually on screen behind the window.
 ///
-/// `.popover` rather than `.hudWindow`. HUD material is close to opaque — it
-/// is meant for a black overlay panel, and it is what made the shelf read as
-/// "a dark rectangle with a blur behind it" instead of glass. Popover is the
-/// translucent frosted material AppKit uses for menus and popovers: more of
-/// the desktop's light and colour comes through, which is the whole
-/// difference between a blur filter and a pane of glass.
+/// `.hudWindow`, and this one took two goes to get right.
+///
+/// It was briefly changed to `.popover` on the reading that Dropover's shelf
+/// was the *lighter* of the two. It is the opposite: side by side, the real
+/// shelf is darker and higher-contrast than this one was, and popover
+/// material — which is designed to sit over a bright document — washed the
+/// card out to grey against a desktop. HUD material is the dark, dense one,
+/// and dense is what lets a small panel hold its own over arbitrary
+/// content.
 struct VisualEffectBackground: NSViewRepresentable {
-    var material: NSVisualEffectView.Material = .popover
+    var material: NSVisualEffectView.Material = .hudWindow
     var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
     /// Corner radius, so the blur is clipped to the card rather than a
     /// rectangle showing at the corners.

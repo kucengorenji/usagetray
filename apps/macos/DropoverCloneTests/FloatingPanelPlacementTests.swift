@@ -152,8 +152,8 @@ final class FixedShelfPositionTests: XCTestCase {
 final class ShelfWindowMarginTests: XCTestCase {
     func testTheWindowIsLargerThanTheCardOnEverySide() {
         for expanded in [false, true] {
-            let card = ShelfMetrics.size(expanded: expanded)
-            let window = ShelfMetrics.windowSize(expanded: expanded)
+            let card = ShelfMetrics.size(expanded: expanded, itemCount: 4)
+            let window = ShelfMetrics.windowSize(expanded: expanded, itemCount: 4)
 
             XCTAssertEqual(window.width - card.width, ShelfMetrics.shadowPadding * 2)
             XCTAssertEqual(window.height - card.height, ShelfMetrics.shadowPadding * 2)
@@ -163,7 +163,7 @@ final class ShelfWindowMarginTests: XCTestCase {
     /// Enough room for the shadow it has to hold, and for the 2.5% the card
     /// grows by when a drag comes over it.
     func testTheMarginFitsWhatHasToBeDrawnInIt() {
-        let liftOverflow = ShelfMetrics.expandedSize.width * 0.025 / 2
+        let liftOverflow = ShelfMetrics.expandedWidth * 0.025 / 2
 
         XCTAssertGreaterThan(ShelfMetrics.shadowPadding, liftOverflow)
         XCTAssertGreaterThanOrEqual(ShelfMetrics.shadowPadding, 20, "the resting shadow alone has a radius of 11")
@@ -189,7 +189,9 @@ final class ShelfExpansionAnchorTests: XCTestCase {
     /// same shelf getting bigger.
     func testExpandingKeepsTheShelfCentredWhereItWas() {
         let collapsed = NSRect(x: 600, y: 400, width: 244, height: 244)
-        let expandedSize = ShelfMetrics.windowSize(expanded: true)
+        // A shelf with enough on it to be taller than it was collapsed —
+        // the expanded height follows the item count now.
+        let expandedSize = ShelfMetrics.windowSize(expanded: true, itemCount: 6)
 
         let target = NSRect(
             x: collapsed.midX - expandedSize.width / 2,
@@ -208,5 +210,51 @@ final class ShelfExpansionAnchorTests: XCTestCase {
         // more, which is a smaller target than most cursors are precise
         // about.
         XCTAssertGreaterThanOrEqual(ShelfMetrics.collapsedSize.width, 200)
+    }
+}
+
+/// The expanded shelf is as tall as what it holds.
+///
+/// It used to be a flat 520×420 whatever was on it, so four items left most
+/// of the card empty — a large pane of dark glass with a strip of content at
+/// the top, which reads as a window that failed to lay out rather than as a
+/// shelf.
+final class ExpandedShelfSizingTests: XCTestCase {
+    func testMoreItemsMakeATallerShelf() {
+        let few = ShelfMetrics.expandedSize(itemCount: 2)
+        let many = ShelfMetrics.expandedSize(itemCount: 10)
+
+        XCTAssertLessThan(few.height, many.height)
+    }
+
+    func testARowOfItemsFitsOnOneRow() {
+        // Four across is what the width fits, so one through four are the
+        // same height.
+        let one = ShelfMetrics.expandedSize(itemCount: 1)
+        let four = ShelfMetrics.expandedSize(itemCount: 4)
+        let five = ShelfMetrics.expandedSize(itemCount: 5)
+
+        XCTAssertEqual(one.height, four.height)
+        XCTAssertGreaterThan(five.height, four.height)
+    }
+
+    func testAnEmptyShelfStillHasAUsableSize() {
+        let empty = ShelfMetrics.expandedSize(itemCount: 0)
+
+        XCTAssertGreaterThanOrEqual(empty.height, 200)
+    }
+
+    /// However much is on it, it must stay on screen and stay scrollable
+    /// rather than growing without limit.
+    func testAVeryFullShelfStopsGrowing() {
+        let full = ShelfMetrics.expandedSize(itemCount: 400)
+
+        XCTAssertLessThanOrEqual(full.height, 460)
+    }
+
+    func testTheWidthDoesNotChangeWithContent() {
+        for count in [0, 3, 12, 100] {
+            XCTAssertEqual(ShelfMetrics.expandedSize(itemCount: count).width, ShelfMetrics.expandedWidth)
+        }
     }
 }

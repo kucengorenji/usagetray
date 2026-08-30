@@ -119,6 +119,26 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 
 Settings (Menu bar icon → Settings…) covers: Launch at Login, the hotkey combo (click Record, then press the combo you want), the menu bar and notch drop targets, permission status, shake enable/sensitivity, and where items get staged.
 
+## What's new in 4.2
+
+Five differences, found by putting the two shelves side by side — and one of
+them was a correction to a change made from reading the same screenshot
+backwards.
+
+- **The expanded shelf is as tall as what it holds.** It used to be a flat
+  520×420 whatever was on it, so four items left most of the card empty. A
+  shelf holding two things should look like it holds two things.
+- **The glass is dark again.** 3.9 swapped it to popover material on the
+  reading that the real shelf was the lighter of the two. It's the opposite:
+  the real one is darker and higher-contrast, and popover material — designed
+  to sit over a bright document — washes out to grey against a desktop.
+- **The hairline is back.** Also removed in 3.9, also wrong. A faint light
+  edge is what separates a dark card from a dark desktop. The mistake the
+  first time was its weight, not its existence — this is a tenth of it.
+- **Tighter corners**, which read as crisp rather than soft at this size.
+- **The collapsed stack fills more of its card**, which was the most obvious
+  difference of all at a glance.
+
 ## What's new in 4.1
 
 Items in a shelf landed at visibly different sizes, and some showed a plain
