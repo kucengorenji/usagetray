@@ -53,10 +53,6 @@ struct ShelfCollapsedView: View {
                     shelf.isExpanded = true
                 }
                 .padding(.bottom, 14)
-                // The label changes as items land ("2 Images" → "3 Images");
-                // crossfading it keeps that from reading as a flicker.
-                .id(ShelfItemSummary.title(for: items))
-                .transition(.opacity)
             }
         }
     }

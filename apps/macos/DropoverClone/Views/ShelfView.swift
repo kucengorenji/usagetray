@@ -120,8 +120,23 @@ struct ShelfView: View {
         // systems animating the same dimension on different curves is what
         // made expanding look like the content sliding inside its frame.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.regularMaterial)
+        .background(VisualEffectBackground(cornerRadius: cornerRadius))
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        // A hairline of light along the top edge, the way a real pane of
+        // glass catches it. Without it the card's edge dissolves into
+        // whatever is behind it.
+        .overlay(
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.28), Color.white.opacity(0.04)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 0.5
+                )
+                .blendMode(.plusLighter)
+        )
         .overlay(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .strokeBorder(borderColour, lineWidth: borderWidth)

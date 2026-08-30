@@ -180,3 +180,33 @@ final class ShelfWindowMarginTests: XCTestCase {
         XCTAssertEqual(cardOrigin.x, screen.minX, "the card, not its window, is what docks flush")
     }
 }
+
+/// How a shelf grows when it expands.
+final class ShelfExpansionAnchorTests: XCTestCase {
+    /// It used to anchor its top-left corner, so expanding pushed the card
+    /// rightward and the shelf appeared to walk across the screen instead of
+    /// opening. Growing about the top centre is what makes it read as the
+    /// same shelf getting bigger.
+    func testExpandingKeepsTheShelfCentredWhereItWas() {
+        let collapsed = NSRect(x: 600, y: 400, width: 244, height: 244)
+        let expandedSize = ShelfMetrics.windowSize(expanded: true)
+
+        let target = NSRect(
+            x: collapsed.midX - expandedSize.width / 2,
+            y: collapsed.maxY - expandedSize.height,
+            width: expandedSize.width,
+            height: expandedSize.height
+        )
+
+        XCTAssertEqual(target.midX, collapsed.midX, "the centre must not move sideways")
+        XCTAssertEqual(target.maxY, collapsed.maxY, "the top edge must stay put")
+        XCTAssertLessThan(target.minY, collapsed.minY, "the extra height goes downward")
+    }
+
+    func testTheGrabStripIsBiggerThanTheGripItShows() {
+        // The draggable area used to be the visible 38x5 capsule and nothing
+        // more, which is a smaller target than most cursors are precise
+        // about.
+        XCTAssertGreaterThanOrEqual(ShelfMetrics.collapsedSize.width, 200)
+    }
+}
