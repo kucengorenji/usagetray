@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The shelf's fixed dimensions and shared visual language.
@@ -50,9 +51,13 @@ extension View {
     /// wear it too.
     func circleGhostChrome() -> some View {
         font(.system(size: 12, weight: .semibold))
-            .foregroundColor(.secondary)
+            .foregroundColor(.primary.opacity(0.75))
             .frame(width: ShelfMetrics.circleButtonDiameter, height: ShelfMetrics.circleButtonDiameter)
-            .background(Circle().fill(Color.primary.opacity(0.07)))
+            .background(
+                Circle()
+                    .fill(.thinMaterial)
+                    .overlay(Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+            )
             .contentShape(Circle())
     }
 }
@@ -76,12 +81,22 @@ struct ShelfControlStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.92 : (isHovered ? 1.04 : 1))
+            .scaleEffect(configuration.isPressed ? 0.9 : (isHovered ? 1.08 : 1))
+            .brightness(isHovered ? 0.06 : 0)
             .opacity(pressedOpacity(configuration.isPressed))
             .animation(Motion.control, value: configuration.isPressed)
             .animation(Motion.control, value: isHovered)
+            .contentShape(Rectangle())
             .onHover { hovering in
                 isHovered = hovering
+                // These are buttons on a panel that never takes focus, so
+                // the cursor is the clearest signal they can be clicked at
+                // all. There was none before.
+                if hovering {
+                    NSCursor.pointingHand.push()
+                } else {
+                    NSCursor.pop()
+                }
             }
     }
 
@@ -116,15 +131,32 @@ struct CircleGhostButton: View {
 struct ShelfGrabHandle: View {
     @State private var isHovered = false
 
+    /// How tall a strip across the top of the shelf drags the window.
+    ///
+    /// The draggable area used to be the visible capsule and nothing more —
+    /// 38x5 points, which is a smaller target than most cursors are precise
+    /// about. The grip is still what you *see*, but the whole strip either
+    /// side of it is what you can grab.
+    private static let grabStripHeight: CGFloat = 30
+
     var body: some View {
         Capsule()
-            .fill(Color.secondary.opacity(isHovered ? 0.6 : 0.35))
-            .frame(width: isHovered ? 46 : 38, height: 5)
-            .padding(.vertical, 6)
-            .padding(.horizontal, 20)
+            .fill(Color.secondary.opacity(isHovered ? 0.65 : 0.35))
+            .frame(width: isHovered ? 48 : 38, height: 5)
+            .frame(maxWidth: .infinity)
+            .frame(height: Self.grabStripHeight)
+            .contentShape(Rectangle())
             .background(WindowDragHandle())
             .animation(Motion.control, value: isHovered)
-            .onHover { isHovered = $0 }
+            .onHover { hovering in
+                isHovered = hovering
+                // An open hand says "this moves" before you commit to it.
+                if hovering {
+                    NSCursor.openHand.push()
+                } else {
+                    NSCursor.pop()
+                }
+            }
             .help("Drag to move the shelf")
     }
 }
@@ -139,6 +171,15 @@ struct ShelfSummaryPill: View {
             HStack(spacing: 5) {
                 Text(title)
                     .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                    // The label changes as items land ("2 Images" → "3
+                    // Images"). It used to be given a new identity on every
+                    // change, so SwiftUI replaced the whole pill and slid the
+                    // old text out while the new one slid in — which read as
+                    // a marquee scrolling across the shelf. The digits are
+                    // the only part that changes, so only they animate.
+                    .contentTransition(.numericText())
+                    .animation(Motion.control, value: title)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 9, weight: .bold))
             }

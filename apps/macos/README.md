@@ -119,6 +119,27 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 
 Settings (Menu bar icon → Settings…) covers: Launch at Login, the hotkey combo (click Record, then press the combo you want), the menu bar and notch drop targets, permission status, shake enable/sensitivity, and where items get staged.
 
+## What's new in 3.5
+
+Five things reported from actually using it:
+
+- **Expanding walked the shelf across the screen.** It anchored its top-left
+  corner, so growing pushed the card rightward. It now grows about its top
+  centre: evenly to left and right, downward for the height.
+- **The drag area was the visible grip and nothing more** — 38×5 points. The
+  whole strip across the top of the shelf drags it now, and the cursor
+  becomes an open hand over it.
+- **The close and collapse buttons had no pointer cursor** and no weight.
+  Both now show a pointing hand, lift further under it, and press deeper.
+- **The glass was wrong.** SwiftUI's material blurs what is inside the same
+  window, which on a transparent panel is nothing — the shelf came out flat
+  and grey. It uses a real behind-window visual effect now, so it frosts the
+  desktop underneath, with a hairline of light along its top edge.
+- **The summary pill scrolled its label like a billboard.** It was being
+  given a new identity every time the count changed, so SwiftUI replaced the
+  whole pill and slid the old text out as the new one came in. Only the
+  digits animate now.
+
 ## What's new in 3.4
 
 Three versions of adding animation didn't make the shelf smooth, because two

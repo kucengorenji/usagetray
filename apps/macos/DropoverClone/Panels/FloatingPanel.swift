@@ -221,9 +221,16 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
 
     /// Animates between the collapsed card and the expanded detail view.
     ///
-    /// Anchors the top-left corner so the shelf grows down and to the right
-    /// from where it already is, rather than appearing to jump, and re-clamps
-    /// afterwards so expanding near an edge doesn't push it off screen.
+    /// Anchored at its **top centre**: the shelf widens evenly to left and
+    /// right and grows downward, staying where it is.
+    ///
+    /// It used to anchor the top-left corner, so expanding pushed the whole
+    /// card rightward and the shelf appeared to walk across the screen
+    /// rather than open. Growing about the centre is what makes it read as
+    /// the same shelf getting bigger.
+    ///
+    /// Re-clamped afterwards so expanding near an edge doesn't push it off
+    /// screen.
     func animateResize(to contentSize: NSSize) {
         guard isVisible else {
             setContentSize(contentSize)
@@ -232,7 +239,7 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
 
         let currentFrame = frame
         var target = NSRect(
-            x: currentFrame.minX,
+            x: currentFrame.midX - contentSize.width / 2,
             y: currentFrame.maxY - contentSize.height,
             width: contentSize.width,
             height: contentSize.height
