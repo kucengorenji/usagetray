@@ -13,7 +13,7 @@ struct ShelfDetailView: View {
     /// actions that touch the store.
     let callbacks: (ShelfItem) -> ShelfItemCallbacks
 
-    private static let gridColumns = [GridItem(.adaptive(minimum: 104), spacing: 8)]
+    private static let gridColumns = [GridItem(.adaptive(minimum: 112), spacing: 6)]
 
     /// Arriving items rise into place from below, the same gesture the
     /// collapsed pile uses — a shelf that catches things one way when it is

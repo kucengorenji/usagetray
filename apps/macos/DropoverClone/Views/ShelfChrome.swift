@@ -10,17 +10,23 @@ import SwiftUI
 /// bug documented on `WindowDragHandle`. Fixed sizes make the animation
 /// target unambiguous.
 enum ShelfMetrics {
-    static let collapsedSize = CGSize(width: 200, height: 200)
+    /// Measured against the real Dropover in the same screenshot: ours was
+    /// 1.3x wider collapsed and 1.4x wider expanded. The content was never
+    /// too small — the card was too big for it, which is what left the icons
+    /// stranded in the middle of a large empty pane.
+    static let collapsedSize = CGSize(width: 156, height: 156)
 
-    static let expandedWidth: CGFloat = 520
+    static let expandedWidth: CGFloat = 400
     /// The header, and the padding under the last row.
-    private static let expandedChrome: CGFloat = 74
+    private static let expandedChrome: CGFloat = 68
     /// One row of the grid, including its label and the gap below it.
     /// Follows the tile: a 74pt thumbnail, two lines of label, and padding.
     private static let gridRowHeight: CGFloat = 128
-    /// Four across, which is what 520 points fits.
-    private static let gridColumns = 4
-    private static let minimumExpandedHeight: CGFloat = 200
+    /// Three across, which is what 400 points fits. Not private: the tests
+    /// need to know where a row wraps without hardcoding the number, which
+    /// is what made them break every time the card was resized.
+    static let gridColumns = 3
+    private static let minimumExpandedHeight: CGFloat = 170
     private static let maximumExpandedHeight: CGFloat = 480
 
     /// The expanded shelf is as tall as what it holds.
@@ -40,7 +46,7 @@ enum ShelfMetrics {
     }
 
     /// Kept for the places that only need a nominal size.
-    static let expandedSize = CGSize(width: expandedWidth, height: 420)
+    static let expandedSize = CGSize(width: expandedWidth, height: 320)
 
     /// Transparent margin between the card and the edge of its window.
     ///
@@ -62,8 +68,8 @@ enum ShelfMetrics {
 
     // Both came down: the card was rounder than the real one, which on a
     // small panel reads as soft rather than crisp.
-    static let collapsedCornerRadius: CGFloat = 22
-    static let expandedCornerRadius: CGFloat = 17
+    static let collapsedCornerRadius: CGFloat = 19
+    static let expandedCornerRadius: CGFloat = 16
 
     /// Both smaller and more recessed than they were: side by side the
     /// real shelf's corner controls sit back into the glass rather than
@@ -199,7 +205,7 @@ struct ShelfGrabHandle: View {
     @State private var isHovered = false
 
     /// How tall a strip across the top of the shelf drags the window.
-    private static let stripHeight: CGFloat = 30
+    private static let stripHeight: CGFloat = 26
 
     /// How far the strip stops short of each side.
     ///
@@ -208,7 +214,7 @@ struct ShelfGrabHandle: View {
     /// would still swallow their clicks, which is exactly what widening it
     /// did the first time. It stops clear of both.
     private static let clearanceForCornerButtons: CGFloat =
-        ShelfMetrics.circleButtonDiameter + 18
+        ShelfMetrics.circleButtonDiameter + 12
 
     var body: some View {
         ZStack {

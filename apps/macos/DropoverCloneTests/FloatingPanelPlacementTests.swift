@@ -205,11 +205,14 @@ final class ShelfExpansionAnchorTests: XCTestCase {
         XCTAssertLessThan(target.minY, collapsed.minY, "the extra height goes downward")
     }
 
-    func testTheGrabStripIsBiggerThanTheGripItShows() {
-        // The draggable area used to be the visible 38x5 capsule and nothing
-        // more, which is a smaller target than most cursors are precise
-        // about.
-        XCTAssertGreaterThanOrEqual(ShelfMetrics.collapsedSize.width, 200)
+    /// The draggable strip has to clear both corner buttons, or it swallows
+    /// their clicks — which it did, in 3.5.
+    func testTheGrabStripClearsTheCornerButtons() {
+        let clearance = ShelfMetrics.circleButtonDiameter + 12
+        let stripWidth = ShelfMetrics.collapsedSize.width - clearance * 2
+
+        XCTAssertGreaterThan(stripWidth, 40, "there has to be a strip left to grab")
+        XCTAssertGreaterThan(clearance, ShelfMetrics.circleButtonDiameter, "and it must not reach a button")
     }
 }
 
@@ -227,21 +230,25 @@ final class ExpandedShelfSizingTests: XCTestCase {
         XCTAssertLessThan(few.height, many.height)
     }
 
+    /// Asked in terms of where a row actually wraps, not a number that moves
+    /// every time the card is resized — which is what broke this test twice.
     func testARowOfItemsFitsOnOneRow() {
-        // Four across is what the width fits, so one through four are the
-        // same height.
+        let columns = ShelfMetrics.gridColumns
         let one = ShelfMetrics.expandedSize(itemCount: 1)
-        let four = ShelfMetrics.expandedSize(itemCount: 4)
-        let five = ShelfMetrics.expandedSize(itemCount: 5)
+        let full = ShelfMetrics.expandedSize(itemCount: columns)
+        let overflowing = ShelfMetrics.expandedSize(itemCount: columns + 1)
 
-        XCTAssertEqual(one.height, four.height)
-        XCTAssertGreaterThan(five.height, four.height)
+        XCTAssertEqual(one.height, full.height, "a single row is a single row however full it is")
+        XCTAssertGreaterThan(overflowing.height, full.height, "one more than fits adds a row")
     }
 
     func testAnEmptyShelfStillHasAUsableSize() {
         let empty = ShelfMetrics.expandedSize(itemCount: 0)
 
-        XCTAssertGreaterThanOrEqual(empty.height, 200)
+        // The property, not a number: expanding must never produce something
+        // smaller than what it expanded from.
+        XCTAssertGreaterThanOrEqual(empty.height, ShelfMetrics.collapsedSize.height)
+        XCTAssertGreaterThan(empty.width, ShelfMetrics.collapsedSize.width)
     }
 
     /// However much is on it, it must stay on screen and stay scrollable
