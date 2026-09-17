@@ -4,9 +4,9 @@ The live task list. `PRD.md` says what we're building and what "done" means;
 `design.md` says how it's built and why. `TASKS.md` is the frozen historical
 log of T0.1–T4.6 and is not added to any more.
 
-**Status:** v3.0 · 2026-08-29 · branch `feature/foundation` · build clean ·
-194 tests green · lint clean · a pre-commit hook now enforces all three ·
-PRD §7.1–§7.5 all met.
+**Status:** v4.8 + review fixes · 2026-09-17 · branch `feature/foundation` ·
+build clean · 236 tests green · lint clean · a pre-commit hook enforces all
+three · PRD §7.1–§7.5 all met.
 
 **Every planned task is done except two, both recorded with reasons below.**
 
@@ -189,6 +189,39 @@ Not planned in detail yet — M2–M4 will change what matters here.
 5. When a measurement disagrees with my reasoning, **the measurement wins** —
    that is how §10.5 and §10.6 were found, and both times my reasoning was
    confidently wrong.
+
+## Fase 13 — Review against Dropover 5.2.5 (2026-09-17)
+
+A code review after comparing with the shipped app turned up data-loss bugs
+that 223 green tests hadn't caught — each now has a regression test.
+
+- [x] **T13.1** — the launch staging sweep kept only the default shelf's
+      items, deleting every other shelf's files at each launch.
+- [x] **T13.2** — Move to New Shelf and Reopen Last Closed left two shelves
+      owning one staged file; removing from either deleted it for both.
+- [x] **T13.3** — a cancelled "move" drag still removed the item. Now settled
+      by the drag session's end operation (`DragReportingHostingView`).
+      → you: confirm by hand — move-drag to Finder removes the item, Esc or
+      dropping nowhere keeps it.
+- [x] **T13.4** — zipping dropped items that shared a name (every image
+      snippet is `image.png`).
+- [x] **T13.5** — restore re-copied every file from its source, undoing renames.
+- [x] **T13.6** — menu bar / notch drops read the drag pasteboard after the
+      drop had returned, and could arrive empty.
+- [x] **T13.7** — a folder's size was its directory entry; sizes were read
+      from disk on every render.
+- [ ] **T13.8** — accept file promises (drags from Photos, Mail attachments,
+      Safari images currently yield nothing).
+- [ ] **T13.9** — persist rename, pin and name changes when they happen, not
+      only at quit (only items and colour are observed).
+- [ ] **T13.10** — image dedup reads and TIFF-encodes every image on the
+      shelf, on the main thread, per add. Hash once at staging instead. An
+      image rejected as a duplicate also leaves its staged PNG until the next
+      launch sweep.
+- [ ] **T13.11** — Release binary isn't stripped (`DEPLOYMENT_POSTPROCESSING`
+      is off, so `STRIP_INSTALLED_PRODUCT` does nothing) and dead-code
+      stripping is off: 4.3 MB → ~1.8 MB measured. Consider keeping the shake
+      trace recorder out of Release.
 
 ## Fase 10 — Parity, re-derived from Dropover 5.2.5
 

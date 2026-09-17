@@ -27,7 +27,7 @@ DropoverCloneApp (@main, Settings scene only — never actually shown)
 ```
 
 Services that don't belong to a shelf are singletons with one job each:
-`ShelfStagingService` (copies), `ShelfPersistenceService` (shelf.json),
+`ShelfStagingService` (copies), `ShelfPersistenceService` (shelves.json),
 `InstantActionsService` (zip, pasteboard, OCR), `AppPreferences`
 (UserDefaults), `ShakePermission` + friends (TCC).
 
@@ -188,14 +188,32 @@ without a copy there'd be nothing to persist or drag back out. Files are
 staged **asynchronously** (a dropped folder can be large); images are staged
 synchronously as PNG at init, since there's no other source to fall back to.
 
-`ShelfPersistenceService` writes `shelf.json` after every mutation and drops
-entries whose file has since vanished on load. Only the **default** shelf is
-persisted — extra shelves exist to give you another surface to drag into
-right now, not another permanent fixture.
+`ShelfPersistenceService` writes `shelves.json` — **every** shelf, since 3.0
+— debounced after changes, and drops entries whose file has since vanished on
+load. It used to persist only the default shelf, on the reasoning that extra
+shelves were for right now; once the menu bar listed them and a closed one
+could be reopened, being the only thing that evaporated at quit made them the
+odd part.
 
-Two consequences of the async staging are live bugs, not design: a rename
-guards on `stagedURL` but "Move to Folder…" doesn't, and clearing a shelf
-mid-copy orphans the copy. See `task.md` B-1 and B-2.
+**A staging directory has exactly one owner.** It is named after the item's
+ID, so an item must never sit on two shelves at once, and every path that
+enumerates "live" items has to cover every shelf. Each rule was a data-loss
+bug once:
+
+- The launch sweep deletes staging directories no live item claims. It kept
+  only the default shelf's items after every shelf became persistent, and so
+  deleted the other shelves' files at each launch.
+- Moving an item between shelves is `detach` then `add`. `remove` deletes
+  the staged copy, and the moved item still pointed at it. Reopening a closed
+  shelf brings back that shelf, not a copy of its items on a new one.
+- `add` stages only an item with no `stagedURL`. Restored items went through
+  `add` and were re-copied from their source at every launch, undoing renames.
+- A drag-out "move" settles when the drag session ends
+  (`DragReportingHostingView`), and only an accepted drop removes the item —
+  not the next mouse up, which a cancelled drag also produces.
+
+Staging copies run on one serial queue shared by every shelf, so an item
+handed over mid-copy can't have two copies racing into one directory.
 
 **Drops are collected before any of them is added.** `ShelfDropLoader` fans
 the providers out, indexes the results, and hands back one ordered array —
