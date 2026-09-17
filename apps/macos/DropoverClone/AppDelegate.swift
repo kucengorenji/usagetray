@@ -284,14 +284,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// because ordering the panel out mid-drag would cancel the very drag
     /// session it was started for.
     private func hideShelvesAfterDragOut() {
-        // A drag that asked to move takes its items off the shelf now that
-        // the drag session is over and the destination has had them.
+        // A drag that asked to move is settled by the panel when the drag
+        // session ends, which knows whether anything accepted the drop. Only
+        // a system that can't report that falls back to mouse up, where a
+        // cancelled drag can't be told from a delivered one.
         for shelf in shelfManager.shelves where !shelf.itemsToRemoveAfterDragOut.isEmpty {
-            let moved = shelf.itemsToRemoveAfterDragOut
-            shelf.itemsToRemoveAfterDragOut.removeAll()
-            for item in shelf.store.items where moved.contains(item.id) {
-                shelf.store.remove(item)
-            }
+            guard shelf.panel?.reportsDragEnd == false else { continue }
+            shelf.finishDragOut(operation: .copy)
         }
 
         for shelf in shelfManager.shelves where shelf.hidesAfterDragOut {
