@@ -27,7 +27,19 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
     /// `teardownContent()` needs to release *this* strong reference too. Nil-ing
     /// just `self.contentView` wouldn't be enough — this field would still hold
     /// the SwiftUI view tree (and whatever it observes) alive on its own.
-    private var hostingView: NSHostingView<Content>?
+    private var hostingView: DragReportingHostingView<Content>?
+
+    /// How a drag started inside this panel ended — see
+    /// `DragReportingHostingView`.
+    var onDragEnded: ((NSDragOperation) -> Void)? {
+        get { hostingView?.onDragEnded }
+        set { hostingView?.onDragEnded = newValue }
+    }
+
+    /// Whether `onDragEnded` will ever be called on this system.
+    var reportsDragEnd: Bool {
+        hostingView?.reportsDragEnd ?? false
+    }
 
     /// Set by whoever owns this panel (see `ShelfManager`) so spacebar can
     /// preview whatever that shelf currently holds.
@@ -43,7 +55,7 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
     /// nothing left to measure. Being told the size also removes a layout
     /// pass from every single show.
     init(contentView: Content, size: NSSize) {
-        let hosting = NSHostingView(rootView: contentView)
+        let hosting = DragReportingHostingView(rootView: contentView)
         hostingView = hosting
 
         super.init(
