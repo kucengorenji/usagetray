@@ -33,6 +33,36 @@ final class ZipFlatteningTests: XCTestCase {
         XCTAssertFalse(listing.contains(where: { $0.hasPrefix("/") }), "no entry should be rooted at /")
     }
 
+    /// Items are archived under their own names, so two with the same name
+    /// used to collide: `zip` replaced the first entry with the second. Every
+    /// image snippet is staged as `image.png`, so a shelf of three snippets
+    /// zipped to one image.
+    func testItemsWithTheSameNameAreAllKept() throws {
+        let workDir = FileManager.default.temporaryDirectory.appendingPathComponent("zip_test_\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: workDir) }
+
+        var sources: [URL] = []
+        for (index, contents) in ["first", "second", "third"].enumerated() {
+            let directory = workDir.appendingPathComponent("item\(index)")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let file = directory.appendingPathComponent("image.png")
+            try contents.write(to: file, atomically: true, encoding: .utf8)
+            sources.append(file)
+        }
+
+        let zipURL = try InstantActionsService.compressSync(fileURLs: sources)
+        defer { try? FileManager.default.removeItem(at: zipURL) }
+
+        XCTAssertEqual(try listZipEntries(at: zipURL).sorted(), ["image 2.png", "image 3.png", "image.png"])
+    }
+
+    func testUniqueArchiveNames() {
+        XCTAssertEqual(
+            InstantActionsService.uniqueArchiveNames(for: ["a.txt", "Folder", "a.txt", "Folder", "a.txt"]),
+            ["a.txt", "Folder", "a 2.txt", "Folder 2", "a 3.txt"]
+        )
+    }
+
     /// Shells out to `/usr/bin/unzip -Z1` (names-only listing) rather than
     /// re-implementing zip parsing — this is a test of the real `zip`
     /// process's output, not of our own understanding of the format.
