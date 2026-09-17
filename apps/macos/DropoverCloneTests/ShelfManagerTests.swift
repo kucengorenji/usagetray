@@ -277,3 +277,23 @@ final class ShelfManagerTests: XCTestCase {
         XCTAssertNil(panel?.contentView, "teardownContent() should have released the panel's SwiftUI content")
     }
 }
+
+/// What the launch sweep of the staging directory keeps.
+///
+/// It used to keep only the default shelf's items. Once every shelf was
+/// restored at launch, that deleted the staged files of every other shelf on
+/// each start — image snippets broke outright, and files whose source was
+/// gone (a Mail attachment) were lost.
+final class ShelfManagerLiveItemTests: XCTestCase {
+    func testLiveItemsCoverEveryShelfNotOnlyTheDefault() {
+        let manager = ShelfManager(persistence: nil)
+        let defaultShelf = manager.createDefaultShelf()
+        let extra = manager.createShelf()
+        let onDefault = ShelfItem(text: "on the default shelf")
+        let onExtra = ShelfItem(text: "on an extra shelf")
+        defaultShelf.store.add(onDefault)
+        extra.store.add(onExtra)
+
+        XCTAssertEqual(manager.liveItemIDs, [onDefault.id, onExtra.id])
+    }
+}

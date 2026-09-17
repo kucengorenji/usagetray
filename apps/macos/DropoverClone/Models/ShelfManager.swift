@@ -135,6 +135,12 @@ final class ShelfManager {
         return true
     }
 
+    /// Every item on every shelf — what the launch sweep of the staging
+    /// directory must leave alone.
+    var liveItemIDs: Set<UUID> {
+        Set(shelves.flatMap { $0.store.items.map(\.id) })
+    }
+
     /// Writes every shelf out. Called on quit and whenever a shelf changes.
     func saveAll() {
         persistence?.saveShelves(shelves.filter { !$0.store.items.isEmpty }.map(\.persisted))

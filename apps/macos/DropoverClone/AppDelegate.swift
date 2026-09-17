@@ -35,15 +35,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if !shelfManager.restoreShelves() {
             shelfManager.createDefaultShelf()
         }
-        let defaultShelf = shelfManager.defaultShelf ?? shelfManager.createDefaultShelf()
-
-        // Staged copies outlive the shelves that made them: extra shelves
-        // are session-only, so everything they staged is orphaned at quit,
-        // and a shelf cleared while a copy was still running leaves one
-        // behind too. Nothing else ever goes back for those.
-        ShelfStagingService.shared.removeOrphanedStaging(
-            keepingItemIDs: Set(defaultShelf.store.items.map(\.id))
-        )
+        // Staged copies can outlive the items that made them — a shelf
+        // cleared while a copy was still running, an item moved out by a
+        // drag. Nothing else ever goes back for those. Every restored shelf's
+        // items are live, not only the default's: keeping just the default
+        // shelf's here deleted the files of every other shelf at each launch.
+        ShelfStagingService.shared.removeOrphanedStaging(keepingItemIDs: shelfManager.liveItemIDs)
         InstantActionsService.removeExpiredArchives()
 
         // Setup Menu Bar Status Item
