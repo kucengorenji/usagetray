@@ -70,3 +70,28 @@ final class ShelfItemSummaryTests: XCTestCase {
         XCTAssertEqual(ShelfItemSummary.sizeDescription(of: [ShelfItem(text: "hello")]), "")
     }
 }
+
+/// A folder's size is what it holds, not its directory entry — which is a few
+/// kilobytes whatever is inside, so a folder of large files read as tiny.
+final class FolderSizeTests: XCTestCase {
+    func testAFolderIsSizedByItsContents() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FolderSizeTests-\(UUID().uuidString)", isDirectory: true)
+        let nested = folder.appendingPathComponent("nested", isDirectory: true)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        try Data(count: 10000).write(to: folder.appendingPathComponent("a.bin"))
+        try Data(count: 25000).write(to: nested.appendingPathComponent("b.bin"))
+
+        XCTAssertEqual(ShelfItem(url: folder).sizeInBytes, 35000)
+    }
+
+    func testAFileIsSizedByItself() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("FolderSizeTests-\(UUID().uuidString).bin")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data(count: 1234).write(to: file)
+
+        XCTAssertEqual(ShelfItem(url: file).sizeInBytes, 1234)
+    }
+}

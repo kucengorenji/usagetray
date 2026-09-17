@@ -111,13 +111,7 @@ struct ShelfItem: Identifiable, Hashable, Codable {
     /// `fileSizeDescription` so totals can be summed — see
     /// `ShelfItemSummary`.
     var sizeInBytes: Int64? {
-        guard let url = resolvedURL,
-              let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let size = attributes[.size] as? Int64
-        else {
-            return nil
-        }
-        return size
+        resolvedURL.flatMap(FileSize.bytes(at:))
     }
 
     /// What this item contributes when a shelf with no files in it is
@@ -147,5 +141,38 @@ struct ShelfItem: Identifiable, Hashable, Codable {
 
     static func == (lhs: ShelfItem, rhs: ShelfItem) -> Bool {
         lhs.id == rhs.id
+    }
+}
+
+/// How much a file or folder holds, remembered per path.
+///
+/// A folder's own attributes give the size of its directory entry — a few
+/// kilobytes whatever is inside — so a folder is summed over its contents,
+/// the way Finder reports it. That walk is too slow to repeat on every render
+/// of a row, which is where sizes are read, so each path is measured once:
+/// staged copies don't change in place, and a rename gives a new path.
+enum FileSize {
+    private static let cache = NSCache<NSString, NSNumber>()
+
+    static func bytes(at url: URL) -> Int64? {
+        let key = url.path as NSString
+        if let cached = cache.object(forKey: key) {
+            return cached.int64Value
+        }
+        guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey]) else { return nil }
+
+        let size: Int64
+        if values.isDirectory == true {
+            let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey]
+            let contents = FileManager.default.enumerator(at: url, includingPropertiesForKeys: keys)
+            size = (contents?.allObjects as? [URL] ?? []).reduce(0) { total, file in
+                guard let fileValues = try? file.resourceValues(forKeys: Set(keys)), fileValues.isRegularFile == true else { return total }
+                return total + Int64(fileValues.fileSize ?? 0)
+            }
+        } else {
+            size = Int64(values.fileSize ?? 0)
+        }
+        cache.setObject(NSNumber(value: size), forKey: key)
+        return size
     }
 }
