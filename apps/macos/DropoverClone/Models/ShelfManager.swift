@@ -197,32 +197,32 @@ final class ShelfManager {
         shelves.first
     }
 
-    /// What the most recently closed shelf held, so it can be brought back.
+    /// The most recently closed shelf, so it can be brought back.
     ///
-    /// Contents rather than the shelf object: a closed empty shelf is torn
-    /// down outright (see `discardIfEmpty`), so there may be nothing left to
-    /// reopen — but what was on it is still worth having.
-    private(set) var lastClosedContents: [ShelfItem] = []
+    /// The shelf itself rather than a copy of its contents. Closing only hides
+    /// a shelf that still holds something, so it is still in `shelves` — and
+    /// rebuilding its items on a second shelf left two shelves sharing the
+    /// same item IDs, and so the same staged files: removing an item from
+    /// either deleted the file out from under the other. Weak, because an
+    /// empty shelf is torn down on close (see `discardIfEmpty`).
+    private weak var lastClosedShelf: ManagedShelf?
 
     var canReopenLastClosed: Bool {
-        !lastClosedContents.isEmpty
+        guard let shelf = lastClosedShelf else { return false }
+        return !shelf.store.items.isEmpty && shelves.contains { $0 === shelf }
     }
 
-    /// Remembers a shelf's contents as it closes.
+    /// Remembers a shelf as it closes.
     func noteClosing(_ shelf: ManagedShelf) {
         guard !shelf.store.items.isEmpty else { return }
-        lastClosedContents = shelf.store.items
+        lastClosedShelf = shelf
     }
 
-    /// Brings back what was on the last shelf to be closed.
+    /// The last shelf to be closed, made active again for the caller to show.
     @discardableResult
     func reopenLastClosed() -> ManagedShelf? {
-        guard !lastClosedContents.isEmpty else { return nil }
-        let shelf = createShelf()
-        for item in lastClosedContents {
-            shelf.store.add(item)
-        }
-        lastClosedContents = []
+        guard canReopenLastClosed, let shelf = lastClosedShelf else { return nil }
+        lastClosedShelf = nil
         markActive(shelf)
         return shelf
     }
@@ -365,8 +365,10 @@ final class ShelfManager {
             guard let self, let managed else { return }
             let destination = createShelf()
             for item in moving {
+                // Handed over, not removed: `remove` deletes the staged copy,
+                // which the item still needs on its new shelf.
+                managed.store.detach(item)
                 destination.store.add(item)
-                managed.store.remove(item)
             }
             markActive(destination)
             destination.panel.show(anchor: NSEvent.mouseLocation, contextual: .beside)

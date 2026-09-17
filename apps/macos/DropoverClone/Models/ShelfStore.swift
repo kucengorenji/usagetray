@@ -37,6 +37,20 @@ final class ShelfStore: ObservableObject {
         persist()
     }
 
+    /// Takes an item off this shelf without deleting its staged copy — for
+    /// handing it to another shelf, which keeps the same item and so the
+    /// same staging directory.
+    func detach(_ item: ShelfItem) {
+        items.removeAll { $0.id == item.id }
+        handedOff.insert(item.id)
+        persist()
+    }
+
+    /// Items given to another shelf by `detach`. A staging copy still running
+    /// when one leaves must not be cleaned up as abandoned: its new shelf owns
+    /// that directory now.
+    private var handedOff: Set<UUID> = []
+
     func clear() {
         for item in items {
             ShelfStagingService.shared.removeStaged(itemID: item.id)
@@ -79,6 +93,11 @@ final class ShelfStore: ObservableObject {
         persist()
     }
 
+    /// Where every shelf's staging copies run. Serial and shared: an item
+    /// handed to another shelf mid-copy is staged into the same directory
+    /// again, and two copies into one destination at once would race.
+    private static let stagingQueue = DispatchQueue(label: "com.mikelrisyad.dropover-clone.staging", qos: .utility)
+
     /// Copies a dropped file's source into our own staging directory in the
     /// background, then swaps the item over to that copy. Keeps the item
     /// resilient to its source disappearing (a Mail attachment's temp file,
@@ -87,11 +106,14 @@ final class ShelfStore: ObservableObject {
     /// launches — all without blocking the UI on copying a large file/folder.
     private func stageFileAsync(_ item: ShelfItem) {
         guard let sourceURL = item.url else { return }
-        DispatchQueue.global(qos: .utility).async { [weak self] in
+        Self.stagingQueue.async { [weak self] in
             guard let stagedURL = ShelfStagingService.shared.stageFileSync(sourceURL: sourceURL, itemID: item.id) else { return }
             DispatchQueue.main.async {
                 guard let self else { return }
                 guard let index = self.items.firstIndex(where: { $0.id == item.id }) else {
+                    if self.handedOff.remove(item.id) != nil {
+                        return
+                    }
                     // Removed while this copy was still running. remove()/
                     // clear() already ran removeStaged() — before this copy
                     // existed — and they'll never run it again for an item

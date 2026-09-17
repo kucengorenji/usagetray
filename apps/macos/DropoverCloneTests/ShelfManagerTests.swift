@@ -175,6 +175,35 @@ final class ShelfManagerTests: XCTestCase {
         XCTAssertTrue(manager.shelfToReopen === reopened)
     }
 
+    /// Reopening used to rebuild the contents on a second shelf, leaving two
+    /// shelves sharing item IDs — and so staged files, which removing an item
+    /// from either one deleted for both.
+    func testReopeningBringsBackTheSameShelfRatherThanACopy() {
+        let manager = ShelfManager(persistence: nil)
+        manager.createDefaultShelf()
+        let shelf = manager.createShelf()
+        shelf.store.add(ShelfItem(text: "one"))
+        let shelfCount = manager.shelves.count
+
+        manager.noteClosing(shelf)
+        let reopened = manager.reopenLastClosed()
+
+        XCTAssertTrue(reopened === shelf)
+        XCTAssertEqual(manager.shelves.count, shelfCount, "no second shelf holding the same items")
+    }
+
+    func testAClosedShelfEmptiedSinceIsNotReopened() {
+        let manager = ShelfManager(persistence: nil)
+        manager.createDefaultShelf()
+        let shelf = manager.createShelf()
+        shelf.store.add(ShelfItem(text: "one"))
+        manager.noteClosing(shelf)
+
+        shelf.store.clear()
+
+        XCTAssertFalse(manager.canReopenLastClosed)
+    }
+
     func testAnEmptyShelfIsNotWorthReopening() {
         let manager = ShelfManager(persistence: nil)
         let shelf = manager.createDefaultShelf()

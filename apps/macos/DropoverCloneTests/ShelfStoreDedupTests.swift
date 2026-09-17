@@ -76,3 +76,31 @@ final class ShelfStoreDedupTests: XCTestCase {
         return image
     }
 }
+
+/// Moving an item to another shelf.
+///
+/// The move used to add the item to the new shelf and then `remove` it from
+/// the old one — and `remove` deletes the item's staged copy, which the item
+/// still pointed at on its new shelf. An image snippet, which has no source
+/// to fall back to, arrived broken.
+final class ShelfStoreHandOffTests: XCTestCase {
+    func testDetachingKeepsTheStagedCopyForTheItemsNewShelf() throws {
+        let item = ShelfItem(image: NSImage(size: NSSize(width: 4, height: 4), flipped: false) { rect in
+            NSColor.red.setFill()
+            rect.fill()
+            return true
+        })
+        let stagedURL = try XCTUnwrap(item.stagedURL)
+        let source = ShelfStore(persistence: nil)
+        let destination = ShelfStore(persistence: nil)
+        defer { destination.remove(item) }
+
+        source.add(item)
+        source.detach(item)
+        destination.add(item)
+
+        XCTAssertTrue(source.items.isEmpty)
+        XCTAssertEqual(destination.items.map(\.id), [item.id])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: stagedURL.path), "the moved item's file must survive the move")
+    }
+}
