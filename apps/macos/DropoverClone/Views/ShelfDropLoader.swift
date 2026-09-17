@@ -40,10 +40,14 @@ enum ShelfDropLoader {
     /// URLs first is what keeps those from being staged as text snippets.
     /// `completion` runs on the main queue.
     static func loadItems(from pasteboard: NSPasteboard, completion: @escaping ([ShelfItem]) -> Void) {
-        // Read on a background queue: ShelfItem(image:) writes the PNG into
+        // Read now, on the caller's thread. A drag pasteboard is only
+        // guaranteed to hold the drag while `performDragOperation` is running;
+        // reading it later from a background queue could find it already
+        // gone, and the drop vanished without a word.
+        let objects = pasteboard.readObjects(forClasses: [NSURL.self, NSString.self, NSImage.self]) ?? []
+        // Built on a background queue: ShelfItem(image:) writes the PNG into
         // the staging directory synchronously.
         DispatchQueue.global(qos: .userInitiated).async {
-            let objects = pasteboard.readObjects(forClasses: [NSURL.self, NSString.self, NSImage.self]) ?? []
             let items: [ShelfItem] = objects.compactMap { object in
                 switch object {
                 case let url as URL: ShelfItem(url: url)
