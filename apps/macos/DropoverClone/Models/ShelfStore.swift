@@ -25,7 +25,11 @@ final class ShelfStore: ObservableObject {
         items.append(item)
         persist()
 
-        if item.type == .file {
+        // Only an item that has never been staged. One restored at launch, or
+        // handed over from another shelf, already has its copy — staging it
+        // again re-copied the original over it, undoing a rename and copying
+        // every large file once more at each launch.
+        if item.type == .file, item.stagedURL == nil {
             stageFileAsync(item)
         }
     }

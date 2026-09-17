@@ -54,3 +54,36 @@ final class ShelfRenameTests: XCTestCase {
         ShelfStagingService.shared.removeStaged(itemID: item.id)
     }
 }
+
+/// Adding an item that already has a staged copy.
+///
+/// Every restored item went through `add`, which staged it again from its
+/// original source: the copy was redone at each launch, and a renamed item
+/// was pointed back at a fresh copy under its old name.
+final class ShelfRestageTests: XCTestCase {
+    func testAnAlreadyStagedItemKeepsItsCopy() throws {
+        let scratch = FileManager.default.temporaryDirectory
+            .appendingPathComponent("RestageTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+
+        let source = scratch.appendingPathComponent("original.txt")
+        try Data("source".utf8).write(to: source)
+        let renamedCopy = scratch.appendingPathComponent("renamed.txt")
+        try Data("source".utf8).write(to: renamedCopy)
+
+        var item = ShelfItem(url: source)
+        item.stagedURL = renamedCopy
+        let store = ShelfStore(persistence: nil)
+        defer { store.remove(item) }
+
+        store.add(item)
+        let settled = expectation(description: "any staging has finished")
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
+            DispatchQueue.main.async { settled.fulfill() }
+        }
+        wait(for: [settled], timeout: 2)
+
+        XCTAssertEqual(store.items.first?.stagedURL, renamedCopy)
+    }
+}
