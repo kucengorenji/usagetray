@@ -417,25 +417,27 @@ Measured against [Dropover's tips](https://dropoverapp.com/tips) and the feature
 |---|---|---|
 | Shake to open a shelf | ✅ | Both axes, sensitivity slider in Settings |
 | Keyboard shortcut to open a shelf | ✅ | ⌥Space, rebindable |
-| Drop to menu bar (Tip #1) | ✅ | Opens a new shelf |
+| Drop to menu bar (Tip #1) | ✅ | Lands where Settings → *Adding files* says: last shelf, visible shelf, or a new one |
 | Drop to notch (Tip #2) | ✅ | Notched displays only; toggle in Settings |
 | Select multiple files (Tip #8) | ✅ | ⌘-click and ⇧-click |
 | Keep shelf open while dragging out (Tip #10) | ✅ | Hold ⇧ |
-| Pin shelves (Tip #11) | ⚠️ Partial | Pinning works; pinned shelves aren't listed in the menu bar, and only the default shelf survives a relaunch |
+| Pin shelves (Tip #11) | ✅ | Every shelf, pinned or not, is listed in the menu bar and survives a relaunch |
 | Clear a shelf (Tip #13) | ✅ | ⌥-click the ✕ |
 | Quick Look | ✅ | Space, via `QLPreviewPanel` |
-| Built-in file actions | ⚠️ Partial | ZIP and OCR yes; image resizing no |
+| Built-in file actions | ⚠️ Partial | ZIP, OCR, convert image to PNG/JPEG, copy as plain text; image resizing no |
 | Share to Mail/Messages/AirDrop | ✅ | The system share sheet |
-| Clipboard support | ⚠️ Partial | Copy All / Copy yes; "new shelf from clipboard" (⌥⇧A, Tip #3) no |
-| Copy vs. move on drag out (Tip #9) | ❌ | Always copies |
-| Dock shelves to a screen edge (Tip #12) | ❌ | |
-| Recent shelves, shelf switcher (Tip #7) | ❌ | |
+| Clipboard support | ✅ | Copy / Copy All, ⌘V into a shelf, new shelf from clipboard (menu bar, Shortcuts) |
+| Copy vs. move on drag out (Tip #9) | ✅ | A setting, and ⌘ at drag start inverts it once. A cancelled move leaves the item on the shelf |
+| Dock shelves to a screen edge (Tip #12) | ✅ | Snaps near an edge, retracts, slides back out |
+| Recent shelves, shelf switcher (Tip #7) | ⚠️ Partial | Open shelves are listed in the menu bar, and the last closed one can be reopened; no history beyond that |
 | Watched folders (Tip #6) | ❌ | |
 | Custom scripts / actions (Tip #14) | ❌ | |
-| Terminal + Shortcuts integration (Tips #4, #5) | ❌ | No URL scheme, Shortcuts actions, share extension or Services entry |
+| Terminal + Shortcuts integration (Tips #4, #5) | ⚠️ Partial | `dropoverclone://` URL scheme, Shortcuts actions and a Services entry; no share extension (needs an Apple Developer team — see `task.md`) |
 | Dropover Cloud, S3/Drive/OneDrive uploads | ❌ | Out of scope — this app never talks to a network |
 | Desktop widgets, Alfred/Raycast extensions | ❌ | |
-| Colour-coded shelves, app exclusions, localisation | ❌ | |
+| Colour-coded shelves | ✅ | A fixed palette, per shelf |
+| Drags from Photos / Mail / Safari images (file promises) | ❌ | Only real files, links, text and image data are accepted |
+| App exclusions, localisation | ❌ | |
 
 ## Architecture
 
@@ -476,13 +478,13 @@ DropoverClone/
 │   ├── LaunchAtLogin.swift           wraps SMAppService.mainApp
 │   ├── AppPreferences.swift          UserDefaults-backed settings
 │   ├── ShelfStagingService.swift     copies dropped items into our own staging dir
-│   ├── ShelfPersistenceService.swift saves/loads the default shelf's JSON
+│   ├── ShelfPersistenceService.swift saves/loads every shelf's JSON
 │   └── InstantActionsService.swift   zip / clipboard / OCR
 └── Utilities/Log.swift        os.Logger categories
 ```
 
 **Where things live on disk** (`~/Library/Application Support/DropoverClone/`):
-- `shelf.json` — the default shelf's persisted items (extra shelves created by shake/pin are session-only, not persisted)
+- `shelves.json` — every shelf: its items, name, colour, pin and dock state (`shelf.json` is the pre-2.2 single-shelf file, read once to migrate)
 - `Staging/<item-uuid>/` — each staged item's own resilient copy
 - `Archives/` — zips created via the ⌄ menu's Compress to ZIP, or by dragging the collapsed card's stack out
 

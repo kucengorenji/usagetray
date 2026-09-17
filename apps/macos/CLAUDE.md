@@ -74,9 +74,11 @@ shake/hotkey/drop triggers) → `ShelfManager` (owns every open shelf) →
   — SwiftUI can't subscribe to it and the shelf silently stops updating.
 - **Multi-shelf**: `summonShelf()` (shake/hotkey) reuses the most recent
   non-pinned shelf; pinning one makes the next shake spawn a new shelf.
-  The menu-bar/notch targets always call `createShelf()` (a fresh one). Only
-  the default shelf (`shelves.first`) is persisted across launches; extra
-  shelves are session-only by design. `discardIfEmpty` tears down empty
+  Drops on the menu-bar/notch targets go to `shelfForDrop()`, which follows
+  the *Adding files* setting (last active / visible / new each time). **Every
+  shelf is persisted** (`shelves.json`) and restored at launch — anything that
+  enumerates live items (e.g. the launch staging sweep) must cover all shelves,
+  not only `shelves.first`. `discardIfEmpty` tears down empty
   non-default shelves — the `FloatingPanel`→`ShelfView`→`ManagedShelf` chain
   is a retain leak otherwise (`teardown()` breaks it).
 - **`ShelfItem.resolvedURL` (`stagedURL ?? url`) is what anything touching disk
@@ -84,7 +86,12 @@ shake/hotkey/drop triggers) → `ShelfManager` (owns every open shelf) →
   dedup and may point at a since-deleted source (Mail attachment, download).
 - **Staging**: `ShelfStagingService` copies every dropped item into
   `~/Library/Application Support/DropoverClone/Staging/<uuid>/`. Also there:
-  `shelf.json` (default shelf), `Archives/` (zips).
+  `shelves.json` (every shelf; `shelf.json` is the pre-2.2 file, read once to
+  migrate), `Archives/` (zips).
+- **Staging directories are keyed by item ID, so an item has exactly one
+  owning shelf.** Moving an item between shelves is `detach` + `add`, never
+  `remove` (which deletes the staged copy). `add` stages only items with no
+  `stagedURL` yet.
 - **AppKit/SwiftUI split**: panel sizing on expand/collapse is driven from
   `ShelfManager.makeShelf` (a Combine sink on `$isExpanded`), not from inside
   `ShelfView`, keeping AppKit out of the SwiftUI tree.
@@ -99,17 +106,20 @@ shake/hotkey/drop triggers) → `ShelfManager` (owns every open shelf) →
   nothing held does nothing, on purpose. It can't inspect another app's drag
   payload; `NSPasteboard(name: .drag)` is not visible to background observers
   (this caused a full outage once).
-- **`CGEvent.timestamp` is mach absolute time, not nanoseconds** — convert via
-  `mach_timebase_info` (`CursorShakeDetector.seconds(fromMachTime:)`). A bare
-  `/ 1e9` is ~41.67× off on Apple Silicon and defeats every time-based guard
-  in the recognizer. Two prior "fixes" were chasing this.
+- **`CGEvent.timestamp` is already nanoseconds, not mach absolute time** — a
+  plain `/ 1e9` (`CursorShakeDetector.seconds(fromMachTime:)`). Applying the
+  mach timebase inflated every interval ~41.67× on Apple Silicon and defeated
+  every time-based guard in the recognizer; it was measured against an
+  independent clock (Shake Diagnostics' `clockRatio`, `design.md` §10.5). Earlier
+  notes claiming the opposite were wrong — settle unit questions by measuring.
 - Hotkey is **Carbon `RegisterEventHotKey`**, not NSEvent — NSEvent can observe
   but not consume the keypress, so it leaked to the focused app.
 - Click-outside dismissal acts on mouse **up**, and only if the pointer barely
   moved — dismissing on mouse down closed the shelf at the start of every drag
   from Finder, before it could become a drop target.
-- Permission alerts: at most once per launch, never re-shown after "Later"
-  (persisted). Add any new permission to `ShakePermission`, don't grow a
+- Permission alerts: at most once per launch, not re-shown after "Later"
+  (persisted) — except when a permission goes from granted back to missing,
+  which asks again (T9.4). Add any new permission to `ShakePermission`, don't grow a
   third alert path.
 - `FloatingPanel.isMovableByWindowBackground` is `false` — otherwise dragging a
   row out of the shelf gets read as "move the window". Repositioning goes
