@@ -69,3 +69,29 @@ final class ShelfDropOrderingTests: XCTestCase {
         XCTAssertTrue(wasMain)
     }
 }
+
+/// Loading a drop that arrives as a pasteboard — the menu bar icon and notch.
+///
+/// The pasteboard used to be read later, on a background queue. A drag
+/// pasteboard only reliably holds the drag while the drop is being performed,
+/// so by then it could already be empty, and the drop was lost silently.
+final class PasteboardDropLoadingTests: XCTestCase {
+    func testThePasteboardIsReadBeforeTheCallReturns() {
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("DropoverCloneTests-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        pasteboard.writeObjects(["dropped text" as NSString])
+
+        let loaded = expectation(description: "items loaded")
+        var items: [ShelfItem] = []
+        ShelfDropLoader.loadItems(from: pasteboard) { result in
+            items = result
+            loaded.fulfill()
+        }
+        // What happens to a drag pasteboard once the drop is over.
+        pasteboard.clearContents()
+        wait(for: [loaded], timeout: 2)
+
+        XCTAssertEqual(items.map(\.textContent), ["dropped text"])
+    }
+}
