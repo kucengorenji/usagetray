@@ -40,11 +40,43 @@ class InstantActionsService {
         let archivesDir = try archivesDirectory()
         let zipDestination = uniqueZipDestination(in: archivesDir)
 
-        for url in fileURLs {
-            try appendToZip(destination: zipDestination, itemURL: url)
+        // Every item is linked into one scratch directory under a name no
+        // other item has, then archived from there in a single pass. Adding
+        // each item from its own parent kept the paths flat but let two items
+        // with the same name collide — `zip` replaced the first entry with the
+        // second, and every image snippet is staged as `image.png`. `zip`
+        // follows the links, so the archive holds the files, not the links.
+        let scratch = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DropoverClone-zip-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+
+        let names = uniqueArchiveNames(for: fileURLs.map(\.lastPathComponent))
+        for (url, name) in zip(fileURLs, names) {
+            try FileManager.default.createSymbolicLink(at: scratch.appendingPathComponent(name), withDestinationURL: url)
         }
+        try runZip(destination: zipDestination, names: names, in: scratch)
 
         return zipDestination
+    }
+
+    /// The names items go into an archive under: each item's own, with
+    /// " 2", " 3", ... before the extension for any name already taken —
+    /// the way Finder names a copy.
+    static func uniqueArchiveNames(for names: [String]) -> [String] {
+        var taken: Set<String> = []
+        return names.map { name in
+            let base = (name as NSString).deletingPathExtension
+            let ext = (name as NSString).pathExtension
+            var candidate = name
+            var number = 2
+            while taken.contains(candidate) {
+                candidate = ext.isEmpty ? "\(base) \(number)" : "\(base) \(number).\(ext)"
+                number += 1
+            }
+            taken.insert(candidate)
+            return candidate
+        }
     }
 
     /// `~/Library/Application Support/DropoverClone/Archives`, created if needed.
@@ -110,17 +142,14 @@ class InstantActionsService {
         return candidate
     }
 
-    /// Adds one item to the archive under just its own name (and, for a
-    /// folder, its own subtree) — never the absolute path it lives at on
-    /// disk — by running `zip` with its working directory set to the item's
-    /// parent. `zip -r` appends to an existing archive across repeated
-    /// invocations, so items from different parent directories each get
-    /// their own call.
-    private static func appendToZip(destination: URL, itemURL: URL) throws {
+    /// Runs `zip` once over `names`, from `directory`, so every entry is
+    /// stored under just its own name (and, for a folder, its own subtree) —
+    /// never the absolute path it lives at on disk.
+    private static func runZip(destination: URL, names: [String], in directory: URL) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-        process.currentDirectoryURL = itemURL.deletingLastPathComponent()
-        process.arguments = ["-r", destination.path, itemURL.lastPathComponent]
+        process.currentDirectoryURL = directory
+        process.arguments = ["-r", "-q", destination.path, "--"] + names
 
         try process.run()
         process.waitUntilExit()
@@ -129,7 +158,7 @@ class InstantActionsService {
             throw NSError(
                 domain: "DropoverClone",
                 code: 500,
-                userInfo: [NSLocalizedDescriptionKey: "Zip compression failed (code \(process.terminationStatus)) for \(itemURL.lastPathComponent)"]
+                userInfo: [NSLocalizedDescriptionKey: "Zip compression failed (code \(process.terminationStatus))"]
             )
         }
     }
