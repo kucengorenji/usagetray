@@ -49,6 +49,8 @@ enum ShelfDropLoader {
         // com.compuserve.gif" and vanished.
         let promises = (pasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver]) ?? []
         if !promises.isEmpty {
+            let promised = promises.flatMap(\.fileNames).joined(separator: ", ")
+            Log.shelf.info("Claiming \(promises.count, privacy: .public) promised file(s): [\(promised, privacy: .public)]")
             claim(promises, completion: completion)
             return
         }
@@ -150,7 +152,9 @@ enum ShelfDropLoader {
             else {
                 continue
             }
-            return (data, imageFileName(suggested: sourceName(on: pasteboard), type: type))
+            let name = imageFileName(suggested: sourceName(on: pasteboard), type: type)
+            Log.shelf.info("Staging \(pasteboardType.rawValue, privacy: .public) bytes as \(name, privacy: .public)")
+            return (data, name)
         }
         return nil
     }

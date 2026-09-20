@@ -243,25 +243,26 @@ with items is only hidden, so shaking again still finds it.
 
 ---
 
-## 7. Dismissal
+## 7. Dismissal, and the mouse monitors
 
-A `.nonactivatingPanel` doesn't get "close when you click elsewhere" for
-free. Four `NSEvent` monitors (local + global, down + up) drive it, and the
-rules are deliberate:
+**A shelf is not dismissed by clicking elsewhere.** It used to be — four
+`NSEvent` monitors drove a careful set of rules about mouse-up, travel
+distance and the status button — and it was wrong twice over: Dropover keeps
+a shelf until you close it, and here a shelf could vanish while you were
+reaching for the very window you meant to drag something into. Esc, the ✕
+and the menu bar item close one.
 
-- **Act on mouse *up*, not down.** Dismissing on mouse down closed the shelf
-  at the start of every drag originating elsewhere — i.e. every drag from
-  Finder, the exact gesture the shelf exists to receive. It vanished before
-  it could become a drop target.
-- **Only if the pointer barely moved** (5 pt) between down and up, so
-  press-and-drag is left alone.
-- **Never over the status button**, whose own click handling would otherwise
-  close-then-reopen instead of toggling.
-- **Never a pinned shelf.**
+The monitors that remain do three things, all on real gestures:
 
-The same mouse-up is where a shelf that was dragged out of hides itself
-(Dropover's Tip #10 — hold ⇧ to keep it). Ordering the panel out from the
-drag's start would cancel that very drag.
+- **A click on a shelf gives it the keyboard.** The panel is
+  `.nonactivatingPanel` so that a shelf appearing mid-drag never steals
+  focus; that also meant a clicked shelf never received a key press, and ⌘C,
+  Space and the arrows went on being handled by whatever app was actually
+  active. Showing still doesn't activate; clicking does.
+- **Mouse up settles a drag out of the shelf** — hiding it unless ⇧ was held
+  (Dropover's Tip #10). Ordering the panel out at the drag's *start* would
+  cancel that very drag.
+- **Mouse up parks a shelf** that was let go near an edge.
 
 ---
 
