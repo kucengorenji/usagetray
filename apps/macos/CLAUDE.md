@@ -114,9 +114,15 @@ shake/hotkey/drop triggers) → `ShelfManager` (owns every open shelf) →
   notes claiming the opposite were wrong — settle unit questions by measuring.
 - Hotkey is **Carbon `RegisterEventHotKey`**, not NSEvent — NSEvent can observe
   but not consume the keypress, so it leaked to the focused app.
-- Click-outside dismissal acts on mouse **up**, and only if the pointer barely
-  moved — dismissing on mouse down closed the shelf at the start of every drag
-  from Finder, before it could become a drop target.
+- **Clicking outside a shelf does not dismiss it** (Dropover doesn't either):
+  a shelf stayed open only to vanish as you reached for the window you meant
+  to drag into. Esc / ✕ / the menu bar item close one. A click *on* a shelf
+  activates the app so it gets key presses — showing one still doesn't.
+- The shelf's drop target is **AppKit**, on the panel's hosting view, not
+  SwiftUI `.onDrop`: a drag from a browser or Photos is a file promise, and
+  `NSItemProvider` can't claim one. `receivePromisedFiles` may only be called
+  during `performDragOperation`, so the loader claims promises synchronously
+  there — it cannot be unit-tested, and the drop path logs instead.
 - Permission alerts: at most once per launch, not re-shown after "Later"
   (persisted) — except when a permission goes from granted back to missing,
   which asks again (T9.4). Add any new permission to `ShakePermission`, don't grow a

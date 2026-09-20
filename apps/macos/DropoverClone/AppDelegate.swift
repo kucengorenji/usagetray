@@ -6,9 +6,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     let shelfManager = ShelfManager()
     private var shakeDetectorStarted = false
     private var clickOutsideMonitors: [Any] = []
-    /// Where the in-flight mouse press started, so a press-and-drag can be
-    /// told apart from a plain click — see `startClickOutsideMonitor`.
-    private var pendingClickOrigin: NSPoint?
     private var settingsWindow: NSWindow?
     /// Owns everything about whether the shake gesture has the permissions it
     /// needs — asking, remembering a "Later", noticing a revocation, polling.
@@ -55,7 +52,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // needs no special permission, so it can start immediately.
         startHotkey()
 
-        startClickOutsideMonitor()
+        startMouseMonitors()
         startDockRetractionTimer()
 
         // The shake gesture uses a CGEventTap, which needs both Accessibility
@@ -206,22 +203,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         Log.app.info("✅ Shake detector active.")
     }
 
-    /// Dismisses the shelf when the user clicks anywhere outside it — a
-    /// nonactivating panel doesn't get that for free the way a normal window
-    /// closing on resignation would. A local monitor covers clicks inside
-    /// our own app's other windows (no permission needed); catching a click
-    /// in another app requires a global monitor, which — like the shake
-    /// detector — only fires once Accessibility is granted. Both are safe
-    /// to install unconditionally; the global one is simply inert until then.
+    /// Watches the mouse so a shelf can take the keyboard when it is
+    /// clicked, settle a drag that has just ended, and park itself against an
+    /// edge it was let go near.
     ///
-    /// Deliberately acts on mouse *up*, and only when the pointer barely
-    /// moved since mouse down. Dismissing on mouse down instead (the
-    /// previous behaviour) closed the shelf at the very start of every drag
-    /// that originated anywhere else — which is every drag from Finder, i.e.
-    /// exactly the gesture the shelf exists to receive. The shelf vanished
-    /// before it could ever become a drop target. Waiting for a stationary
-    /// mouse up keeps "click elsewhere to dismiss" working while leaving
-    /// press-and-drag alone.
+    /// It deliberately does **not** dismiss a shelf when you click elsewhere
+    /// any more. That is not what Dropover does — a shelf stays until you
+    /// close it — and here it meant a shelf could vanish while you were
+    /// reaching for the very window you meant to drag something into. Esc,
+    /// the ✕ and the menu bar item are the ways to close one.
     /// Any shelf that was just dragged snaps to an edge if it was let go
     /// close enough to one.
     private func snapDraggedShelves() {
@@ -249,18 +239,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         dockRetractionTimer = timer
     }
 
-    private func startClickOutsideMonitor() {
+    private func startMouseMonitors() {
         let mouseDownMask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
         let mouseUpMask: NSEvent.EventTypeMask = [.leftMouseUp, .rightMouseUp]
 
         let handleMouseDown: (NSEvent) -> Void = { [weak self] _ in
-            let location = NSEvent.mouseLocation
-            self?.pendingClickOrigin = location
-            self?.focusShelf(containing: location)
+            self?.focusShelf(containing: NSEvent.mouseLocation)
         }
         let handleMouseUp: (NSEvent) -> Void = { [weak self] _ in
             self?.hideShelvesAfterDragOut()
-            self?.dismissPanelIfClickedOutside(endingAt: NSEvent.mouseLocation)
             // A shelf let go near an edge parks itself there.
             self?.snapDraggedShelves()
         }
@@ -318,35 +305,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         shelfManager.markActive(shelf)
-    }
-
-    /// How far the pointer may travel between mouse down and mouse up and
-    /// still count as a click rather than a drag.
-    private static let clickSlop: CGFloat = 5
-
-    private func dismissPanelIfClickedOutside(endingAt location: NSPoint) {
-        let origin = pendingClickOrigin
-        pendingClickOrigin = nil
-
-        // No recorded press (the press happened before we started watching,
-        // or belonged to another session) — treat it as a drag and leave the
-        // shelf alone rather than guessing.
-        guard let origin else { return }
-        let travel = hypot(location.x - origin.x, location.y - origin.y)
-        guard travel <= Self.clickSlop else { return }
-
-        // Don't fight the status item's own click handling — otherwise a
-        // click on it while a shelf is open would close-then-reopen instead
-        // of the plain toggle the user expects.
-        if let statusButtonWindow = statusItem?.button?.window, statusButtonWindow.frame.contains(location) { return }
-
-        for shelf in shelfManager.shelves {
-            // Pinned shelves are meant to stay open through exactly this
-            // kind of incidental interaction elsewhere.
-            guard !shelf.isPinned, let panel = shelf.panel, panel.isVisible else { continue }
-            guard !panel.frame.contains(location) && !panel.frame.contains(origin) else { continue }
-            panel.hide()
-        }
     }
 
     @objc private func statusBarButtonClicked() {

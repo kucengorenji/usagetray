@@ -152,13 +152,19 @@ final class ManagedShelf: ObservableObject, Identifiable {
     /// and a shelf closed in that window would otherwise be discarded with
     /// everything the drop was about.
     func receiveDrop(from pasteboard: NSPasteboard) {
+        // A drop that yields nothing is the one failure a shelf can't show
+        // you, so it says what it was handed and what it made of it (PRD Q1).
+        let offered = (pasteboard.types ?? []).map(\.rawValue).joined(separator: ", ")
+        Log.shelf.info("Drop received, offering [\(offered, privacy: .public)]")
         pendingDropCount += 1
         ShelfDropLoader.loadItems(from: pasteboard) { [weak self] items in
             guard let self else { return }
             guard !items.isEmpty else {
+                Log.shelf.warning("Nothing staged from that drop.")
                 pendingDropCount -= 1
                 return
             }
+            Log.shelf.info("Staged \(items.map(\.name).joined(separator: ", "), privacy: .public)")
             // Start every preview now, not when each item comes into view.
             // By the time an item slides in, its picture is usually already
             // resolved — which is what removes the "generic icon, then the
