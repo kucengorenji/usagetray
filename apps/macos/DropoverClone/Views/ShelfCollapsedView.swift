@@ -119,8 +119,9 @@ struct ShelfCollapsedView: View {
         .animation(Motion.snappy, value: isDropTargeted)
     }
 
-    /// The newest items fanned out, newest on top — and draggable as one
-    /// zip, which is how the whole shelf leaves in a single gesture.
+    /// The newest items fanned out, newest on top — and draggable as the
+    /// files themselves, which is how the whole shelf leaves in a single
+    /// gesture.
     private var itemStack: some View {
         ZStack {
             ForEach(Array(items.suffix(3).enumerated()), id: \.element.id) { index, item in
@@ -148,10 +149,16 @@ struct ShelfCollapsedView: View {
                 landing = false
             }
         }
-        .onDrag {
-            onDragStarted()
-            return ShelfItemDrag.zipProvider(for: items, shelfName: shelf.name)
-        }
-        .help("Drag to take the whole shelf as one zip")
+        // An AppKit drag source rather than `.onDrag`, which can only ever
+        // hand over one item — which is why this used to bundle the shelf
+        // into a zip and rename everything inside it.
+        .overlay(
+            ShelfStackDrag(
+                items: { items },
+                shelfName: { shelf.name },
+                onDragStarted: onDragStarted
+            )
+        )
+        .help("Drag to take everything out — hold ⌥ for a zip instead")
     }
 }

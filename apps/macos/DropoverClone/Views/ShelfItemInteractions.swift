@@ -174,43 +174,6 @@ enum ShelfItemDrag {
         // silent no-op — fall back to dragging the item's name.
         return NSItemProvider(object: item.name as NSString)
     }
-
-    /// Dragging the shelf itself bundles every item into a zip on demand —
-    /// the practical equivalent of "drag the whole shelf at once" without
-    /// needing a multi-item-drag rewrite of the item views.
-    /// `registerFileRepresentation`'s load handler runs lazily (and off the
-    /// main thread), only once the destination actually accepts the drop, so
-    /// starting the drag never blocks on building the archive.
-    static func zipProvider(for items: [ShelfItem], shelfName: String) -> NSItemProvider {
-        // A shelf holding only text and links has no files to archive, and
-        // zipping it failed with "No file items to compress" *after* the drop
-        // had already been accepted — the destination got an error instead of
-        // anything droppable. Hand over the text itself, which is what
-        // dragging a pile of snippets somewhere should do anyway.
-        let fileURLs = items.compactMap { $0.type == .url ? nil : $0.resolvedURL }
-        if fileURLs.isEmpty {
-            let text = items.compactMap(\.textForDragOut).joined(separator: "\n")
-            return NSItemProvider(object: (text.isEmpty ? shelfName : text) as NSString)
-        }
-
-        let provider = NSItemProvider()
-        provider.suggestedName = "\(shelfName).zip"
-        provider.registerFileRepresentation(forTypeIdentifier: UTType.zip.identifier, fileOptions: [], visibility: .all) { completion in
-            DispatchQueue.global(qos: .userInitiated).async {
-                do {
-                    let fileURLs = items.compactMap { $0.type == .url ? nil : $0.resolvedURL }
-                    guard !fileURLs.isEmpty else {
-                        throw NSError(domain: "DropoverClone", code: 400, userInfo: [NSLocalizedDescriptionKey: "No file items to compress"])
-                    }
-                    try completion(InstantActionsService.compressSync(fileURLs: fileURLs), false, nil)
-                } catch {
-                    completion(nil, false, error)
-                }
-            }
-            return nil
-        }
-        return provider
-    }
 }
 
 /// True for actual image items, and for file items whose extension is a UTI
