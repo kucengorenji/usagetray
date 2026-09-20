@@ -275,49 +275,6 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
         }
     }
 
-    /// Parks the shelf against an edge and slides it there.
-    func dock(to edge: ShelfDock.Edge) {
-        guard let visibleFrame = screen?.visibleFrame ?? NSScreen.main?.visibleFrame else { return }
-        animate(to: dockOrigin(edge: edge, retracted: false, screenFrame: visibleFrame))
-    }
-
-    /// Slides a docked shelf mostly off screen, leaving a strip to grab.
-    func retract(to edge: ShelfDock.Edge) {
-        guard let visibleFrame = screen?.visibleFrame ?? NSScreen.main?.visibleFrame else { return }
-        animate(to: dockOrigin(edge: edge, retracted: true, screenFrame: visibleFrame))
-    }
-
-    /// Docking positions the card against the edge; the window sits back by
-    /// its transparent margin so the card itself lands flush.
-    private func dockOrigin(edge: ShelfDock.Edge, retracted: Bool, screenFrame: NSRect) -> NSPoint {
-        let padding = ShelfMetrics.shadowPadding
-        let card = cardFrame
-        let origin = retracted
-            ? ShelfDock.retractedOrigin(edge: edge, panelSize: card.size, currentOrigin: card.origin, screenFrame: screenFrame)
-            : ShelfDock.dockedOrigin(edge: edge, panelSize: card.size, currentOrigin: card.origin, screenFrame: screenFrame)
-        return NSPoint(x: origin.x - padding, y: origin.y - padding)
-    }
-
-    private func animate(to origin: NSPoint) {
-        Motion.animate(Motion.dock) { _ in
-            animator().setFrameOrigin(origin)
-        }
-    }
-
-    /// The frame the shelf occupies while retracted, for hit-testing the
-    /// pointer against the strip that's left showing.
-    func retractedFrame(for edge: ShelfDock.Edge) -> NSRect? {
-        guard let visibleFrame = screen?.visibleFrame ?? NSScreen.main?.visibleFrame else { return nil }
-        let card = cardFrame
-        let origin = ShelfDock.retractedOrigin(
-            edge: edge,
-            panelSize: card.size,
-            currentOrigin: card.origin,
-            screenFrame: visibleFrame
-        )
-        return NSRect(origin: origin, size: card.size)
-    }
-
     func toggleNearMouse() {
         if isVisible {
             hide()
@@ -362,6 +319,14 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
             return
         }
 
+        // ← and → step through the shelf while the preview is up. Quick Look
+        // does this itself when it is the key window; this panel is
+        // non-activating and keeps key focus, so the arrows arrived here
+        // instead and the preview sat on whatever it opened with.
+        if handleQuickLookNavigation(event) {
+            return
+        }
+
         let spaceKeyCode: UInt16 = 49
         guard event.keyCode == spaceKeyCode else {
             super.keyDown(with: event)
@@ -395,6 +360,33 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
         default:
             return false
         }
+    }
+
+    /// Returns whether this key moved the preview.
+    private func handleQuickLookNavigation(_ event: NSEvent) -> Bool {
+        let leftArrow: UInt16 = 123
+        let rightArrow: UInt16 = 124
+        guard event.keyCode == leftArrow || event.keyCode == rightArrow else { return false }
+        guard QLPreviewPanel.sharedPreviewPanelExists() else { return false }
+
+        let panel = QLPreviewPanel.shared()
+        guard let panel, panel.isVisible, let count = quickLookProvider?.quickLookURLs.count, count > 1 else { return false }
+
+        panel.currentPreviewItemIndex = QuickLookNavigation.index(
+            from: panel.currentPreviewItemIndex,
+            offset: event.keyCode == rightArrow ? 1 : -1,
+            count: count
+        )
+        return true
+    }
+
+    /// Opens the preview if it isn't already up — what the actions menu's
+    /// Quick Look calls, since a menu item that toggled would close the
+    /// panel it just asked for.
+    func showQuickLook() {
+        guard let provider = quickLookProvider, !provider.quickLookURLs.isEmpty else { return }
+        makeKeyAndOrderFront(nil)
+        QLPreviewPanel.shared().makeKeyAndOrderFront(nil)
     }
 
     private func toggleQuickLook() {
