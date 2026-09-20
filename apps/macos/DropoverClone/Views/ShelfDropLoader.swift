@@ -41,6 +41,18 @@ enum ShelfDropLoader {
     /// keeps each of those from being staged as the wrong thing.
     /// `completion` runs on the main queue.
     static func loadItems(from pasteboard: NSPasteboard, completion: @escaping ([ShelfItem]) -> Void) {
+        // Promised files first, and on their own: the browser advertises the
+        // picture's type with no bytes behind it, and only claiming the
+        // promise makes the source write them. `NSItemProvider` — which is
+        // all SwiftUI's `.onDrop` hands over — cannot claim one, which is why
+        // a dragged web image reported "Cannot load representation of type
+        // com.compuserve.gif" and vanished.
+        let promises = (pasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver]) ?? []
+        if !promises.isEmpty {
+            claim(promises, completion: completion)
+            return
+        }
+
         // Read now, on the caller's thread. A drag pasteboard is only
         // guaranteed to hold the drag while `performDragOperation` is running;
         // reading it later from a background queue could find it already
@@ -74,6 +86,55 @@ enum ShelfDropLoader {
             }
         }
     }
+
+    /// Asks the source to write the files it promised, and stages what
+    /// arrives. The destination is temporary and swept afterwards — the
+    /// staged copies are what the shelf keeps.
+    ///
+    /// **Must be reached synchronously from `performDragOperation`.** AppKit
+    /// enforces it: `receivePromisedFiles` raises
+    /// "can only be called during -prepareForDragOperation:,
+    /// -performDragOperation:, and -concludeDragOperation:" anywhere else —
+    /// which is also why this can't be covered by a test, and why the drop
+    /// path logs what it was handed instead.
+    private static func claim(_ receivers: [NSFilePromiseReceiver], completion: @escaping ([ShelfItem]) -> Void) {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DropoverClone-promises-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let queue = OperationQueue()
+        let group = DispatchGroup()
+        let collected = PromiseCollector()
+
+        for receiver in receivers {
+            // One callback per promised file; `fileNames` is how many to
+            // expect, and an empty list still promises one.
+            for _ in 0 ..< max(receiver.fileNames.count, 1) {
+                group.enter()
+            }
+            receiver.receivePromisedFiles(atDestination: directory, options: [:], operationQueue: queue) { url, error in
+                defer { group.leave() }
+                guard error == nil else {
+                    Log.shelf.warning("A promised file didn't arrive: \(error?.localizedDescription ?? "", privacy: .public)")
+                    return
+                }
+                collected.add(ShelfItem(promisedFileAt: url))
+            }
+        }
+
+        // A source that never answers must not leave the drop hanging — the
+        // shelf is holding a pending count open while this runs.
+        DispatchQueue.global(qos: .userInitiated).async {
+            _ = group.wait(timeout: .now() + promiseTimeout)
+            let items = collected.items
+            try? FileManager.default.removeItem(at: directory)
+            DispatchQueue.main.async { completion(items) }
+        }
+    }
+
+    /// Long enough for a large photo to be exported, short enough that a
+    /// source which never answers doesn't wedge the shelf.
+    private static let promiseTimeout: TimeInterval = 30
 
     /// The picture on a pasteboard, as the bytes the source actually had.
     ///
@@ -342,5 +403,25 @@ private final class DropCollector {
         lock.lock()
         defer { lock.unlock() }
         return slots.compactMap { $0 }
+    }
+}
+
+/// Gathers promised files as they arrive, off however many queues the
+/// sources use.
+private final class PromiseCollector {
+    private let lock = NSLock()
+    private var staged: [ShelfItem] = []
+
+    func add(_ item: ShelfItem?) {
+        guard let item else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        staged.append(item)
+    }
+
+    var items: [ShelfItem] {
+        lock.lock()
+        defer { lock.unlock() }
+        return staged
     }
 }

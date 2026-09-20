@@ -41,6 +41,19 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
         set { hostingView?.onDragEnded = newValue }
     }
 
+    /// A drag is over this panel's card, or has left it.
+    var onDropTargetChanged: ((Bool) -> Void)? {
+        get { hostingView?.onDropTargetChanged }
+        set { hostingView?.onDropTargetChanged = newValue }
+    }
+
+    /// Something was dropped on this panel — see `DragReportingHostingView`
+    /// for why the shelf takes its drops through AppKit.
+    var onDrop: ((NSPasteboard) -> Void)? {
+        get { hostingView?.onDrop }
+        set { hostingView?.onDrop = newValue }
+    }
+
     /// Whether `onDragEnded` will ever be called on this system.
     var reportsDragEnd: Bool {
         hostingView?.reportsDragEnd ?? false

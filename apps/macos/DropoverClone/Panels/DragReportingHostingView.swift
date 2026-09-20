@@ -19,6 +19,15 @@ protocol DragEndObserving: AnyObject {
 final class DragReportingHostingView<Content: View>: NSHostingView<Content>, DragEndObserving {
     var onDragEnded: ((NSDragOperation) -> Void)?
 
+    /// A drag is over the shelf, or has left it — drives the card's border.
+    var onDropTargetChanged: ((Bool) -> Void)?
+    /// Something was dropped. Handled here, in AppKit, rather than by
+    /// SwiftUI's `.onDrop`: a drag from a browser or from Photos carries a
+    /// *file promise*, and the `NSItemProvider`s SwiftUI hands over cannot
+    /// claim one — the drop arrived, reported "Cannot load representation of
+    /// type com.compuserve.gif", and nothing landed.
+    var onDrop: ((NSPasteboard) -> Void)?
+
     /// False if this system's `NSHostingView` has no drag-end method to
     /// extend — callers then keep their mouse-up fallback.
     let reportsDragEnd: Bool
@@ -26,6 +35,36 @@ final class DragReportingHostingView<Content: View>: NSHostingView<Content>, Dra
     required init(rootView: Content) {
         reportsDragEnd = DragEndReporting.install(on: Self.self)
         super.init(rootView: rootView)
+        registerForDraggedTypes(Self.acceptedTypes)
+    }
+
+    /// Everything a shelf will take: real files, promised ones, pictures,
+    /// links and text.
+    private static var acceptedTypes: [NSPasteboard.PasteboardType] {
+        var types = NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }
+        types += NSImage.imageTypes.map { NSPasteboard.PasteboardType($0) }
+        types += [.fileURL, .URL, .string, .html, .tiff, .png]
+        return types
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        onDropTargetChanged?(true)
+        return .copy
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        onDropTargetChanged?(false)
+    }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        onDropTargetChanged?(false)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        onDropTargetChanged?(false)
+        guard let onDrop else { return false }
+        onDrop(sender.draggingPasteboard)
+        return true
     }
 
     @available(*, unavailable)
