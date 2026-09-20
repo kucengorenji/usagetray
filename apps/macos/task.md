@@ -216,8 +216,23 @@ that 223 green tests hadn't caught — each now has a regression test.
       drag now; ⌥ still offers the archive, as a promise.
       → you: confirm by hand — drag the stack into Finder and check every
       file arrives under its own name.
-- [ ] **T13.8** — accept file promises (drags from Photos, Mail attachments,
-      Safari images currently yield nothing).
+- [x] **T13.8** — accept file promises. A web image *is* a promise: asking
+      for its data failed with "Cannot load representation of type
+      public.jpeg" and the item was dropped silently. The loader claims the
+      file instead, for images and then for any type, and the drop path logs
+      what it was handed (PRD Q1) — which is how this was found.
+- [x] **T13.13** — pasted images were all called `Image.png`. Names now come
+      from the promised file, the link, or the `src` in the copied HTML, and
+      fall back to the arrival time. Nothing that arrives named is renamed.
+- [x] **T13.14** — Quick Look answers ← and → (`QuickLookNavigation`).
+- [x] **T13.15** — the ⌄ menu follows Dropover's: Open With, Show in Finder,
+      Quick Look, AirDrop, Messages, Share, Add From Clipboard, Copy N,
+      Copy to…, Move to…, All Actions (ZIP, Batch Rename, Copy Path, Get
+      Info, Move to Trash), Clear, Dock to Edge, This Shelf, Settings.
+      Not carried over: the cloud links and the Pro upsell (out of scope),
+      and "Customize", which is a preference surface of its own.
+      → you: Get Info asks macOS for permission to control Finder the first
+      time; it reports rather than fails silently if that is declined.
 - [ ] **T13.9** — persist rename, pin and name changes when they happen, not
       only at quit (only items and colour are observed).
 - [ ] **T13.10** — image dedup reads and TIFF-encodes every image on the

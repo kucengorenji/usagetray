@@ -72,6 +72,7 @@ struct ShelfView: View {
                     items: items,
                     isDropTargeted: isDropTargeted,
                     actions: actions,
+                    target: actionTarget,
                     isEditingName: $isEditingName,
                     callbacks: callbacks(for:)
                 )
@@ -82,6 +83,7 @@ struct ShelfView: View {
                     items: items,
                     isDropTargeted: isDropTargeted,
                     actions: actions,
+                    target: actionTarget,
                     onCloseOrClear: closeOrClear,
                     // Dragging the whole shelf exports a zip of its contents,
                     // so it always copies — "move" there would mean emptying
@@ -162,8 +164,44 @@ struct ShelfView: View {
 
     // MARK: - Wiring
 
-    private var actions: ShelfActions {
+    /// What the shelf-wide actions act on: the selection when there is one,
+    /// everything otherwise — which is what the menu says on its own labels.
+    var targetItems: [ShelfItem] {
+        let selected = items.filter { shelf.selectedItemIDs.contains($0.id) }
+        return selected.isEmpty ? items : selected
+    }
+
+    var targetURLs: [URL] {
+        targetItems.compactMap(\.resolvedURL)
+    }
+
+    var actionTarget: ShelfActionTarget {
+        let target = targetItems
+        return ShelfActionTarget(
+            count: target.count,
+            areAllFiles: !target.isEmpty && target.allSatisfy { $0.type == .file || $0.type == .image }
+        )
+    }
+
+    var actions: ShelfActions {
         ShelfActions(
+            applicationsThatOpenItems: { ShelfActionsService.applications(opening: targetURLs) },
+            onOpenWith: { application in ShelfActionsService.open(targetURLs, withApplicationAt: application) },
+            onOpen: { ShelfActionsService.open(targetURLs) },
+            onReveal: { ShelfActionsService.reveal(targetURLs) },
+            onQuickLook: { shelf.panel?.showQuickLook() },
+            onAirDrop: { send(via: .sendViaAirDrop, called: "AirDrop") },
+            onMessages: { send(via: .composeMessage, called: "Messages") },
+            onShare: shareTargetItems,
+            onAddFromClipboard: { shelf.pasteIntoShelf() },
+            onCopyAll: copyTargetItems,
+            onCopyTo: copyToFolder,
+            onMoveTo: moveTargetsToFolder,
+            onCompress: compressToZip,
+            onBatchRename: batchRename,
+            onCopyPath: copyPaths,
+            onGetInfo: getInfo,
+            onMoveToTrash: moveToTrash,
             onRenameShelf: {
                 shelf.isExpanded = true // the name is only shown (and editable) in the detail header
                 isEditingName = true
@@ -171,9 +209,9 @@ struct ShelfView: View {
             },
             onSetColour: { shelf.colour = $0 },
             onSetDock: onSetDock,
-            onCopyAll: copyAllItems,
-            onCompress: compressToZip,
+            onDockToNearestEdge: dockToNearestEdge,
             onClear: { store.clear() },
+            onSettings: { (NSApp.delegate as? AppDelegate)?.openSettings() },
             onClose: onClose
         )
     }
@@ -236,6 +274,10 @@ struct ShelfView: View {
     /// window so closing the shelf in the middle of it doesn't discard the
     /// shelf — and with it everything that was just dropped.
     private func handleIncomingDrop(providers: [NSItemProvider]) {
+        // A drop that yields nothing is the one failure mode a shelf can't
+        // show you, so it says what it was handed (PRD Q1).
+        let offered = providers.map { $0.registeredTypeIdentifiers.joined(separator: "+") }.joined(separator: " | ")
+        Log.shelf.info("Drop received: \(providers.count, privacy: .public) provider(s) [\(offered, privacy: .public)]")
         shelf.pendingDropCount += 1
         ShelfDropLoader.loadItems(from: providers) { items in
             // Start every preview now, not when each item comes into view.
@@ -347,15 +389,10 @@ struct ShelfView: View {
         picker.show(relativeTo: anchorView.bounds, of: anchorView, preferredEdge: .minY)
     }
 
-    private func copyAllItems() {
-        InstantActionsService.shared.copyToPasteboard(items: items)
-        showStatus("Copied \(items.count) items!")
-    }
-
-    private func compressToZip() {
+    func compressToZip() {
         // InstantActionsService guarantees this callback lands on the main
         // thread, so no extra DispatchQueue.main.async wrapping is needed.
-        InstantActionsService.shared.compressToZip(items: items) { result in
+        InstantActionsService.shared.compressToZip(items: targetItems) { result in
             switch result {
             case let .success(zipURL):
                 store.add(ShelfItem(url: zipURL))

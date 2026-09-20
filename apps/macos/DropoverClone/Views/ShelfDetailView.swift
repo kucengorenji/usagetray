@@ -7,6 +7,7 @@ struct ShelfDetailView: View {
     let items: [ShelfItem]
     let isDropTargeted: Bool
     let actions: ShelfActions
+    let target: ShelfActionTarget
     @Binding var isEditingName: Bool
     @State private var hoveredMode: ShelfViewMode?
     /// Built per item by `ShelfView`, which owns the selection and the
@@ -65,7 +66,7 @@ struct ShelfDetailView: View {
 
                 viewModeButton(.grid, systemName: "square.grid.2x2", help: "Grid view")
                 viewModeButton(.list, systemName: "list.bullet", help: "List view")
-                ShelfActionsMenu(shelf: shelf, hasItems: !items.isEmpty, actions: actions)
+                ShelfActionsMenu(shelf: shelf, target: target, actions: actions)
             }
         }
         .padding(.horizontal, 12)
