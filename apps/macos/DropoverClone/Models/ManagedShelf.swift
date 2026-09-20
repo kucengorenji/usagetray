@@ -168,6 +168,24 @@ extension ManagedShelf: ShelfKeyCommandHandling {
     func clearContents() {
         store.clear()
     }
+
+    /// Moves the selection one item along, clamped at both ends. With
+    /// nothing selected yet, → starts at the first item and ← at the last,
+    /// so the first arrow press always lands somewhere.
+    func moveSelection(by offset: Int) {
+        let items = store.items
+        guard !items.isEmpty else { return }
+
+        let current = lastSelectedItemID.flatMap { id in items.firstIndex { $0.id == id } }
+        let next: Int = if let current {
+            QuickLookNavigation.index(from: current, offset: offset, count: items.count)
+        } else {
+            offset > 0 ? 0 : items.count - 1
+        }
+
+        lastSelectedItemID = items[next].id
+        selectedItemIDs = [items[next].id]
+    }
 }
 
 extension ManagedShelf: QuickLookProviding {
@@ -175,6 +193,14 @@ extension ManagedShelf: QuickLookProviding {
     /// than passed to Quick Look as a broken entry.
     var quickLookURLs: [URL] {
         store.items.compactMap(\.resolvedURL)
+    }
+
+    /// The preview moved; the shelf's selection goes with it.
+    func selectPreviewItem(at index: Int) {
+        let previewable = store.items.filter { $0.resolvedURL != nil }
+        guard previewable.indices.contains(index) else { return }
+        lastSelectedItemID = previewable[index].id
+        selectedItemIDs = [previewable[index].id]
     }
 
     var quickLookSelectedIndex: Int {

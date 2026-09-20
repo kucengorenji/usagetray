@@ -254,7 +254,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let mouseUpMask: NSEvent.EventTypeMask = [.leftMouseUp, .rightMouseUp]
 
         let handleMouseDown: (NSEvent) -> Void = { [weak self] _ in
-            self?.pendingClickOrigin = NSEvent.mouseLocation
+            let location = NSEvent.mouseLocation
+            self?.pendingClickOrigin = location
+            self?.focusShelf(containing: location)
         }
         let handleMouseUp: (NSEvent) -> Void = { [weak self] _ in
             self?.hideShelvesAfterDragOut()
@@ -298,6 +300,24 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             guard !shelf.isPinned else { continue }
             shelf.panel?.hide()
         }
+    }
+
+    /// A click on a shelf gives it the keyboard.
+    ///
+    /// The panel is a `.nonactivatingPanel` so that *showing* a shelf never
+    /// steals focus mid-drag — but that also meant a shelf you had clicked
+    /// still didn't get key presses: ⌘C, Space and the arrows went on being
+    /// handled by Finder, which is the app that was actually active. Clicking
+    /// is a deliberate act, so it activates; arriving on screen still doesn't.
+    private func focusShelf(containing location: NSPoint) {
+        guard let shelf = shelfManager.shelves.first(where: { $0.panel?.isVisible ?? false && $0.panel?.frame.contains(location) ?? false }),
+              let panel = shelf.panel
+        else {
+            return
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+        shelfManager.markActive(shelf)
     }
 
     /// How far the pointer may travel between mouse down and mouse up and

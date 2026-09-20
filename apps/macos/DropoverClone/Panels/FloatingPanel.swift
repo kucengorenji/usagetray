@@ -7,6 +7,9 @@ import SwiftUI
 protocol QuickLookProviding: AnyObject {
     var quickLookURLs: [URL] { get }
     var quickLookSelectedIndex: Int { get }
+    /// Keeps the shelf's own selection on whatever the preview moved to, so
+    /// closing it leaves you where you were looking.
+    func selectPreviewItem(at index: Int)
 }
 
 /// The keyboard commands a shelf answers while its panel is focused.
@@ -17,6 +20,8 @@ protocol ShelfKeyCommandHandling: AnyObject {
     func copyContents()
     func pasteIntoShelf()
     func clearContents()
+    /// ← and → step through what is on the shelf, the way they do in Finder.
+    func moveSelection(by offset: Int)
 }
 
 /// QLPreviewPanelDataSource/Delegate conformance and its @objc members have
@@ -319,11 +324,11 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
             return
         }
 
-        // ← and → step through the shelf while the preview is up. Quick Look
-        // does this itself when it is the key window; this panel is
-        // non-activating and keeps key focus, so the arrows arrived here
-        // instead and the preview sat on whatever it opened with.
-        if handleQuickLookNavigation(event) {
+        // ← and → step through the shelf. Quick Look does this itself when it
+        // is the key window; this panel is non-activating, so the arrows
+        // arrive here instead — and when no preview is open they move the
+        // selection, which is what they do on a Finder window.
+        if handleArrowKeys(event) {
             return
         }
 
@@ -362,22 +367,29 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
         }
     }
 
-    /// Returns whether this key moved the preview.
-    private func handleQuickLookNavigation(_ event: NSEvent) -> Bool {
+    /// ← and → step through the shelf — moving the preview when one is open,
+    /// and the selection when it isn't. Returns whether the key was used.
+    private func handleArrowKeys(_ event: NSEvent) -> Bool {
         let leftArrow: UInt16 = 123
         let rightArrow: UInt16 = 124
         guard event.keyCode == leftArrow || event.keyCode == rightArrow else { return false }
-        guard QLPreviewPanel.sharedPreviewPanelExists() else { return false }
+        let offset = event.keyCode == rightArrow ? 1 : -1
 
-        let panel = QLPreviewPanel.shared()
-        guard let panel, panel.isVisible, let count = quickLookProvider?.quickLookURLs.count, count > 1 else { return false }
+        if isPreviewing, let panel = QLPreviewPanel.shared(), let count = quickLookProvider?.quickLookURLs.count {
+            let index = QuickLookNavigation.index(from: panel.currentPreviewItemIndex, offset: offset, count: count)
+            panel.currentPreviewItemIndex = index
+            // The shelf follows the preview, so closing it doesn't jump back
+            // to whatever was selected when it opened.
+            quickLookProvider?.selectPreviewItem(at: index)
+            return true
+        }
 
-        panel.currentPreviewItemIndex = QuickLookNavigation.index(
-            from: panel.currentPreviewItemIndex,
-            offset: event.keyCode == rightArrow ? 1 : -1,
-            count: count
-        )
+        keyCommandHandler?.moveSelection(by: offset)
         return true
+    }
+
+    private var isPreviewing: Bool {
+        QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible
     }
 
     /// Opens the preview if it isn't already up — what the actions menu's

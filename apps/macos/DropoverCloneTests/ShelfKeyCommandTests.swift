@@ -63,3 +63,61 @@ final class ShelfKeyCommandTests: XCTestCase {
         XCTAssertTrue(shelf.store.items.isEmpty)
     }
 }
+
+/// ← and → on a focused shelf.
+///
+/// They used to reach whatever app was actually active — the shelf's panel is
+/// non-activating, so clicking it didn't take the keyboard and the arrows
+/// moved Finder's selection instead of the shelf's.
+final class ShelfArrowKeyTests: XCTestCase {
+    private func shelf(withItems count: Int) -> ManagedShelf {
+        let shelf = ManagedShelf(name: "Shelf", store: ShelfStore(persistence: nil))
+        for index in 0 ..< count {
+            shelf.store.add(ShelfItem(text: "item \(index)"))
+        }
+        return shelf
+    }
+
+    func testTheFirstPressLandsOnAnItem() {
+        let shelf = shelf(withItems: 3)
+
+        shelf.moveSelection(by: 1)
+        XCTAssertEqual(shelf.lastSelectedItemID, shelf.store.items.first?.id, "→ starts at the beginning")
+
+        let fresh = self.shelf(withItems: 3)
+        fresh.moveSelection(by: -1)
+        XCTAssertEqual(fresh.lastSelectedItemID, fresh.store.items.last?.id, "← starts at the end")
+    }
+
+    func testArrowsStepOneItemAndStopAtTheEnds() {
+        let shelf = shelf(withItems: 3)
+        shelf.moveSelection(by: 1) // first
+
+        shelf.moveSelection(by: 1)
+        XCTAssertEqual(shelf.lastSelectedItemID, shelf.store.items[1].id)
+
+        shelf.moveSelection(by: -1)
+        shelf.moveSelection(by: -1)
+        XCTAssertEqual(shelf.lastSelectedItemID, shelf.store.items[0].id, "the first item has nothing before it")
+    }
+
+    /// Moving replaces the selection rather than adding to it — the same as
+    /// clicking an item without a modifier.
+    func testMovingReplacesTheSelection() {
+        let shelf = shelf(withItems: 3)
+        shelf.selectedItemIDs = Set(shelf.store.items.map(\.id))
+        shelf.lastSelectedItemID = shelf.store.items[0].id
+
+        shelf.moveSelection(by: 1)
+
+        XCTAssertEqual(shelf.selectedItemIDs, [shelf.store.items[1].id])
+    }
+
+    func testAnEmptyShelfIgnoresTheArrows() {
+        let shelf = shelf(withItems: 0)
+
+        shelf.moveSelection(by: 1)
+
+        XCTAssertNil(shelf.lastSelectedItemID)
+    }
+}
