@@ -34,21 +34,34 @@ enum ShelfDropLoader {
     /// than as `NSItemProvider`s — the menu bar icon and notch targets are
     /// plain `NSView`s, not SwiftUI `.onDrop`.
     ///
-    /// The class order matters and mirrors `loadItem(from:)`'s branches: a
-    /// file drag also carries a string representation of its path, and a
-    /// link dragged out of a browser also carries its title, so asking for
-    /// URLs first is what keeps those from being staged as text snippets.
+    /// The order below mirrors `loadItem(from:)`: a real file wins, then the
+    /// picture itself, then a link, then text. A file drag also carries its
+    /// path as a string, an image drag also carries the link to it, and a
+    /// link drag also carries its title — so reading in this order is what
+    /// keeps each of those from being staged as the wrong thing.
     /// `completion` runs on the main queue.
     static func loadItems(from pasteboard: NSPasteboard, completion: @escaping ([ShelfItem]) -> Void) {
         // Read now, on the caller's thread. A drag pasteboard is only
         // guaranteed to hold the drag while `performDragOperation` is running;
         // reading it later from a background queue could find it already
         // gone, and the drop vanished without a word.
-        let objects = pasteboard.readObjects(forClasses: [NSURL.self, NSString.self, NSImage.self]) ?? []
-        // Built on a background queue: ShelfItem(image:) writes the PNG into
-        // the staging directory synchronously.
+        let fileURLs = (pasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL]) ?? []
+        let image = fileURLs.isEmpty ? imageOnPasteboard(pasteboard) : nil
+        let others = fileURLs.isEmpty && image == nil
+            ? pasteboard.readObjects(forClasses: [NSURL.self, NSString.self, NSImage.self]) ?? []
+            : []
+
+        // Built on a background queue: staging an image writes it to disk
+        // synchronously.
         DispatchQueue.global(qos: .userInitiated).async {
-            let items: [ShelfItem] = objects.compactMap { object in
+            var items = fileURLs.map { ShelfItem(url: $0) }
+            if let image {
+                items.append(ShelfItem(imageData: image.data, fileName: image.fileName))
+            }
+            items += others.compactMap { object -> ShelfItem? in
                 switch object {
                 case let url as URL: ShelfItem(url: url)
                 case let text as String: ShelfItem(text: text)
@@ -62,41 +75,139 @@ enum ShelfDropLoader {
         }
     }
 
+    /// The picture on a pasteboard, as the bytes the source actually had.
+    ///
+    /// A copied or dragged web image carries its own JPEG or PNG. Reading it
+    /// as an `NSImage` and re-encoding would lose the original file and its
+    /// name for no gain.
+    private static func imageOnPasteboard(_ pasteboard: NSPasteboard) -> (data: Data, fileName: String)? {
+        guard let item = pasteboard.pasteboardItems?.first else { return nil }
+
+        for pasteboardType in item.types {
+            guard let type = UTType(pasteboardType.rawValue), type.conforms(to: .image),
+                  let data = item.data(forType: pasteboardType), !data.isEmpty
+            else {
+                continue
+            }
+            return (data, imageFileName(suggested: sourceName(on: pasteboard), type: type))
+        }
+        return nil
+    }
+
+    /// What a web image was called where it came from, if the pasteboard says.
+    private static func sourceName(on pasteboard: NSPasteboard) -> String? {
+        guard let string = pasteboard.string(forType: .URL),
+              let name = URL(string: string)?.lastPathComponent,
+              !name.isEmpty
+        else {
+            return nil
+        }
+        return name
+    }
+
+    /// A name with the right extension on it, so the staged copy is a
+    /// `.jpg`/`.png` that means something when it is dragged back out — not
+    /// another `image.png`.
+    static func imageFileName(suggested: String?, type: UTType) -> String {
+        let ext = type.preferredFilenameExtension ?? "png"
+        guard let suggested, !suggested.isEmpty else { return "Image.\(ext)" }
+        guard (suggested as NSString).pathExtension.isEmpty else { return suggested }
+        return "\(suggested).\(ext)"
+    }
+
     /// Turns one dropped provider into a `ShelfItem`, calling `completion`
     /// exactly once — including with `nil` for a provider carrying nothing
     /// we can stage, which the caller's `DispatchGroup` depends on to
     /// balance its `enter()`.
+    ///
+    /// Each stage falls through to the next when it comes up empty, which is
+    /// not a formality: an image dragged out of a browser advertises a
+    /// *promised* file URL (`com.apple.pasteboard.promised-file-url`, zero
+    /// bytes until something claims it) alongside the picture's own data.
+    /// Taking the file branch and giving up when it resolved to nothing
+    /// dropped the whole item on the floor — which is why images dragged
+    /// from a web page never reached the shelf at all.
     private static func loadItem(from provider: NSItemProvider, completion: @escaping (ShelfItem?) -> Void) {
-        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-            _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                completion(url.map { ShelfItem(url: $0) })
+        loadFile(from: provider) { item in
+            if let item {
+                completion(item)
+                return
             }
-        } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-            // A web link (dragged from a browser's address bar, a link in a
-            // page, etc.) conforms to .url but not .fileURL. Without this
-            // branch it fell through to the plainText case below and was
-            // staged as a plain text snippet instead of a URL item —
-            // ShelfItemType.url was reachable in code but never actually
-            // produced.
-            _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                completion(url.map { ShelfItem(url: $0) })
-            }
-        } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
-            _ = provider.loadObject(ofClass: String.self) { text, _ in
-                completion(text.map { ShelfItem(text: $0) })
-            }
-        } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-            provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
-                // Stays off the main thread on purpose: ShelfItem(image:)
-                // writes the PNG into the staging directory synchronously.
-                guard let data, let image = NSImage(data: data) else {
-                    completion(nil)
+            // Before the link: a picture dragged out of a page carries both,
+            // and the picture is what was dragged.
+            loadImage(from: provider) { item in
+                if let item {
+                    completion(item)
                     return
                 }
-                completion(ShelfItem(image: image))
+                loadLink(from: provider) { item in
+                    if let item {
+                        completion(item)
+                        return
+                    }
+                    loadText(from: provider, completion: completion)
+                }
             }
-        } else {
+        }
+    }
+
+    private static func loadFile(from provider: NSItemProvider, completion: @escaping (ShelfItem?) -> Void) {
+        guard provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) else {
             completion(nil)
+            return
+        }
+        _ = provider.loadObject(ofClass: URL.self) { url, _ in
+            guard let url, url.isFileURL else {
+                completion(nil)
+                return
+            }
+            completion(ShelfItem(url: url))
+        }
+    }
+
+    /// Stays off the main thread on purpose: staging an image writes it to
+    /// disk synchronously.
+    private static func loadImage(from provider: NSItemProvider, completion: @escaping (ShelfItem?) -> Void) {
+        // The concrete type, not `public.image`: it is what says whether the
+        // bytes are a JPEG or a PNG, and so what the staged file is called.
+        guard let identifier = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .image) == true }),
+              let type = UTType(identifier)
+        else {
+            completion(nil)
+            return
+        }
+
+        provider.loadDataRepresentation(forTypeIdentifier: identifier) { data, _ in
+            guard let data, !data.isEmpty else {
+                completion(nil)
+                return
+            }
+            completion(ShelfItem(
+                imageData: data,
+                fileName: imageFileName(suggested: provider.suggestedName, type: type)
+            ))
+        }
+    }
+
+    /// A web link — dragged from a browser's address bar, or a link in a
+    /// page. It conforms to `.url` but not to `.fileURL`.
+    private static func loadLink(from provider: NSItemProvider, completion: @escaping (ShelfItem?) -> Void) {
+        guard provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) else {
+            completion(nil)
+            return
+        }
+        _ = provider.loadObject(ofClass: URL.self) { url, _ in
+            completion(url.map { ShelfItem(url: $0) })
+        }
+    }
+
+    private static func loadText(from provider: NSItemProvider, completion: @escaping (ShelfItem?) -> Void) {
+        guard provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) else {
+            completion(nil)
+            return
+        }
+        _ = provider.loadObject(ofClass: String.self) { text, _ in
+            completion(text.map { ShelfItem(text: $0) })
         }
     }
 }

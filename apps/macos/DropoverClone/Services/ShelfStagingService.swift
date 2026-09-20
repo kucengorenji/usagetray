@@ -80,6 +80,22 @@ final class ShelfStagingService {
         }
     }
 
+    /// Writes dropped bytes out under a name of their own — a web image
+    /// arrives as its original JPEG or PNG, so there is nothing to re-encode
+    /// and the file keeps a name worth reading when it is dragged back out.
+    func stageDataSync(_ data: Data, fileName: String, itemID: UUID) -> URL? {
+        let itemDir = root.appendingPathComponent(itemID.uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: itemDir, withIntermediateDirectories: true)
+            let destination = itemDir.appendingPathComponent(Self.sanitizedFilename(fileName))
+            try data.write(to: destination)
+            return destination
+        } catch {
+            Log.shelf.error("Failed to stage dropped data: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
     /// Deletes an item's staged subdirectory — called when it's removed from
     /// the shelf so staging doesn't grow unbounded.
     func removeStaged(itemID: UUID) {

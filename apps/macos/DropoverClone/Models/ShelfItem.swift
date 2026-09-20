@@ -85,6 +85,22 @@ struct ShelfItem: Identifiable, Hashable, Codable {
         stagedURL = ShelfStagingService.shared.stageImageSync(image, itemID: id)
     }
 
+    /// An image that arrived as bytes — a picture dragged out of a web page,
+    /// which carries its own JPEG or PNG alongside the link to it.
+    ///
+    /// Kept as the bytes that came in rather than re-encoded to PNG: the
+    /// file is smaller, it is what the source actually had, and it keeps a
+    /// name that means something once it is dragged back out.
+    init(id: UUID = UUID(), imageData: Data, fileName: String) {
+        self.id = id
+        url = nil
+        textContent = nil
+        type = .image
+        name = ShelfStagingService.sanitizedFilename(fileName)
+        dateAdded = Date()
+        stagedURL = ShelfStagingService.shared.stageDataSync(imageData, fileName: name, itemID: id)
+    }
+
     var imageContent: NSImage? {
         guard type == .image, let url = resolvedURL else { return nil }
         return NSImage(contentsOf: url)
