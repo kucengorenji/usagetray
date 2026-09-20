@@ -20,7 +20,6 @@ struct ShelfView: View {
     /// Also `ShelfManager`'s to do — it owns where shelves sit.
     var onSetDock: (ShelfDock.Edge?) -> Void
 
-    @State private var isDropTargeted = false
     @State private var statusMessage: String?
     @State private var isEditingName = false
 
@@ -61,7 +60,7 @@ struct ShelfView: View {
     /// recoloured the border before the lift caught up. They are one shape
     /// changing, so they animate as one.
     private var cardGeometry: String {
-        "\(shelf.isExpanded)-\(shelf.colour.rawValue)-\(isDropTargeted)"
+        "\(shelf.isExpanded)-\(shelf.colour.rawValue)-\(shelf.isDropTargeted)"
     }
 
     var body: some View {
@@ -70,7 +69,7 @@ struct ShelfView: View {
                 ShelfDetailView(
                     shelf: shelf,
                     items: items,
-                    isDropTargeted: isDropTargeted,
+                    isDropTargeted: shelf.isDropTargeted,
                     actions: actions,
                     target: actionTarget,
                     isEditingName: $isEditingName,
@@ -81,7 +80,7 @@ struct ShelfView: View {
                 ShelfCollapsedView(
                     shelf: shelf,
                     items: items,
-                    isDropTargeted: isDropTargeted,
+                    isDropTargeted: shelf.isDropTargeted,
                     actions: actions,
                     target: actionTarget,
                     onCloseOrClear: closeOrClear,
@@ -108,7 +107,7 @@ struct ShelfView: View {
         .modifier(ShelfGlass(
             cornerRadius: cornerRadius,
             tint: shelf.colour.isTinted ? shelf.colour.tint : nil,
-            isTargeted: isDropTargeted
+            isTargeted: shelf.isDropTargeted
         ))
         .overlay(alignment: .bottom) {
             if let statusMessage {
@@ -118,11 +117,10 @@ struct ShelfView: View {
             }
         }
         .animation(Motion.smooth, value: shelf.isReceivingDrop)
-        // Drag & Drop receiver — shared by both states.
-        .onDrop(of: [.fileURL, .url, .plainText, .image], isTargeted: $isDropTargeted) { providers in
-            handleIncomingDrop(providers: providers)
-            return true
-        }
+        // The drop itself is handled in AppKit, on the panel's hosting view
+        // (see DragReportingHostingView): a drag out of a browser or Photos
+        // is a file promise, and the item providers SwiftUI's `.onDrop`
+        // hands over cannot claim one.
         // No animation on `isExpanded` here on purpose: the window animates
         // its own frame and the card fills it, so animating the same change
         // a second time in SwiftUI just adds a competing curve.
@@ -267,64 +265,6 @@ struct ShelfView: View {
         }
         store.clear()
         showStatus("Shelf emptied")
-    }
-
-    /// Loading the providers is asynchronous, so the shelf is briefly still
-    /// empty after a drop has landed on it. `pendingDropCount` marks that
-    /// window so closing the shelf in the middle of it doesn't discard the
-    /// shelf — and with it everything that was just dropped.
-    private func handleIncomingDrop(providers: [NSItemProvider]) {
-        // A drop that yields nothing is the one failure mode a shelf can't
-        // show you, so it says what it was handed (PRD Q1).
-        let offered = providers.map { $0.registeredTypeIdentifiers.joined(separator: "+") }.joined(separator: " | ")
-        Log.shelf.info("Drop received: \(providers.count, privacy: .public) provider(s) [\(offered, privacy: .public)]")
-        shelf.pendingDropCount += 1
-        ShelfDropLoader.loadItems(from: providers) { items in
-            // Start every preview now, not when each item comes into view.
-            // By the time an item slides in, its picture is usually already
-            // resolved — which is what removes the "generic icon, then the
-            // real one pops in later" entirely in the common case.
-            ThumbnailCache.shared.prewarm(items, displaySize: 50)
-            addInSequence(items)
-        }
-    }
-
-    /// Adds dropped items one after another rather than all at once.
-    ///
-    /// They used to go in inside a single runloop turn, so five files dropped
-    /// together appeared in the same frame — one lump, rather than a handful
-    /// of things arriving. Landing them a beat apart turns that into a
-    /// cascade, and lets the shelf give a little under each one.
-    ///
-    /// Recursive so `pendingDropCount` comes back down exactly once, however
-    /// many items there were.
-    private func addInSequence(_ remaining: [ShelfItem]) {
-        guard let next = remaining.first else {
-            shelf.pendingDropCount -= 1
-            return
-        }
-
-        store.add(next)
-
-        let rest = Array(remaining.dropFirst())
-        guard !rest.isEmpty else {
-            shelf.pendingDropCount -= 1
-            return
-        }
-
-        // A big drop lands together: the stagger is there to make a handful
-        // of files feel like a handful, not to make fifty of them slow.
-        guard !Motion.isReduced, remaining.count <= Motion.maxStaggeredArrivals else {
-            for item in rest {
-                store.add(item)
-            }
-            shelf.pendingDropCount -= 1
-            return
-        }
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.arrivalStagger) {
-            addInSequence(rest)
-        }
     }
 
     // Nothing to do here any more: the give now belongs to whatever is

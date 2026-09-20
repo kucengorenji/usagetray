@@ -24,6 +24,10 @@ final class ManagedShelf: ObservableObject, Identifiable {
     /// resizes itself in response — see `ShelfManager.makeShelf`.
     @Published var isExpanded: Bool = false
     @Published var viewMode: ShelfViewMode = .grid
+    /// A drag is hovering over this shelf, so the card can say it will land
+    /// here. Set from AppKit, since that is where the drop is handled.
+    @Published var isDropTargeted = false
+
     /// Drops still being loaded into this shelf. `ShelfDropLoader` reads its
     /// providers asynchronously, so between the drop landing and the items
     /// arriving the store is still empty — long enough for a close to
@@ -128,11 +132,78 @@ final class ManagedShelf: ObservableObject, Identifiable {
 
     func attach(_ panel: FloatingPanel<ShelfView>) {
         self.panel = panel
+        panel.onDropTargetChanged = { [weak self] targeted in
+            self?.isDropTargeted = targeted
+        }
+        panel.onDrop = { [weak self] pasteboard in
+            self?.receiveDrop(from: pasteboard)
+        }
         panel.onDragEnded = { [weak self] operation in
             self?.finishDragOut(operation: operation)
         }
         panel.quickLookProvider = self
         panel.keyCommandHandler = self
+    }
+
+    /// Takes a drop: reads it, then lands the items one after another.
+    ///
+    /// `pendingDropCount` is held up for the whole of it, because reading a
+    /// drop is asynchronous — claiming a promised file can take a moment —
+    /// and a shelf closed in that window would otherwise be discarded with
+    /// everything the drop was about.
+    func receiveDrop(from pasteboard: NSPasteboard) {
+        pendingDropCount += 1
+        ShelfDropLoader.loadItems(from: pasteboard) { [weak self] items in
+            guard let self else { return }
+            guard !items.isEmpty else {
+                pendingDropCount -= 1
+                return
+            }
+            // Start every preview now, not when each item comes into view.
+            // By the time an item slides in, its picture is usually already
+            // resolved — which is what removes the "generic icon, then the
+            // real one pops in later" entirely in the common case.
+            Task { @MainActor in ThumbnailCache.shared.prewarm(items, displaySize: 50) }
+            addInSequence(items)
+        }
+    }
+
+    /// Adds dropped items one after another rather than all at once.
+    ///
+    /// They used to go in inside a single runloop turn, so five files dropped
+    /// together appeared in the same frame — one lump, rather than a handful
+    /// of things arriving. Landing them a beat apart turns that into a
+    /// cascade, and lets the shelf give a little under each one.
+    ///
+    /// Recursive so `pendingDropCount` comes back down exactly once, however
+    /// many items there were.
+    private func addInSequence(_ remaining: [ShelfItem]) {
+        guard let next = remaining.first else {
+            pendingDropCount -= 1
+            return
+        }
+
+        store.add(next)
+
+        let rest = Array(remaining.dropFirst())
+        guard !rest.isEmpty else {
+            pendingDropCount -= 1
+            return
+        }
+
+        // A big drop lands together: the stagger is there to make a handful
+        // of files feel like a handful, not to make fifty of them slow.
+        guard !Motion.isReduced, remaining.count <= Motion.maxStaggeredArrivals else {
+            for item in rest {
+                store.add(item)
+            }
+            pendingDropCount -= 1
+            return
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.arrivalStagger) { [weak self] in
+            self?.addInSequence(rest)
+        }
     }
 
     /// Breaks the FloatingPanel → NSHostingView → ShelfView → ManagedShelf

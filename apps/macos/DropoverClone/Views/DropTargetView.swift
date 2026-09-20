@@ -26,7 +26,13 @@ final class DropTargetView: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        registerForDraggedTypes([.fileURL, .URL, .string, .tiff, .png])
+        // Promised files included: a picture dragged out of a browser or
+        // Photos has no bytes until they are claimed, and a target that
+        // doesn't say it takes promises never sees the drag at all.
+        var types = NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }
+        types += NSImage.imageTypes.map { NSPasteboard.PasteboardType($0) }
+        types += [.fileURL, .URL, .string, .html, .tiff, .png]
+        registerForDraggedTypes(types)
     }
 
     @available(*, unavailable)
