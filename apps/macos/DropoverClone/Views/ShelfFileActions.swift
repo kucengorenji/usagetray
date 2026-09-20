@@ -77,18 +77,141 @@ extension ShelfView {
         }
     }
 
+    /// Kept as the name this file's callers already use; the rule itself
+    /// lives with the other file operations now.
     static func uniqueDestination(forFilename filename: String, in directory: URL) -> URL {
-        var candidate = directory.appendingPathComponent(filename)
-        guard FileManager.default.fileExists(atPath: candidate.path) else { return candidate }
+        ShelfActionsService.uniqueDestination(forFilename: filename, in: directory)
+    }
+}
 
-        let ext = candidate.pathExtension
-        let base = candidate.deletingPathExtension().lastPathComponent
-        var suffix = 2
-        repeat {
-            let name = ext.isEmpty ? "\(base) \(suffix)" : "\(base) \(suffix).\(ext)"
-            candidate = directory.appendingPathComponent(name)
-            suffix += 1
-        } while FileManager.default.fileExists(atPath: candidate.path)
-        return candidate
+/// The shelf-wide actions — the ones the ⌄ menu runs over everything on the
+/// shelf, or over the selection when there is one.
+extension ShelfView {
+    func copyTargetItems() {
+        let target = targetItems
+        guard !target.isEmpty else { return }
+        InstantActionsService.shared.copyToPasteboard(items: target)
+        showStatus("Copied \(target.count) \(actionTarget.noun.lowercased())")
+    }
+
+    func copyPaths() {
+        let paths = ShelfActionsService.paths(of: targetURLs)
+        guard !paths.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(paths, forType: .string)
+        showStatus("Copied path")
+    }
+
+    /// AirDrop and Messages, which Dropover puts in the menu itself rather
+    /// than behind the share sheet. Says so when the service can't take what
+    /// is on the shelf, instead of appearing to do nothing.
+    func send(via service: NSSharingService.Name, called name: String) {
+        guard ShelfActionsService.share(targetURLs, via: service) else {
+            showStatus("\(name) can't take these")
+            return
+        }
+    }
+
+    /// Everything else the system offers, for the whole target rather than
+    /// one item. Anchored to this shelf's own panel — it is a
+    /// `.nonactivatingPanel`, so `NSApp.keyWindow` is usually nil and the
+    /// picker had nothing to hang off.
+    func shareTargetItems() {
+        let urls = targetURLs
+        let sharable: [Any] = urls.isEmpty ? targetItems.compactMap(\.textForDragOut) : urls
+        guard !sharable.isEmpty, let anchor = shelf.panel?.contentView else { return }
+        NSSharingServicePicker(items: sharable).show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+    }
+
+    func getInfo() {
+        guard ShelfActionsService.showInfo(for: targetURLs) else {
+            showStatus("Finder wouldn't open Get Info")
+            return
+        }
+    }
+
+    /// Into the Trash, where they can be fished back out — unlike the ✕,
+    /// which deletes the staged copy outright.
+    func moveToTrash() {
+        let target = targetItems
+        let trashed = ShelfActionsService.moveToTrash(target.compactMap(\.resolvedURL))
+        guard trashed > 0 else {
+            showStatus("Couldn't move those to the Trash")
+            return
+        }
+        for item in target {
+            store.remove(item)
+        }
+        showStatus("Moved \(trashed) to the Trash")
+    }
+
+    func copyToFolder() {
+        let urls = targetURLs
+        guard !urls.isEmpty else { return }
+        ShelfActionsService.chooseFolder(prompt: "Copy Here", message: "Choose a folder to copy \(urls.count) file(s) to") { folder in
+            guard let folder else { return }
+            let copied = ShelfActionsService.copy(urls, into: folder)
+            showStatus(copied == urls.count ? "Copied to \(folder.lastPathComponent)" : "Copied \(copied) of \(urls.count)")
+        }
+    }
+
+    /// Moves the staged copies out and drops the rows — the files have left
+    /// the shelf, which is what the menu item says.
+    func moveTargetsToFolder() {
+        let target = targetItems.filter { $0.resolvedURL != nil }
+        guard !target.isEmpty else { return }
+        ShelfActionsService.chooseFolder(prompt: "Move Here", message: "Choose a folder to move \(target.count) file(s) to") { folder in
+            guard let folder else { return }
+            var moved = 0
+            for item in target {
+                guard let url = item.stagedURL ?? item.url else { continue }
+                guard ShelfActionsService.move([url], into: folder) == 1 else { continue }
+                store.remove(item)
+                moved += 1
+            }
+            showStatus(moved == target.count ? "Moved to \(folder.lastPathComponent)" : "Moved \(moved) of \(target.count)")
+        }
+    }
+
+    /// One name for the whole selection, numbered — Dropover's "Batch
+    /// Rename…". An `NSAlert` rather than a window of its own: it asks for
+    /// exactly one thing, and it has to sit above a panel that is already
+    /// floating over everything else.
+    func batchRename() {
+        let target = targetItems.filter { $0.type == .file || $0.type == .image }
+        guard !target.isEmpty else { return }
+
+        let alert = NSAlert()
+        alert.messageText = "Rename \(target.count) file\(target.count == 1 ? "" : "s")"
+        alert.informativeText = target.count == 1
+            ? "The file keeps its extension."
+            : "They are numbered in the order they sit on the shelf, and keep their extensions."
+        alert.addButton(withTitle: "Rename")
+        alert.addButton(withTitle: "Cancel")
+
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.placeholderString = "Name"
+        field.stringValue = (target.first?.name as NSString?)?.deletingPathExtension ?? ""
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        let names = BatchRename.names(base: field.stringValue, forFilesNamed: target.map(\.name))
+        for (item, name) in zip(target, names) where name != item.name {
+            store.rename(item, to: name)
+        }
+        showStatus("Renamed \(target.count) file\(target.count == 1 ? "" : "s")")
+    }
+
+    /// Dropover's "Dock to Edge": whichever edge the shelf is already
+    /// nearest, rather than making you pick one.
+    func dockToNearestEdge() {
+        guard let panel = shelf.panel,
+              let screenFrame = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
+        else {
+            return
+        }
+        onSetDock(ShelfDock.nearestEdge(panelFrame: panel.cardFrame, screenFrame: screenFrame))
     }
 }

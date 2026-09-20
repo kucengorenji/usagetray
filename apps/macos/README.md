@@ -108,11 +108,11 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 | Take the whole shelf | Drag the fanned stack on the collapsed card — every item leaves as itself, under its own name. Hold **⌥** to get a zip instead |
 | Move the shelf | Drag the grab bar at the top |
 | Select | Click an item; **⌘-click** toggles one, **⇧-click** selects a range |
-| Preview | Select something, press **Space** (Quick Look) |
+| Preview | Select something, press **Space** (Quick Look), then **←/→** to step through the shelf |
 | Reveal / Open / Rename / Copy / Move to Folder / Share (AirDrop etc.) | Right-click an item |
 | Remove | Hover an item → ✕ (just that one), or right-click → Remove from Shelf (the whole selection, if more than one is selected) |
 | Empty the shelf without closing it | **⌥-click** the ✕ |
-| Copy All / Compress to ZIP / Clear / Pin / Rename Shelf | The ⌄ actions menu |
+| Open With / Show in Finder / Quick Look / AirDrop / Messages / Share / Add From Clipboard / Copy / Copy to… / Move to… / ZIP / Batch Rename / Copy Path / Get Info / Move to Trash / Clear / Dock / Pin / Rename Shelf / Settings | The ⌄ actions menu, ordered the way Dropover orders it. It acts on the selection if there is one, on the whole shelf otherwise — its labels say which |
 | Pin a shelf | ⌄ → Pin Shelf — keeps it open and excludes it from the next shake, which opens a *new* shelf instead (this is how multiple shelves exist at once) |
 | Close a shelf | ✕ (also unpins it) |
 | Quit / Settings / manual toggle | Menu bar icon (left-click toggles the default shelf, right-click for the menu) |
@@ -423,8 +423,8 @@ Measured against [Dropover's tips](https://dropoverapp.com/tips) and the feature
 | Keep shelf open while dragging out (Tip #10) | ✅ | Hold ⇧ |
 | Pin shelves (Tip #11) | ✅ | Every shelf, pinned or not, is listed in the menu bar and survives a relaunch |
 | Clear a shelf (Tip #13) | ✅ | ⌥-click the ✕ |
-| Quick Look | ✅ | Space, via `QLPreviewPanel` |
-| Built-in file actions | ⚠️ Partial | ZIP, OCR, convert image to PNG/JPEG, copy as plain text; image resizing no |
+| Quick Look | ✅ | Space, via `QLPreviewPanel`; ←/→ step through the shelf |
+| Built-in file actions | ⚠️ Partial | Open With, Show in Finder, Copy to…, Move to…, ZIP, Batch Rename, Copy Path, Get Info, Move to Trash, OCR, convert image to PNG/JPEG, copy as plain text; image resizing and annotation no |
 | Share to Mail/Messages/AirDrop | ✅ | The system share sheet |
 | Clipboard support | ✅ | Copy / Copy All, ⌘V into a shelf, new shelf from clipboard (menu bar, Shortcuts) |
 | Copy vs. move on drag out (Tip #9) | ✅ | A setting, and ⌘ at drag start inverts it once. A cancelled move leaves the item on the shelf |
@@ -436,7 +436,7 @@ Measured against [Dropover's tips](https://dropoverapp.com/tips) and the feature
 | Dropover Cloud, S3/Drive/OneDrive uploads | ❌ | Out of scope — this app never talks to a network |
 | Desktop widgets, Alfred/Raycast extensions | ❌ | |
 | Colour-coded shelves | ✅ | A fixed palette, per shelf |
-| Drags from Photos / Mail / Safari images (file promises) | ❌ | Only real files, links, text and image data are accepted |
+| Drags from Photos / Mail / Safari images (file promises) | ✅ | The promise is claimed and staged before its temporary file goes away |
 | App exclusions, localisation | ❌ | |
 
 ## Architecture

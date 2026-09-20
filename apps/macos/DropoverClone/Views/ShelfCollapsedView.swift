@@ -11,6 +11,7 @@ struct ShelfCollapsedView: View {
     let items: [ShelfItem]
     let isDropTargeted: Bool
     let actions: ShelfActions
+    let target: ShelfActionTarget
     /// Close, unless ⌥ is held — then empty the shelf and keep it open
     /// (Dropover's Tip #13).
     let onCloseOrClear: () -> Void
@@ -54,7 +55,7 @@ struct ShelfCollapsedView: View {
                 HStack(alignment: .top) {
                     CircleGhostButton(systemName: "xmark", help: "Close shelf (hold ⌥ to empty it instead)", action: onCloseOrClear)
                     Spacer()
-                    ShelfActionsMenu(shelf: shelf, hasItems: !items.isEmpty, actions: actions)
+                    ShelfActionsMenu(shelf: shelf, target: target, actions: actions)
                 }
             }
             .padding(.horizontal, 8)
