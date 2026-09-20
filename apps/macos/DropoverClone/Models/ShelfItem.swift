@@ -101,6 +101,30 @@ struct ShelfItem: Identifiable, Hashable, Codable {
         stagedURL = ShelfStagingService.shared.stageDataSync(imageData, fileName: name, itemID: id)
     }
 
+    /// A file that only exists because we asked for it — a drag from Photos,
+    /// a Mail attachment, anything the source writes on demand. The file is
+    /// handed over in a temporary place that is gone the moment the callback
+    /// returns, so it is staged here and now rather than referenced.
+    init?(promisedFileAt temporaryURL: URL, suggestedName: String? = nil) {
+        let id = UUID()
+        guard let staged = ShelfStagingService.shared.stageFileSync(
+            sourceURL: temporaryURL,
+            itemID: id,
+            named: suggestedName ?? temporaryURL.lastPathComponent
+        ) else {
+            return nil
+        }
+        self.id = id
+        // No source URL: the one it came from has already ceased to exist,
+        // and `url` is meant to be a stable identity.
+        url = nil
+        textContent = nil
+        type = .file
+        name = staged.lastPathComponent
+        stagedURL = staged
+        dateAdded = Date()
+    }
+
     var imageContent: NSImage? {
         guard type == .image, let url = resolvedURL else { return nil }
         return NSImage(contentsOf: url)

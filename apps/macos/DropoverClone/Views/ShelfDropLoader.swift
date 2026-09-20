@@ -94,26 +94,68 @@ enum ShelfDropLoader {
         return nil
     }
 
-    /// What a web image was called where it came from, if the pasteboard says.
+    /// What a web image was called where it came from, if the pasteboard
+    /// says so anywhere.
+    ///
+    /// The link to the image is the obvious place, but a copied image often
+    /// has no link on the pasteboard at all — only the fragment of HTML the
+    /// browser copied alongside it, which still carries the `src` the
+    /// picture came from. Without that second look every pasted image was
+    /// called `Image.png`, so a shelf of them was a row of identical names.
     private static func sourceName(on pasteboard: NSPasteboard) -> String? {
-        guard let string = pasteboard.string(forType: .URL),
-              let name = URL(string: string)?.lastPathComponent,
-              !name.isEmpty
-        else {
-            return nil
+        if let string = pasteboard.string(forType: .URL), let name = fileName(inURLString: string) {
+            return name
         }
+        let htmlTypes: [NSPasteboard.PasteboardType] = [.init("org.chromium.image-html"), .html]
+        for type in htmlTypes {
+            if let html = pasteboard.string(forType: type), let name = imageName(inHTML: html) {
+                return name
+            }
+        }
+        return nil
+    }
+
+    /// The file name in the first `src="…"` of a fragment of HTML.
+    static func imageName(inHTML html: String) -> String? {
+        guard let attribute = html.range(of: "src\\s*=\\s*[\"'][^\"']+[\"']", options: .regularExpression) else { return nil }
+        let value = html[attribute]
+            .drop { $0 != "\"" && $0 != "'" }
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+        return fileName(inURLString: value)
+    }
+
+    /// The last path component of a URL, when it is a name rather than a
+    /// slash or a pile of base64.
+    private static func fileName(inURLString string: String) -> String? {
+        guard let url = URL(string: string), url.scheme != "data" else { return nil }
+        let name = url.lastPathComponent
+        guard !name.isEmpty, name != "/" else { return nil }
         return name
     }
 
-    /// A name with the right extension on it, so the staged copy is a
-    /// `.jpg`/`.png` that means something when it is dragged back out — not
-    /// another `image.png`.
-    static func imageFileName(suggested: String?, type: UTType) -> String {
+    /// Named after the file it came from wherever that is knowable, and
+    /// after the moment it arrived when it isn't — never a fixed `Image.png`,
+    /// which gave every pasted picture on a shelf the same name.
+    ///
+    /// The name itself is left exactly as the source had it. It is only ever
+    /// given the extension its bytes actually are, so the staged copy opens
+    /// and drags back out as what it is.
+    static func imageFileName(suggested: String?, type: UTType, date: Date = Date()) -> String {
         let ext = type.preferredFilenameExtension ?? "png"
-        guard let suggested, !suggested.isEmpty else { return "Image.\(ext)" }
+        guard let suggested, !suggested.isEmpty else {
+            return "Image \(arrivalFormatter.string(from: date)).\(ext)"
+        }
         guard (suggested as NSString).pathExtension.isEmpty else { return suggested }
         return "\(suggested).\(ext)"
     }
+
+    /// Reads as a time, and sorts as one — the same shape as a screenshot's.
+    private static let arrivalFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        return formatter
+    }()
 
     /// Turns one dropped provider into a `ShelfItem`, calling `completion`
     /// exactly once — including with `nil` for a provider carrying nothing
@@ -145,7 +187,23 @@ enum ShelfDropLoader {
                         completion(item)
                         return
                     }
-                    loadText(from: provider, completion: completion)
+                    loadText(from: provider) { item in
+                        if let item {
+                            completion(item)
+                            return
+                        }
+                        // Last, not earlier: `NSItemProvider` will happily
+                        // synthesise a file out of a text or link
+                        // representation, so asking for one before the text
+                        // branch turned every dropped snippet into a .txt.
+                        loadPromisedFile(from: provider) { item in
+                            if item == nil {
+                                let offered = provider.registeredTypeIdentifiers.joined(separator: ", ")
+                                Log.shelf.warning("Nothing staged from a dropped provider offering [\(offered, privacy: .public)]")
+                            }
+                            completion(item)
+                        }
+                    }
                 }
             }
         }
@@ -167,6 +225,13 @@ enum ShelfDropLoader {
 
     /// Stays off the main thread on purpose: staging an image writes it to
     /// disk synchronously.
+    ///
+    /// Asks for the **file** first, not the data. A picture dragged out of a
+    /// browser is a *promise*: the bytes don't exist yet, and asking for a
+    /// data representation fails outright with "Cannot load representation of
+    /// type public.jpeg" — which is exactly how a Pinterest image reached the
+    /// shelf and was then dropped on the floor. Asking for a file
+    /// representation is what makes the source produce it.
     private static func loadImage(from provider: NSItemProvider, completion: @escaping (ShelfItem?) -> Void) {
         // The concrete type, not `public.image`: it is what says whether the
         // bytes are a JPEG or a PNG, and so what the staged file is called.
@@ -177,8 +242,33 @@ enum ShelfDropLoader {
             return
         }
 
-        provider.loadDataRepresentation(forTypeIdentifier: identifier) { data, _ in
+        // The URL is only valid inside this callback — the file is gone by
+        // the time it returns — so the bytes are read here and staged from
+        // memory.
+        _ = provider.loadFileRepresentation(forTypeIdentifier: identifier) { url, error in
+            if let url, let data = try? Data(contentsOf: url), !data.isEmpty {
+                // A promised file arrives under the name the source gave it,
+                // which is usually better than anything else we have.
+                let suggested = provider.suggestedName ?? url.lastPathComponent
+                completion(ShelfItem(imageData: data, fileName: imageFileName(suggested: suggested, type: type)))
+                return
+            }
+            Log.shelf.info("No file representation for \(identifier, privacy: .public) (\(error?.localizedDescription ?? "no error", privacy: .public)) — trying its data.")
+            loadImageData(from: provider, identifier: identifier, type: type, completion: completion)
+        }
+    }
+
+    /// The other half: an image that *is* already bytes — a screenshot
+    /// dragged from another app, an image pasted in.
+    private static func loadImageData(
+        from provider: NSItemProvider,
+        identifier: String,
+        type: UTType,
+        completion: @escaping (ShelfItem?) -> Void
+    ) {
+        provider.loadDataRepresentation(forTypeIdentifier: identifier) { data, error in
             guard let data, !data.isEmpty else {
+                Log.shelf.warning("Image data for \(identifier, privacy: .public) came back empty: \(error?.localizedDescription ?? "no error", privacy: .public)")
                 completion(nil)
                 return
             }
@@ -186,6 +276,24 @@ enum ShelfDropLoader {
                 imageData: data,
                 fileName: imageFileName(suggested: provider.suggestedName, type: type)
             ))
+        }
+    }
+
+    /// Anything else the source will write for us on request: a photo
+    /// dragged out of Photos, a Mail attachment, a file that exists only
+    /// once someone asks for it. None of those is a file URL until it is
+    /// claimed, which is why they used to land as nothing at all.
+    private static func loadPromisedFile(from provider: NSItemProvider, completion: @escaping (ShelfItem?) -> Void) {
+        guard let identifier = provider.registeredTypeIdentifiers.first(where: { UTType($0) != nil }) else {
+            completion(nil)
+            return
+        }
+        _ = provider.loadFileRepresentation(forTypeIdentifier: identifier) { url, _ in
+            guard let url else {
+                completion(nil)
+                return
+            }
+            completion(ShelfItem(promisedFileAt: url, suggestedName: provider.suggestedName))
         }
     }
 
