@@ -63,6 +63,24 @@ enum ShelfColour: String, CaseIterable, Identifiable, Codable {
         }
     }
 
+    /// The colours a shelf can actually be told apart by — everything but
+    /// the plain one.
+    static var distinguishable: [ShelfColour] {
+        allCases.filter(\.isTinted)
+    }
+
+    /// A colour no other shelf is using, for a shelf that has just been
+    /// pinned. Pinning is how two shelves come to be on screen at once, and
+    /// two identical cards are no use then.
+    ///
+    /// Falls back to the first colour once every one is taken: seven shelves
+    /// pinned at the same time is past the point where colour is what you
+    /// are navigating by.
+    static func firstUnused(among taken: [ShelfColour]) -> ShelfColour {
+        let used = Set(taken)
+        return distinguishable.first { !used.contains($0) } ?? distinguishable[0]
+    }
+
     /// Whether the shelf should draw a coloured edge at all.
     var isTinted: Bool {
         self != .graphite

@@ -50,7 +50,7 @@ struct ShelfCollapsedView: View {
             ZStack(alignment: .top) {
                 // First in the stack, so it is drawn *behind* the corner
                 // buttons rather than over them.
-                ShelfGrabHandle()
+                ShelfGrabHandle(indicator: shelf.indicatorColour)
 
                 HStack(alignment: .top) {
                     CircleGhostButton(systemName: "xmark", help: "Close shelf (hold ⌥ to empty it instead)", action: onCloseOrClear)

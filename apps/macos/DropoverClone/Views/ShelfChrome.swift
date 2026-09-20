@@ -217,6 +217,13 @@ struct CircleGhostButton: View {
 struct ShelfGrabHandle: View {
     @State private var isHovered = false
 
+    /// The shelf's own colour, if it has one — Dropover's indicator, drawn
+    /// on the one piece of chrome that is already at the top of every shelf.
+    /// A pinned shelf stays put while you work elsewhere, so several can be
+    /// on screen at once, and this is what tells them apart from across the
+    /// desk.
+    var indicator: Color?
+
     /// How tall a strip across the top of the shelf drags the window.
     private static let stripHeight: CGFloat = 26
 
@@ -246,14 +253,23 @@ struct ShelfGrabHandle: View {
             // The thing you see. Decoration only — it must never intercept
             // the press that starts the drag.
             Capsule()
-                .fill(Color.primary.opacity(isHovered ? 0.45 : 0.22))
-                .frame(width: isHovered ? 52 : 40, height: 5)
+                .fill(indicator ?? Color.primary.opacity(isHovered ? 0.45 : 0.22))
+                .frame(width: indicatorWidth, height: 5)
+                .shadow(color: (indicator ?? .clear).opacity(0.5), radius: 4)
                 .allowsHitTesting(false)
         }
         .frame(height: Self.stripHeight)
         .padding(.horizontal, Self.clearanceForCornerButtons)
         .animation(Motion.control, value: isHovered)
+        .animation(Motion.control, value: indicator)
         .help("Drag to move the shelf")
+    }
+
+    /// A coloured handle is a little wider, so the colour is readable from
+    /// across the screen rather than being a dash.
+    private var indicatorWidth: CGFloat {
+        if isHovered { return 52 }
+        return indicator == nil ? 40 : 48
     }
 }
 

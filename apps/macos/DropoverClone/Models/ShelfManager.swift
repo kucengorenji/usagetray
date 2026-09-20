@@ -392,6 +392,18 @@ final class ShelfManager {
             }
             .store(in: &managed.cancellables)
 
+        // Pinning gives a shelf a colour if it hasn't got one. Without it,
+        // pinning two shelves leaves two identical cards on screen — and
+        // telling them apart is the entire reason to pin a second one.
+        managed.$isPinned
+            .dropFirst()
+            .sink { [weak self, weak managed] pinned in
+                guard let self, let managed, pinned, !managed.colour.isTinted else { return }
+                let taken = shelves.filter { $0 !== managed }.map(\.colour)
+                managed.colour = ShelfColour.firstUnused(among: taken)
+            }
+            .store(in: &managed.cancellables)
+
         // A rename or a recolour is worth keeping too, not just the contents.
         managed.$colour
             .dropFirst()

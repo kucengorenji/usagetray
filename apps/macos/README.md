@@ -113,6 +113,7 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 | Remove | Hover an item → ✕ (just that one), or right-click → Remove from Shelf (the whole selection, if more than one is selected) |
 | Empty the shelf without closing it | **⌥-click** the ✕ |
 | Open With / Show in Finder / Quick Look / AirDrop / Messages / Share / Add From Clipboard / Copy / Copy to… / Move to… / ZIP / Batch Rename / Copy Path / Get Info / Move to Trash / Clear / Dock / Pin / Rename Shelf / Settings | The ⌄ actions menu, ordered the way Dropover orders it. It acts on the selection if there is one, on the whole shelf otherwise — its labels say which |
+| Tell pinned shelves apart | Pinning gives a shelf a colour no other shelf is using — its grab handle and its border carry it. Pick a different one from ⌄ → This Shelf → Colour |
 | Pin a shelf | ⌄ → Pin Shelf — keeps it open and excludes it from the next shake, which opens a *new* shelf instead (this is how multiple shelves exist at once) |
 | Close a shelf | ✕ (also unpins it) |
 | Quit / Settings / manual toggle | Menu bar icon (left-click toggles the default shelf, right-click for the menu) |
@@ -435,7 +436,7 @@ Measured against [Dropover's tips](https://dropoverapp.com/tips) and the feature
 | Terminal + Shortcuts integration (Tips #4, #5) | ⚠️ Partial | `dropoverclone://` URL scheme, Shortcuts actions and a Services entry; no share extension (needs an Apple Developer team — see `task.md`) |
 | Dropover Cloud, S3/Drive/OneDrive uploads | ❌ | Out of scope — this app never talks to a network |
 | Desktop widgets, Alfred/Raycast extensions | ❌ | |
-| Colour-coded shelves | ✅ | A fixed palette, per shelf |
+| Colour-coded shelves | ✅ | A fixed palette, per shelf; pinning assigns an unused colour automatically, since that is when two shelves share a screen |
 | Drags from Photos / Mail / Safari images (file promises) | ✅ | The promise is claimed and staged before its temporary file goes away |
 | App exclusions, localisation | ❌ | |
 
