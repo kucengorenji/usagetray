@@ -146,8 +146,22 @@ final class ShelfStore: ObservableObject {
     private func contains(_ item: ShelfItem) -> Bool {
         items.contains { existing in
             switch (existing.type, item.type) {
-            case (.file, .file), (.url, .url):
+            case (.url, .url):
                 return existing.url == item.url
+            case (.file, .file):
+                // Two files with no source URL are not the same file. They
+                // arrive that way from a promise — a picture dragged out of a
+                // browser, a Mail attachment — and comparing nil to nil made
+                // the *second* web image dropped on a shelf a duplicate of
+                // the first, so it silently never landed.
+                if let existingURL = existing.url, let newURL = item.url {
+                    return existingURL == newURL
+                }
+                guard existing.url == nil, item.url == nil else { return false }
+                // Dropping the same thing twice should still only count once,
+                // and for a staged copy the name and the size are what there
+                // is to go on.
+                return existing.name == item.name && existing.sizeInBytes == item.sizeInBytes
             case (.text, .text):
                 return existing.textContent == item.textContent
             case (.image, .image):

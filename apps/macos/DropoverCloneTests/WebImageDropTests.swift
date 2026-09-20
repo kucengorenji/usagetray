@@ -162,3 +162,87 @@ final class WebImageDropTests: XCTestCase {
         XCTAssertNil(ShelfDropLoader.imageName(inHTML: "<p>no image here</p>"))
     }
 }
+
+/// Which of a pasteboard's image formats is taken, and what the file is
+/// called afterwards.
+final class ImageFormatChoiceTests: XCTestCase {
+    /// A copied GIF is offered as both `com.compuserve.gif` and `public.tiff`,
+    /// and macOS's TIFF is one flattened frame — so taking whichever came
+    /// first produced a still picture in a file called `.gif`.
+    func testTheSourcesOwnFormatWinsOverAFlattenedTIFF() throws {
+        let gif = Data("GIF89a — pretend this animates".utf8)
+        let tiff = try XCTUnwrap(NSImage(size: NSSize(width: 4, height: 4), flipped: false) { rect in
+            NSColor.blue.setFill()
+            rect.fill()
+            return true
+        }.tiffRepresentation)
+
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("DropoverCloneTests-\(UUID().uuidString)"))
+        addTeardownBlock { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        let entry = NSPasteboardItem()
+        // TIFF first, as a browser offers it.
+        entry.setData(tiff, forType: .tiff)
+        entry.setData(gif, forType: .init(UTType.gif.identifier))
+        entry.setString("https://example.com/anim.gif", forType: .URL)
+        pasteboard.writeObjects([entry])
+
+        var loaded: [ShelfItem] = []
+        let done = expectation(description: "read")
+        ShelfDropLoader.loadItems(from: pasteboard) { loaded = $0; done.fulfill() }
+        wait(for: [done], timeout: 5)
+
+        let item = try XCTUnwrap(loaded.first)
+        addTeardownBlock { ShelfStagingService.shared.removeStaged(itemID: item.id) }
+        XCTAssertEqual(item.name, "anim.gif")
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(item.stagedURL)), gif, "the GIF itself, not a single frame of it")
+    }
+
+    func testANameThatAlreadySaysWhatTheBytesAreIsLeftAlone() {
+        XCTAssertEqual(ShelfDropLoader.imageFileName(suggested: "photo.jpg", type: .jpeg), "photo.jpg")
+        XCTAssertEqual(ShelfDropLoader.imageFileName(suggested: "photo.JPEG", type: .jpeg), "photo.JPEG")
+        XCTAssertEqual(ShelfDropLoader.imageFileName(suggested: "anim.gif", type: .gif), "anim.gif")
+    }
+
+    /// The file is named after what is in it, not after what the link
+    /// claimed, when the two disagree.
+    func testANameThatDisagreesWithTheBytesIsCorrected() {
+        XCTAssertEqual(ShelfDropLoader.imageFileName(suggested: "anim.gif", type: .tiff), "anim.tiff")
+    }
+}
+
+/// Two different files that both arrived as promises.
+final class PromisedFileDedupTests: XCTestCase {
+    private func promisedItem(named name: String, contents: String) throws -> ShelfItem {
+        let scratch = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PromiseDedup-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: scratch) }
+        let file = scratch.appendingPathComponent(name)
+        try Data(contents.utf8).write(to: file)
+        let item = try XCTUnwrap(ShelfItem(promisedFileAt: file))
+        addTeardownBlock { ShelfStagingService.shared.removeStaged(itemID: item.id) }
+        return item
+    }
+
+    /// A promised file has no source URL, and comparing nil to nil made the
+    /// *second* web image dropped on a shelf a duplicate of the first — so
+    /// it silently never landed.
+    func testTwoDifferentPromisedFilesBothLand() throws {
+        let store = ShelfStore(persistence: nil)
+
+        try store.add(promisedItem(named: "first.gif", contents: "one"))
+        try store.add(promisedItem(named: "second.gif", contents: "two"))
+
+        XCTAssertEqual(store.items.count, 2)
+    }
+
+    func testDroppingTheSameThingTwiceStillCountsOnce() throws {
+        let store = ShelfStore(persistence: nil)
+
+        try store.add(promisedItem(named: "same.gif", contents: "identical"))
+        try store.add(promisedItem(named: "same.gif", contents: "identical"))
+
+        XCTAssertEqual(store.items.count, 1)
+    }
+}

@@ -146,17 +146,41 @@ enum ShelfDropLoader {
     private static func imageOnPasteboard(_ pasteboard: NSPasteboard) -> (data: Data, fileName: String)? {
         guard let item = pasteboard.pasteboardItems?.first else { return nil }
 
-        for pasteboardType in item.types {
-            guard let type = UTType(pasteboardType.rawValue), type.conforms(to: .image),
+        let suggested = sourceName(on: pasteboard)
+        for pasteboardType in imageTypes(on: item, preferring: suggested) {
+            guard let type = UTType(pasteboardType.rawValue),
                   let data = item.data(forType: pasteboardType), !data.isEmpty
             else {
                 continue
             }
-            let name = imageFileName(suggested: sourceName(on: pasteboard), type: type)
+            let name = imageFileName(suggested: suggested, type: type)
             Log.shelf.info("Staging \(pasteboardType.rawValue, privacy: .public) bytes as \(name, privacy: .public)")
             return (data, name)
         }
         return nil
+    }
+
+    /// The image types on a pasteboard, best first.
+    ///
+    /// A copied GIF is offered as both `com.compuserve.gif` and
+    /// `public.tiff`, and macOS's TIFF is one flattened frame — so taking
+    /// whichever came first gave a still picture in a file called `.gif`.
+    /// The source's own format wins: the one its file name says, then
+    /// anything that isn't TIFF, then TIFF.
+    private static func imageTypes(on item: NSPasteboardItem, preferring name: String?) -> [NSPasteboard.PasteboardType] {
+        let images = item.types.filter { UTType($0.rawValue)?.conforms(to: .image) == true }
+        let wanted = name.map { ($0 as NSString).pathExtension.lowercased() } ?? ""
+
+        return images.sorted { first, second in
+            rank(first, matching: wanted) < rank(second, matching: wanted)
+        }
+    }
+
+    private static func rank(_ pasteboardType: NSPasteboard.PasteboardType, matching wantedExtension: String) -> Int {
+        guard let type = UTType(pasteboardType.rawValue) else { return 3 }
+        let extensions = (type.tags[.filenameExtension] ?? []).map { $0.lowercased() }
+        if !wantedExtension.isEmpty, extensions.contains(wantedExtension) { return 0 }
+        return type.conforms(to: .tiff) ? 2 : 1
     }
 
     /// What a web image was called where it came from, if the pasteboard
@@ -210,8 +234,19 @@ enum ShelfDropLoader {
         guard let suggested, !suggested.isEmpty else {
             return "Image \(arrivalFormatter.string(from: date)).\(ext)"
         }
-        guard (suggested as NSString).pathExtension.isEmpty else { return suggested }
-        return "\(suggested).\(ext)"
+
+        let existing = (suggested as NSString).pathExtension.lowercased()
+        guard !existing.isEmpty else { return "\(suggested).\(ext)" }
+
+        // `.jpg` and `.jpeg` are both JPEG, so a name that already says what
+        // the bytes are keeps exactly the name it came with.
+        let extensions = (type.tags[.filenameExtension] ?? []).map { $0.lowercased() }
+        guard !extensions.contains(existing) else { return suggested }
+
+        // The name disagrees with the bytes — which happens when a source
+        // offers a GIF's link beside a flattened TIFF. The file is named
+        // after what is actually in it.
+        return "\((suggested as NSString).deletingPathExtension).\(ext)"
     }
 
     /// Reads as a time, and sorts as one — the same shape as a screenshot's.
