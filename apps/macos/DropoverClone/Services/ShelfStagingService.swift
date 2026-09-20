@@ -41,11 +41,11 @@ final class ShelfStagingService {
     /// staging subdirectory, preserving its original filename. Synchronous —
     /// callers on the main thread should hop to a background queue first
     /// (see `ShelfStore.stageFileAsync`), since this may copy a large folder.
-    func stageFileSync(sourceURL: URL, itemID: UUID) -> URL? {
+    func stageFileSync(sourceURL: URL, itemID: UUID, named name: String? = nil) -> URL? {
         let itemDir = root.appendingPathComponent(itemID.uuidString, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: itemDir, withIntermediateDirectories: true)
-            let destination = itemDir.appendingPathComponent(sourceURL.lastPathComponent)
+            let destination = itemDir.appendingPathComponent(Self.sanitizedFilename(name ?? sourceURL.lastPathComponent))
             if FileManager.default.fileExists(atPath: destination.path) {
                 try FileManager.default.removeItem(at: destination)
             }

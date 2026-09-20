@@ -110,10 +110,55 @@ final class WebImageDropTests: XCTestCase {
         XCTAssertEqual(item.name, "photo.jpg", "named after the image it came from, not Image Snippet")
     }
 
+    /// A file that only exists once someone asks for it — a photo dragged
+    /// out of Photos, a Mail attachment. It is not a file URL until then,
+    /// which is why these used to land as nothing.
+    func testAPromisedFileOfAnyTypeIsClaimedAndStaged() throws {
+        let contents = Data("promised contents".utf8)
+        let provider = NSItemProvider()
+        provider.suggestedName = "attachment.pdf"
+        provider.registerFileRepresentation(forTypeIdentifier: UTType.pdf.identifier, fileOptions: [], visibility: .all) { completion in
+            let temporary = FileManager.default.temporaryDirectory
+                .appendingPathComponent("promise-\(UUID().uuidString).pdf")
+            try? contents.write(to: temporary)
+            completion(temporary, false, nil)
+            return nil
+        }
+
+        let item = try loadOne(from: provider)
+
+        XCTAssertEqual(item.type, .file)
+        XCTAssertEqual(item.name, "attachment.pdf")
+        let staged = try XCTUnwrap(item.stagedURL)
+        XCTAssertEqual(try Data(contentsOf: staged), contents, "the promise is claimed before the temporary file goes away")
+    }
+
     func testTheStagedNameKeepsAMeaningfulExtension() {
+        // A name the source gave is passed through untouched.
         XCTAssertEqual(ShelfDropLoader.imageFileName(suggested: "cat.jpg", type: .jpeg), "cat.jpg")
+        XCTAssertEqual(ShelfDropLoader.imageFileName(suggested: "holiday photo.JPG", type: .jpeg), "holiday photo.JPG")
         XCTAssertEqual(ShelfDropLoader.imageFileName(suggested: "cat", type: .png), "cat.png")
-        XCTAssertEqual(ShelfDropLoader.imageFileName(suggested: nil, type: .jpeg), "Image.jpeg")
-        XCTAssertEqual(ShelfDropLoader.imageFileName(suggested: "", type: .png), "Image.png")
+    }
+
+    /// Two pictures pasted with nothing to name them after used to both be
+    /// `Image.png`, so a shelf of them read as the same file twice.
+    func testUnnamedImagesDoNotAllShareOneName() {
+        let first = ShelfDropLoader.imageFileName(suggested: nil, type: .png, date: Date(timeIntervalSince1970: 1_758_000_000))
+        let second = ShelfDropLoader.imageFileName(suggested: "", type: .png, date: Date(timeIntervalSince1970: 1_758_000_061))
+
+        XCTAssertNotEqual(first, second)
+        XCTAssertTrue(first.hasPrefix("Image "), "still says what it is: \(first)")
+        XCTAssertTrue(first.hasSuffix(".png"))
+    }
+
+    /// A copied web image often has no link on the pasteboard — only the
+    /// fragment of HTML the browser copied with it, which still says where
+    /// the picture came from.
+    func testTheNameIsFoundInCopiedHTMLWhenThereIsNoLink() {
+        let html = "<meta charset='utf-8'><img src=\"https://i.pinimg.com/736x/3d3154.jpg\" alt='pin'>"
+
+        XCTAssertEqual(ShelfDropLoader.imageName(inHTML: html), "3d3154.jpg")
+        XCTAssertNil(ShelfDropLoader.imageName(inHTML: "<img src='data:image/png;base64,iVBORw0KGgo='>"))
+        XCTAssertNil(ShelfDropLoader.imageName(inHTML: "<p>no image here</p>"))
     }
 }
