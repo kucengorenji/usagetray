@@ -1,4 +1,5 @@
 @testable import DropoverClone
+import UniformTypeIdentifiers
 import XCTest
 
 /// Verifies InstantActionsService.compressSync actually flattens paths —
@@ -82,43 +83,76 @@ final class ZipFlatteningTests: XCTestCase {
     }
 }
 
-/// Dragging the whole shelf when there is nothing in it to archive.
+/// Dragging the whole shelf out.
 ///
-/// This used to fail *after* the drop had been accepted — the destination
-/// received "No file items to compress" instead of anything droppable.
+/// It used to hand over a single zip, since SwiftUI's `.onDrag` can only
+/// return one item. A shelf of screenshots is all staged as `image.png`, so
+/// the archive renamed them — and before that was fixed, kept only the last
+/// one. The files go out as files now.
 final class WholeShelfDragTests: XCTestCase {
-    func testATextOnlyShelfDragsAsText() {
-        let items = [ShelfItem(text: "first note"), ShelfItem(text: "second note")]
-
-        let provider = ShelfItemDrag.zipProvider(for: items, shelfName: "Notes")
-
-        XCTAssertTrue(provider.canLoadObject(ofClass: NSString.self))
-        XCTAssertNil(provider.suggestedName, "there is no archive, so nothing should be named as one")
-    }
-
-    func testALinkOnlyShelfDragsAsItsLinks() {
-        let items = [
-            ShelfItem(url: URL(string: "https://example.com/one")!),
-            ShelfItem(url: URL(string: "https://example.com/two")!)
-        ]
-
-        let provider = ShelfItemDrag.zipProvider(for: items, shelfName: "Links")
-
-        XCTAssertTrue(provider.canLoadObject(ofClass: NSString.self))
-    }
-
-    func testAShelfWithFilesStillDragsAsAnArchive() throws {
+    private func scratchDirectory() throws -> URL {
         let scratch = FileManager.default.temporaryDirectory
             .appendingPathComponent("WholeShelfDrag-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: scratch) }
+        addTeardownBlock { try? FileManager.default.removeItem(at: scratch) }
+        return scratch
+    }
 
+    func testEveryFileGoesOutSeparatelyUnderItsOwnName() throws {
+        let scratch = try scratchDirectory()
+        var items: [ShelfItem] = []
+        for folder in ["a", "b", "c"] {
+            let directory = scratch.appendingPathComponent(folder, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let file = directory.appendingPathComponent("image.png")
+            try Data(folder.utf8).write(to: file)
+            items.append(ShelfItem(url: file))
+        }
+
+        let writers = ShelfItemDrag.pasteboardWriters(for: items)
+
+        XCTAssertEqual(writers.count, 3, "three files must leave as three items, not one archive")
+        XCTAssertEqual(
+            writers.compactMap { ($0 as? NSURL) as URL? },
+            items.map(\.resolvedURL!),
+            "each item keeps its own file, under the name it already has"
+        )
+    }
+
+    func testTextAndLinksGoOutAsThemselves() {
+        let items = [
+            ShelfItem(text: "first note"),
+            ShelfItem(url: URL(string: "https://example.com/one")!)
+        ]
+
+        let writers = ShelfItemDrag.pasteboardWriters(for: items)
+
+        XCTAssertEqual(writers.count, 2)
+        XCTAssertEqual((writers.first as? NSString) as String?, "first note")
+        XCTAssertEqual((writers.last as? NSURL) as URL?, URL(string: "https://example.com/one")!)
+    }
+
+    /// ⌥ while the drag starts still offers the archive — as a promise, so
+    /// nothing is compressed unless a destination actually takes it.
+    func testTheArchiveIsStillAvailableAsAPromise() throws {
+        let scratch = try scratchDirectory()
         let file = scratch.appendingPathComponent("note.txt")
         try Data("hello".utf8).write(to: file)
 
-        let provider = ShelfItemDrag.zipProvider(for: [ShelfItem(url: file)], shelfName: "Files")
+        let promise = try XCTUnwrap(ShelfItemDrag.archivePromise(for: [ShelfItem(url: file)], shelfName: "My Files"))
 
-        XCTAssertEqual(provider.suggestedName, "Files.zip")
+        XCTAssertEqual(promise.fileType, UTType.zip.identifier)
+        XCTAssertEqual(
+            (promise.delegate as? ShelfArchivePromiseDelegate)?
+                .filePromiseProvider(promise, fileNameForType: UTType.zip.identifier),
+            "My Files.zip"
+        )
+    }
+
+    func testAShelfOfLinksHasNothingToArchive() {
+        let links = [ShelfItem(url: URL(string: "https://example.com")!)]
+
+        XCTAssertNil(ShelfItemDrag.archivePromise(for: links, shelfName: "Links"))
     }
 
     func testAnItemsTextContribution() {

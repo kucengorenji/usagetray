@@ -210,6 +210,12 @@ that 223 green tests hadn't caught — each now has a regression test.
       drop had returned, and could arrive empty.
 - [x] **T13.7** — a folder's size was its directory entry; sizes were read
       from disk on every render.
+- [x] **T13.12** — the whole-shelf drag bundled everything into one zip, so
+      a shelf of screenshots (all staged `image.png`) arrived renamed, and
+      before T13.4 arrived as a single file. It is a real AppKit multi-item
+      drag now; ⌥ still offers the archive, as a promise.
+      → you: confirm by hand — drag the stack into Finder and check every
+      file arrives under its own name.
 - [ ] **T13.8** — accept file promises (drags from Photos, Mail attachments,
       Safari images currently yield nothing).
 - [ ] **T13.9** — persist rename, pin and name changes when they happen, not
@@ -300,8 +306,9 @@ cloud features; the bundle shows they are a much cheaper class.
 
 ## Backlog — known, unscheduled
 
-- Whole-shelf drag is a lazy zip, not true simultaneous multi-item drag. A
-  text-or-links-only shelf now drags as text instead of failing.
+- Dragging one item out of the expanded shelf drags only that item, even
+  when several are selected. The whole-shelf stack drags everything (real
+  multi-item drag since T13.12); a multi-selection still doesn't.
 - The notch target only exists on a screen that has a notch — no top-edge
   fallback for external displays. (Dropover ships notch-highlight behaviour
   options, so it treats the notch as a first-class target too.)

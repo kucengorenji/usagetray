@@ -105,7 +105,7 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 | Expand / collapse | The "N Documents ›" pill, and the ‹ button in the expanded header |
 | Grid or list | The two buttons in the expanded header |
 | Take something out | Drag an item out to Finder/Mail/Slack/a browser. The shelf gets out of the way afterwards — hold **⇧** while dragging to keep it open |
-| Take the whole shelf | Drag the fanned stack on the collapsed card (bundles the contents into a zip on the fly) |
+| Take the whole shelf | Drag the fanned stack on the collapsed card — every item leaves as itself, under its own name. Hold **⌥** to get a zip instead |
 | Move the shelf | Drag the grab bar at the top |
 | Select | Click an item; **⌘-click** toggles one, **⇧-click** selects a range |
 | Preview | Select something, press **Space** (Quick Look) |
@@ -486,7 +486,7 @@ DropoverClone/
 **Where things live on disk** (`~/Library/Application Support/DropoverClone/`):
 - `shelves.json` — every shelf: its items, name, colour, pin and dock state (`shelf.json` is the pre-2.2 single-shelf file, read once to migrate)
 - `Staging/<item-uuid>/` — each staged item's own resilient copy
-- `Archives/` — zips created via the ⌄ menu's Compress to ZIP, or by dragging the collapsed card's stack out
+- `Archives/` — zips created via the ⌄ menu's Compress to ZIP, or by ⌥-dragging the collapsed card's stack out
 
 ## Design notes worth knowing before touching this code
 
@@ -506,9 +506,6 @@ DropoverClone/
 
 ## Known limitations
 
-- Extra shelves (spawned by shaking while the default shelf is pinned) don't survive quitting the app — only the default shelf is persisted. See `ShelfManager`'s doc comment for the reasoning.
-- Pinned shelves aren't listed in the menu bar the way Dropover's are, so a pinned shelf that's been closed can't be reopened from there.
 - Changing the staging directory in Settings takes effect after a restart; it doesn't migrate already-staged files for shelves that are currently open.
-- "Drag the whole shelf at once" is implemented as dragging the collapsed card's stack, which lazily zips the shelf's contents — true multi-item drag (each item dragged simultaneously) would need the item views to be a SwiftUI `List` with a selection binding rather than the current hand-styled grid/stack, which was judged a materially riskier rewrite than it was worth for this project's scope.
-- Dragging an item out always copies; Dropover's ⌥/⌘ copy-vs-move modifiers (Tip #9) aren't implemented.
+- Dragging *one* item out of the expanded shelf drags only that item, even when several are selected — the whole-shelf stack is the only multi-item drag.
 - The notch drop target only exists on a display that actually has a notch — there's no top-edge fallback for external monitors.
