@@ -47,7 +47,7 @@ struct ShelfDetailView: View {
     private var header: some View {
         ZStack(alignment: .top) {
             // Behind the header controls, never over them.
-            ShelfGrabHandle()
+            ShelfGrabHandle(indicator: shelf.indicatorColour)
 
             HStack(spacing: 10) {
                 CircleGhostButton(systemName: "chevron.left", help: "Collapse the shelf") {

@@ -14,6 +14,16 @@ final class ManagedShelf: ObservableObject, Identifiable {
     /// What this shelf is tinted, so several open at once can be told apart
     /// from across the screen and in the menu bar list.
     @Published var colour: ShelfColour = .default
+    /// The colour this shelf is showing, or nil when it is showing none.
+    ///
+    /// A pinned shelf always shows one: pinning is how several shelves come
+    /// to be on screen at the same time, and identical cards are no use
+    /// then. An unpinned shelf shows a colour only if it was given one.
+    var indicatorColour: Color? {
+        guard colour.isTinted else { return nil }
+        return colour.tint
+    }
+
     /// Which edge this shelf is parked against, if any.
     @Published var dockedEdge: ShelfDock.Edge?
     /// True once a docked shelf has pulled itself in, leaving a strip

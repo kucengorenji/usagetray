@@ -155,6 +155,12 @@ enum ShelfItemDrag {
     /// files at all.
     static func provider(for item: ShelfItem) -> NSItemProvider {
         if item.type == .file || item.type == .image, let url = item.resolvedURL, let provider = NSItemProvider(contentsOf: url) {
+            // Said out loud rather than left to be inferred. A destination
+            // that takes the file as a promise — Finder, and our own shelves
+            // — names it from this; without it macOS invents one from the
+            // type, which is where "PNG image.png" came from instead of the
+            // name the shelf was showing.
+            provider.suggestedName = item.name
             return provider
         }
         if let url = item.resolvedURL {
