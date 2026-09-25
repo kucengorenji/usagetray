@@ -1,17 +1,42 @@
 import SwiftUI
 
-/// "Paste Clipboard" as something to click, not only ⌘V or a line in the
-/// actions menu — the shelf is mostly driven by the mouse, and Dropover puts
-/// its own actions in the grid as tiles of their own.
+/// An action the shelf offers as something to click in among its items,
+/// the way Dropover does — "Paste Clipboard" after the last item, "Reveal
+/// in Finder" beside a lone file — rather than only in a menu or behind a
+/// shortcut. The shelf is mostly driven by the mouse.
 ///
-/// Three shapes of the same button, one per place it sits: a tile at the end
-/// of the grid, a row at the end of the list, and a pill in the empty
-/// collapsed card.
-enum ShelfPaste {
-    static let title = "Paste Clipboard"
-    static let systemImage = "doc.on.clipboard"
-    static let help = "Add what's on the clipboard to this shelf (⌘V)"
+/// Three shapes of the same button, one per place it sits: a tile in the
+/// grid, a row in the list, and a pill in the empty collapsed card.
+struct ShelfTileAction {
+    let title: String
+    let systemImage: String
+    let help: String
+    /// Asked when the button appears and when the pointer arrives; false
+    /// dims it. It stays clickable — clicking says why nothing happened.
+    var isAvailable: () -> Bool = { true }
+    let perform: () -> Void
 
+    static func paste(_ perform: @escaping () -> Void) -> ShelfTileAction {
+        ShelfTileAction(
+            title: "Paste Clipboard",
+            systemImage: "doc.on.clipboard",
+            help: "Add what's on the clipboard to this shelf (⌘V)",
+            isAvailable: { ShelfPaste.isAvailable(on: .general) },
+            perform: perform
+        )
+    }
+
+    static func reveal(_ perform: @escaping () -> Void) -> ShelfTileAction {
+        ShelfTileAction(
+            title: "Reveal in Finder",
+            systemImage: "arrowshape.turn.up.right.fill",
+            help: "Show this file in Finder",
+            perform: perform
+        )
+    }
+}
+
+enum ShelfPaste {
     /// Whether `pasteboard` holds anything a shelf can take: files, a link,
     /// text, a picture, or a promised file. Asks about types only, so it
     /// never makes another app produce data it promised.
@@ -21,48 +46,52 @@ enum ShelfPaste {
             options: nil
         )
     }
-
-    /// How a paste button looks with nothing to paste: there, and still
-    /// clickable — clicking says why nothing happened — but visibly idle.
-    static let idleOpacity = 0.4
 }
 
-/// Keeps a paste button's idle look current. The clipboard sends no
+/// Keeps a button's idle look current. The clipboard, for one, sends no
 /// notifications, so it is checked when the button appears and again when
 /// the pointer arrives — which is always before a click.
-private struct PasteAvailability: ViewModifier {
-    @Binding var isHovered: Bool
-    @State private var isAvailable = true
+private struct TileAvailability: ViewModifier {
+    let isAvailable: () -> Bool
+    let isHovered: Bool
+    @State private var available = true
+
+    /// There, but visibly idle.
+    private static let idleOpacity = 0.4
 
     func body(content: Content) -> some View {
         content
-            .opacity(isAvailable ? 1 : ShelfPaste.idleOpacity)
+            .opacity(available ? 1 : Self.idleOpacity)
             .onAppear(perform: refresh)
             .onChange(of: isHovered) { _ in refresh() }
     }
 
     private func refresh() {
-        isAvailable = ShelfPaste.isAvailable(on: .general)
+        available = isAvailable()
     }
 }
 
 private extension View {
-    func pasteAvailability(isHovered: Binding<Bool>) -> some View {
-        modifier(PasteAvailability(isHovered: isHovered))
+    func shelfTileChrome(_ action: ShelfTileAction, isHovered: Binding<Bool>) -> some View {
+        buttonStyle(ShelfControlStyle())
+            .shelfPointer(isHovered)
+            .modifier(TileAvailability(isAvailable: action.isAvailable, isHovered: isHovered.wrappedValue))
+            .help(action.help)
+            .accessibilityLabel(action.title)
     }
 }
 
 /// The grid's version: a round glyph where an item has its thumbnail, so it
 /// lines up with the tiles beside it but never reads as one of the items.
-struct ShelfPasteTile: View {
-    let action: () -> Void
+struct ShelfActionTile: View {
+    let action: ShelfTileAction
 
     @State private var isHovered = false
 
     var body: some View {
-        Button(action: action) {
+        Button(action: action.perform) {
             VStack(spacing: 7) {
-                Image(systemName: ShelfPaste.systemImage)
+                Image(systemName: action.systemImage)
                     .font(.system(size: 19, weight: .medium))
                     .frame(width: 46, height: 46)
                     .background(Circle().fill(Color.primary.opacity(isHovered ? 0.16 : 0.09)))
@@ -70,7 +99,7 @@ struct ShelfPasteTile: View {
                     // sits on the same line as the names next to it.
                     .frame(height: 74)
 
-                Text(ShelfPaste.title)
+                Text(action.title)
                     .font(.system(size: 11, weight: .medium))
                     .lineLimit(1)
             }
@@ -81,26 +110,23 @@ struct ShelfPasteTile: View {
             .contentShape(Rectangle())
             .animation(Motion.snappy, value: isHovered)
         }
-        .buttonStyle(ShelfControlStyle())
-        .shelfPointer($isHovered)
-        .pasteAvailability(isHovered: $isHovered)
-        .help(ShelfPaste.help)
+        .shelfTileChrome(action, isHovered: $isHovered)
     }
 }
 
 /// The list's version, laid out like a row.
-struct ShelfPasteRow: View {
-    let action: () -> Void
+struct ShelfActionRow: View {
+    let action: ShelfTileAction
 
     @State private var isHovered = false
 
     var body: some View {
-        Button(action: action) {
+        Button(action: action.perform) {
             HStack(spacing: 10) {
-                Image(systemName: ShelfPaste.systemImage)
+                Image(systemName: action.systemImage)
                     .font(.system(size: 13, weight: .medium))
                     .frame(width: 28, height: 28)
-                Text(ShelfPaste.title)
+                Text(action.title)
                     .font(.system(size: 13, weight: .medium))
                     .lineLimit(1)
                 Spacer()
@@ -115,27 +141,24 @@ struct ShelfPasteRow: View {
             .contentShape(Rectangle())
             .animation(Motion.snappy, value: isHovered)
         }
-        .buttonStyle(ShelfControlStyle())
-        .shelfPointer($isHovered)
-        .pasteAvailability(isHovered: $isHovered)
-        .help(ShelfPaste.help)
+        .shelfTileChrome(action, isHovered: $isHovered)
     }
 }
 
 /// The empty shelf's version, in the summary pill's place and style — an
 /// empty shelf has nothing to summarise, and pasting is one of the two ways
 /// to give it something.
-struct ShelfPastePill: View {
-    let action: () -> Void
+struct ShelfActionPill: View {
+    let action: ShelfTileAction
 
     @State private var isHovered = false
 
     var body: some View {
-        Button(action: action) {
+        Button(action: action.perform) {
             HStack(spacing: 5) {
-                Image(systemName: ShelfPaste.systemImage)
+                Image(systemName: action.systemImage)
                     .font(.system(size: 10, weight: .semibold))
-                Text(ShelfPaste.title)
+                Text(action.title)
                     .font(.system(size: 11, weight: .medium))
                     .lineLimit(1)
             }
@@ -146,9 +169,6 @@ struct ShelfPastePill: View {
             .contentShape(Capsule())
             .animation(Motion.snappy, value: isHovered)
         }
-        .buttonStyle(ShelfControlStyle())
-        .shelfPointer($isHovered)
-        .pasteAvailability(isHovered: $isHovered)
-        .help(ShelfPaste.help)
+        .shelfTileChrome(action, isHovered: $isHovered)
     }
 }

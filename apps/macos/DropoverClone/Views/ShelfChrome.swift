@@ -27,6 +27,8 @@ enum ShelfMetrics {
     /// is what made them break every time the card was resized.
     static let gridColumns = 3
     /// Cells after the items that aren't items: the Paste Clipboard tile.
+    /// (Reveal in Finder joins it only beside a single item, which still
+    /// fits on the first row.)
     static let trailingTiles = 1
     private static let minimumExpandedHeight: CGFloat = 170
     private static let maximumExpandedHeight: CGFloat = 480
