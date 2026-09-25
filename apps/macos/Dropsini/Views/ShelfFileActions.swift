@@ -27,6 +27,33 @@ extension ShelfView {
         showStatus("Converted to \(format.displayName)")
     }
 
+    func resizeImage(_ item: ShelfItem, to preset: ImageResize) {
+        switch ImageEditing.resize(item, to: preset) {
+        case let .success(url):
+            store.add(ShelfItem(url: url))
+            let size = ImageDimensions.pixelSize(at: url).map(ImageDimensions.description(of:)) ?? preset.suffix
+            showStatus("Resized to \(size)")
+        case .failure(.alreadySmaller):
+            showStatus("Already smaller than that", kind: .info)
+        case .failure:
+            showStatus("Couldn't resize that one", kind: .failure)
+        }
+    }
+
+    /// The system's Markup editor, as a sheet on this shelf; the edited
+    /// picture lands beside the original, which is left as it was.
+    func markup(_ item: ShelfItem) {
+        guard let url = item.resolvedURL,
+              ImageMarkup.edit(url, in: shelf.panel, completion: { edited in
+                  store.add(ShelfItem(url: edited))
+                  showStatus("Added the marked-up copy")
+              })
+        else {
+            showStatus("Markup isn't available for that one", kind: .failure)
+            return
+        }
+    }
+
     func copyAsPlainText(_ item: ShelfItem) {
         guard let text = InstantActionsService.plainText(from: item) else { return }
         NSPasteboard.general.clearContents()
