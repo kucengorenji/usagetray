@@ -126,6 +126,7 @@ struct SettingsView: View {
                     HStack {
                         Image(systemName: (permissionStates[permission] ?? false) ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                             .foregroundColor((permissionStates[permission] ?? false) ? .green : .orange)
+                            .accessibilityLabel((permissionStates[permission] ?? false) ? "Granted" : "Missing")
                         Text(permission.displayName)
                         Spacer()
                         if permissionStates[permission] != true {

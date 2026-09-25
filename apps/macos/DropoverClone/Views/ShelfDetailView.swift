@@ -101,7 +101,7 @@ struct ShelfDetailView: View {
                 .shelfCircleChrome(isHovered: hoveredMode == mode)
                 .overlay(
                     Circle()
-                        .strokeBorder(Color.white.opacity(shelf.viewMode == mode ? 0.32 : 0), lineWidth: 1)
+                        .strokeBorder(ShelfInk.raised(shelf.viewMode == mode ? 0.32 : 0), lineWidth: 1)
                         .animation(Motion.snappy, value: shelf.viewMode)
                 )
         }
@@ -111,6 +111,8 @@ struct ShelfDetailView: View {
             set: { hoveredMode = $0 ? mode : nil }
         ))
         .help(help)
+        .accessibilityLabel(help)
+        .accessibilityAddTraits(shelf.viewMode == mode ? .isSelected : [])
     }
 
     /// The action tiles after the last item. A lone file gets Reveal in
@@ -165,6 +167,7 @@ struct ShelfDetailView: View {
             Image(systemName: "arrow.down.doc.fill")
                 .font(.system(size: 34))
                 .foregroundColor(isDropTargeted ? .accentColor : .secondary.opacity(0.45))
+                .accessibilityHidden(true)
             Text("Drop files, links, or text to stage them")
                 .font(.system(size: 12))
                 .foregroundColor(.secondary)

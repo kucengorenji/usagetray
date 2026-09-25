@@ -165,7 +165,7 @@ struct ShelfActionPill: View {
             .foregroundColor(.primary.opacity(isHovered ? 0.9 : 0.6))
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .background(Capsule().fill(Color.white.opacity(isHovered ? 0.14 : 0.07)))
+            .background(Capsule().fill(ShelfInk.raised(isHovered ? 0.14 : 0.07)))
             .contentShape(Capsule())
             .animation(Motion.snappy, value: isHovered)
         }

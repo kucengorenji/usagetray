@@ -93,6 +93,7 @@ struct ShelfActionsMenu: View {
         .shelfCircleChrome(isHovered: isHovered)
         .shelfPointer($isHovered)
         .help("Shelf actions")
+        .accessibilityLabel("Shelf actions")
     }
 
     @ViewBuilder
