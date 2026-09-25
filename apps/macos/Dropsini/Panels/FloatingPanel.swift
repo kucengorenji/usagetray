@@ -56,6 +56,11 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
         set { hostingView?.onDrop = newValue }
     }
 
+    var reorderHandler: ShelfReorderHandling? {
+        get { hostingView?.reorderHandler }
+        set { hostingView?.reorderHandler = newValue }
+    }
+
     /// Whether `onDragEnded` will ever be called on this system.
     var reportsDragEnd: Bool {
         hostingView?.reportsDragEnd ?? false

@@ -146,6 +146,11 @@ enum ShelfItemDrag {
     /// starts; read by the shelf once the mouse comes back up.
     static var pendingOperation: DragOutOperation = .copy
 
+    /// Which shelf the drag now in flight came out of, and what it is
+    /// carrying — so that shelf can tell a reorder from a drop. Nil for a
+    /// drag of the whole pile, and once the drag has ended.
+    static var origin: (shelfID: UUID, itemIDs: [ShelfItem.ID])?
+
     /// Enables drag-out to Finder, Mail, Slack, a browser. Files and images
     /// use `NSItemProvider(contentsOf:)` — a real file-backed representation
     /// with its UTI inferred from the extension — rather than wrapping a
