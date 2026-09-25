@@ -175,6 +175,12 @@ struct ShelfItem: Identifiable, Hashable, Codable {
         return ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
     }
 
+    /// `fileSizeDescription`, plus the pixel size for a picture.
+    var detailDescription: String {
+        let dimensions = type == .file || type == .image ? resolvedURL.flatMap(ImageDimensions.pixelSize(at:)) : nil
+        return ShelfItemSummary.detail(size: fileSizeDescription, dimensions: dimensions)
+    }
+
     func hash(into hasher: inout Hasher) {
         hasher.combine(id)
     }

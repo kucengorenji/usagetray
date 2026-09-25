@@ -37,6 +37,14 @@ enum ShelfItemSummary {
         return plural ? singular + "s" : singular
     }
 
+    /// The line under a single item: its size, and for a picture its
+    /// dimensions too — "159 KB • 735×1105", as Dropover puts it.
+    static func detail(size: String, dimensions: CGSize?) -> String {
+        guard let dimensions else { return size }
+        let pixels = ImageDimensions.description(of: dimensions)
+        return size.isEmpty ? pixels : "\(size) • \(pixels)"
+    }
+
     static func totalSize(of items: [ShelfItem]) -> Int64 {
         items.reduce(0) { $0 + ($1.sizeInBytes ?? 0) }
     }
