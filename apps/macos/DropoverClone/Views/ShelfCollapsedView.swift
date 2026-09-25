@@ -77,9 +77,11 @@ struct ShelfCollapsedView: View {
             Spacer(minLength: 0)
 
             if items.isEmpty {
-                // Keeps the card's vertical rhythm identical in both states,
-                // so nothing shifts the moment the first item lands.
-                Color.clear.frame(height: 26)
+                // In the summary pill's place, so the card's vertical rhythm
+                // is identical in both states and nothing shifts the moment
+                // the first item lands.
+                ShelfPastePill(action: actions.onAddFromClipboard)
+                    .padding(.bottom, 11)
             } else {
                 ShelfSummaryPill(title: ShelfItemSummary.title(for: items)) {
                     shelf.isExpanded = true
