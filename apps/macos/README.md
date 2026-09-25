@@ -124,7 +124,7 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 | Reveal / Open / Rename / Copy / Markup / Resize / Convert / Move to Folder / Share | Right-click an item. Hovering a tile shows Extract Text (OCR) and Open |
 | Remove | Hover an item → ✕ (just that one), or right-click → Remove from Shelf (the whole selection, if more than one is selected) |
 | Empty the shelf without closing it | **⌥-click** the ✕ |
-| Open With / Show in Finder / Quick Look / AirDrop / Messages / Share / Add From Clipboard / Copy / Copy to… / Move to… / ZIP / Batch Rename / Copy Path / Get Info / Move to Trash / Clear / Dock / Pin / Rename Shelf / Settings | The ⌄ actions menu, ordered the way Dropover orders it. It acts on the selection if there is one, on the whole shelf otherwise — its labels say which |
+| Open With / Show in Finder / Quick Look / AirDrop / Messages / Share / Add From Clipboard / Copy / Copy to… / Move to… / ZIP / Batch Rename / Copy Path / Get Info / Move to Trash / Clear / Pin / Rename Shelf / Settings | The ⌄ actions menu, ordered the way Dropover orders it. It acts on the selection if there is one, on the whole shelf otherwise — its labels say which |
 | Tell pinned shelves apart | Pinning gives a shelf a colour no other shelf is using — its grab handle and its border carry it. Pick a different one from ⌄ → This Shelf → Colour |
 | Pin a shelf | ⌄ → Pin Shelf — keeps it open and excludes it from the next shake, which opens a *new* shelf instead (this is how multiple shelves exist at once) |
 | Close a shelf | ✕ (also unpins it) |
@@ -474,7 +474,7 @@ Measured against [Dropover's tips](https://dropoverapp.com/tips) and the feature
 | Share to Mail/Messages/AirDrop | ✅ | The system share sheet |
 | Clipboard support | ✅ | Copy / Copy All, ⌘V or the **Paste Clipboard** button into a shelf (end of the grid/list, and on an empty shelf), new shelf from clipboard (menu bar, Shortcuts) |
 | Copy vs. move on drag out (Tip #9) | ✅ | A setting, and ⌘ at drag start inverts it once. A cancelled move leaves the item on the shelf |
-| Dock shelves to a screen edge (Tip #12) | ✅ | Snaps near an edge, retracts, slides back out |
+| Dock shelves to a screen edge (Tip #12) | ❌ | Removed in 5.0 — it was never finished to a usable standard. A shelf stays where you put it |
 | Recent shelves, shelf switcher (Tip #7) | ✅ | The menu bar lists shelves On Screen and Recently Closed (newest first, with how long ago); any of them reopens with a click |
 | Watched folders (Tip #6) | ✅ | New files land on a shelf once they've finished arriving. No rules engine (filter by name/size/kind) — every new file comes |
 | Custom scripts / actions (Tip #14) | ✅ | Shell commands run on the selection, from ⌄ → Custom Actions |
@@ -531,7 +531,7 @@ Dropsini/
 ```
 
 **Where things live on disk** (`~/Library/Application Support/Dropsini/`):
-- `shelves.json` — every shelf: its items, name, colour, pin and dock state (`shelf.json` is the pre-2.2 single-shelf file, read once to migrate)
+- `shelves.json` — every shelf: its items, name, colour and pin state (`shelf.json` is the pre-2.2 single-shelf file, read once to migrate)
 - `Staging/<item-uuid>/` — each staged item's own resilient copy
 - `Archives/` — zips created via the ⌄ menu's Compress to ZIP, or by ⌥-dragging the collapsed card's stack out
 

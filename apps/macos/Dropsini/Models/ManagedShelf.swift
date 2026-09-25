@@ -24,12 +24,6 @@ final class ManagedShelf: ObservableObject, Identifiable {
         return colour.tint
     }
 
-    /// Which edge this shelf is parked against, if any.
-    @Published var dockedEdge: ShelfDock.Edge?
-    /// True once a docked shelf has pulled itself in, leaving a strip
-    /// showing. Not persisted: a shelf comes back extended, because a
-    /// retracted one on launch looks like a rendering bug.
-    @Published var isRetracted = false
     /// Collapsed card (the default) vs. the expanded detail view. The panel
     /// resizes itself in response — see `ShelfManager.makeShelf`.
     @Published var isExpanded: Bool = false
@@ -138,7 +132,6 @@ final class ManagedShelf: ObservableObject, Identifiable {
             hasCustomName: hasCustomName,
             isPinned: isPinned,
             colourName: colour == .default ? nil : colour.rawValue,
-            dockedEdge: dockedEdge,
             items: store.items
         )
     }

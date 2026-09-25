@@ -250,15 +250,4 @@ extension ShelfView {
         }
         showStatus(target.count == 1 ? "Renamed 1 file" : "Renamed \(target.count) files")
     }
-
-    /// Dropover's "Dock to Edge": whichever edge the shelf is already
-    /// nearest, rather than making you pick one.
-    func dockToNearestEdge() {
-        guard let panel = shelf.panel,
-              let screenFrame = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
-        else {
-            return
-        }
-        onSetDock(ShelfDock.nearestEdge(panelFrame: panel.cardFrame, screenFrame: screenFrame))
-    }
 }

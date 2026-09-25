@@ -168,17 +168,6 @@ final class ShelfWindowMarginTests: XCTestCase {
         XCTAssertGreaterThan(ShelfMetrics.shadowPadding, liftOverflow)
         XCTAssertGreaterThanOrEqual(ShelfMetrics.shadowPadding, 20, "the resting shadow alone has a radius of 11")
     }
-
-    /// Docking and placement both mean the card, not the window — otherwise
-    /// every shelf would sit a margin's width further in than asked.
-    func testTheCardStaysFlushWhenDockedDespiteTheMargin() {
-        let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let card = ShelfMetrics.size(expanded: false)
-
-        let cardOrigin = ShelfDock.dockedOrigin(edge: .left, panelSize: card, currentOrigin: NSPoint(x: 400, y: 300), screenFrame: screen)
-
-        XCTAssertEqual(cardOrigin.x, screen.minX, "the card, not its window, is what docks flush")
-    }
 }
 
 /// How a shelf grows when it expands.

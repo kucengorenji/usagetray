@@ -335,6 +335,9 @@ cloud features; the bundle shows they are a much cheaper class.
 - [x] T13.9, T13.10, T13.11.
 - [ ] **T8.6 / T8.7** still need hands on the mouse: re-record the diagonal
       shake, and confirm the recognizer feels right in use.
+- [x] **Dock to Edge removed** (T11.1 undone): it never reached a usable
+      standard — the menu, the snap on release and the retract timer are
+      gone. Old shelves.json files with a dockedEdge still load.
 - [ ] **Try by hand** what tests can't reach: dragging to reorder, the
       rubber band, Markup's round trip, AirDrop to a phone.
 

@@ -8,9 +8,8 @@ struct PersistedShelf: Codable {
     var hasCustomName: Bool
     var isPinned: Bool
     var colourName: String?
-    /// nil when the shelf floats free. Decoded leniently so a file written
-    /// before docking existed still loads.
-    var dockedEdge: ShelfDock.Edge?
+    /// A shelf written while docking existed carries a `dockedEdge` too;
+    /// the synthesized decoder ignores keys it doesn't know, so it still loads.
     var items: [ShelfItem]
 }
 
@@ -66,7 +65,6 @@ final class ShelfPersistenceService {
             hasCustomName: false,
             isPinned: false,
             colourName: nil,
-            dockedEdge: nil,
             items: legacy
         )]
     }

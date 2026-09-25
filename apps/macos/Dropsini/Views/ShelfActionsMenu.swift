@@ -38,8 +38,6 @@ struct ShelfActions {
     // The shelf itself.
     var onRenameShelf: () -> Void = {}
     var onSetColour: (ShelfColour) -> Void = { _ in }
-    var onSetDock: (ShelfDock.Edge?) -> Void = { _ in }
-    var onDockToNearestEdge: () -> Void = {}
     var onClear: () -> Void = {}
     var onSettings: () -> Void = {}
     var onClose: () -> Void = {}
@@ -172,25 +170,6 @@ struct ShelfActionsMenu: View {
     private var shelfActions: some View {
         if !target.isEmpty {
             Button("Clear Shelf", role: .destructive, action: actions.onClear)
-        }
-
-        // Parking a shelf against the side of the screen: out of the way,
-        // still droppable, one nudge from coming back.
-        Menu("Dock to Edge") {
-            Button("Nearest Edge", action: actions.onDockToNearestEdge)
-            Divider()
-            Button(shelf.dockedEdge == .left ? "✓ Left Edge" : "Left Edge") {
-                actions.onSetDock(.left)
-            }
-            Button(shelf.dockedEdge == .right ? "✓ Right Edge" : "Right Edge") {
-                actions.onSetDock(.right)
-            }
-            if shelf.dockedEdge != nil {
-                Divider()
-                Button("Undock") {
-                    actions.onSetDock(nil)
-                }
-            }
         }
 
         Menu("This Shelf") {

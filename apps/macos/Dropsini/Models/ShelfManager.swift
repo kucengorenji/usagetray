@@ -117,7 +117,6 @@ final class ShelfManager {
             if let colourName = record.colourName, let colour = ShelfColour(rawValue: colourName) {
                 shelf.colour = colour
             }
-            shelf.dockedEdge = record.dockedEdge
             for item in record.items {
                 shelf.store.add(item)
             }
@@ -228,59 +227,6 @@ final class ShelfManager {
         return shelf
     }
 
-    // MARK: - Docking
-
-    /// Parks a shelf against an edge, or releases it back to floating.
-    func setDock(_ edge: ShelfDock.Edge?, for shelf: ManagedShelf) {
-        shelf.dockedEdge = edge
-        shelf.isRetracted = false
-        if let edge {
-            shelf.panel?.dock(to: edge)
-        }
-        saveAll()
-    }
-
-    /// Called when a shelf has just been dragged: snaps it to an edge if it
-    /// was let go close enough to one, matching Dropover's "Snap into place".
-    func snapIfNearEdge(_ shelf: ManagedShelf) {
-        guard let panel = shelf.panel,
-              let visibleFrame = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
-        else {
-            return
-        }
-
-        guard let edge = ShelfDock.snapTarget(panelFrame: panel.frame, screenFrame: visibleFrame) else {
-            // Dragged away from the edge: docking is over.
-            if shelf.dockedEdge != nil {
-                setDock(nil, for: shelf)
-            }
-            return
-        }
-        setDock(edge, for: shelf)
-    }
-
-    /// Pulls docked shelves in, and lets one back out when the pointer is on
-    /// its strip. Driven by a pointer sample, so the shelf follows the mouse
-    /// rather than needing a click.
-    func updateRetraction(pointer: NSPoint) {
-        for shelf in shelves {
-            guard let edge = shelf.dockedEdge, let panel = shelf.panel, panel.isVisible else { continue }
-
-            if shelf.isRetracted {
-                guard let strip = panel.retractedFrame(for: edge),
-                      ShelfDock.shouldExtend(pointer: pointer, retractedFrame: strip)
-                else {
-                    continue
-                }
-                shelf.isRetracted = false
-                panel.dock(to: edge)
-            } else if !panel.frame.insetBy(dx: -12, dy: -12).contains(pointer) {
-                shelf.isRetracted = true
-                panel.retract(to: edge)
-            }
-        }
-    }
-
     /// Hides every shelf that isn't pinned, and discards the ones left empty.
     func closeAll() {
         for shelf in shelves {
@@ -330,11 +276,7 @@ final class ShelfManager {
         let view = ShelfView(
             shelf: managed,
             onClose: closeHandler(for: managed),
-            onMoveToNewShelf: moveHandler(from: managed),
-            onSetDock: { [weak self, weak managed] edge in
-                guard let self, let managed else { return }
-                setDock(edge, for: managed)
-            }
+            onMoveToNewShelf: moveHandler(from: managed)
         )
         managed.attach(FloatingPanel(contentView: view, size: ShelfMetrics.windowSize(expanded: false)))
         observe(managed)
@@ -405,15 +347,14 @@ final class ShelfManager {
             }
             .store(in: &managed.cancellables)
 
-        // A rename, a pin, a recolour or a dock is worth keeping too, not
+        // A rename, a pin or a recolour is worth keeping too, not
         // just the contents. Only the colour used to be watched, so the rest
         // reached disk only at quit — and a crash or a force-quit lost them.
         Publishers.MergeMany(
             managed.$colour.dropFirst().map { _ in () }.eraseToAnyPublisher(),
             managed.$name.dropFirst().map { _ in () }.eraseToAnyPublisher(),
             managed.$hasCustomName.dropFirst().map { _ in () }.eraseToAnyPublisher(),
-            managed.$isPinned.dropFirst().map { _ in () }.eraseToAnyPublisher(),
-            managed.$dockedEdge.dropFirst().map { _ in () }.eraseToAnyPublisher()
+            managed.$isPinned.dropFirst().map { _ in () }.eraseToAnyPublisher()
         )
         .debounce(for: .milliseconds(400), scheduler: RunLoop.main)
         .sink { [weak self] _ in

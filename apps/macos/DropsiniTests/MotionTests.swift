@@ -16,7 +16,7 @@ final class MotionTests: XCTestCase {
     }
 
     func testNothingTakesLongEnoughToFeelSlow() {
-        for duration in [Motion.appear, Motion.dock, Motion.resize] {
+        for duration in [Motion.appear, Motion.resize] {
             XCTAssertLessThanOrEqual(duration, 0.35)
         }
     }
@@ -172,8 +172,7 @@ final class MotionSystemTests: XCTestCase {
     /// Bigger things move slower. Motion that ignores size reads as
     /// everything weighing the same.
     func testMotionIsSlowerForBiggerThings() {
-        XCTAssertLessThan(Motion.appear, Motion.dock)
-        XCTAssertLessThan(Motion.dock, Motion.resize)
+        XCTAssertLessThan(Motion.appear, Motion.resize)
     }
 
     func testEverySpringIsRemovedUnderReducedMotion() {

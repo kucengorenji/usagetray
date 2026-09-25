@@ -15,8 +15,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// Owns everything about whether the shake gesture has the permissions it
     /// needs — asking, remembering a "Later", noticing a revocation, polling.
     private let shakePermissions = ShakePermissionCoordinator()
-    /// Drives docked shelves pulling in and sliding back out.
-    private var dockRetractionTimer: Timer?
     /// Held so it stays alive alongside the status item's button.
     private var menuBarDropView: DropTargetView?
 
@@ -59,7 +57,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         startHotkey()
 
         startMouseMonitors()
-        startDockRetractionTimer()
 
         // The shake gesture uses a CGEventTap, which needs both Accessibility
         // AND the separate Input Monitoring permission — either missing and
@@ -234,41 +231,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         Log.app.info("✅ Shake detector active.")
     }
 
-    /// Watches the mouse so a shelf can take the keyboard when it is
-    /// clicked, settle a drag that has just ended, and park itself against an
-    /// edge it was let go near.
-    ///
-    /// It deliberately does **not** dismiss a shelf when you click elsewhere
-    /// any more. That is not what Dropover does — a shelf stays until you
-    /// close it — and here it meant a shelf could vanish while you were
-    /// reaching for the very window you meant to drag something into. Esc,
-    /// the ✕ and the menu bar item are the ways to close one.
-    /// Any shelf that was just dragged snaps to an edge if it was let go
-    /// close enough to one.
-    private func snapDraggedShelves() {
-        for shelf in shelfManager.shelves where shelf.panel?.isVisible ?? false {
-            shelfManager.snapIfNearEdge(shelf)
-        }
-    }
-
-    /// Docked shelves pull themselves in when the pointer leaves, and slide
-    /// back out when it returns to their strip.
-    ///
-    /// Polled rather than driven by mouse-moved events: a global mouse-moved
-    /// monitor needs Accessibility, and docking has no business being one
-    /// more thing that stops working when a permission lapses.
-    private func startDockRetractionTimer() {
-        // 10Hz. The earlier quarter-second showed as a beat of hesitation
-        // before a docked shelf started moving; this is only paid while a
-        // docked shelf actually exists, which the guard below enforces.
-        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            guard shelfManager.shelves.contains(where: { $0.dockedEdge != nil }) else { return }
-            shelfManager.updateRetraction(pointer: NSEvent.mouseLocation)
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        dockRetractionTimer = timer
-    }
+    // Watches the mouse so a shelf can take the keyboard when it is
+    // clicked, settle a drag that has just ended, and park itself against an
+    // edge it was let go near.
+    //
+    // It deliberately does **not** dismiss a shelf when you click elsewhere
+    // any more. That is not what Dropover does — a shelf stays until you
+    // close it — and here it meant a shelf could vanish while you were
+    // reaching for the very window you meant to drag something into. Esc,
+    // the ✕ and the menu bar item are the ways to close one.
 
     private func startMouseMonitors() {
         let mouseDownMask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
@@ -279,8 +250,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let handleMouseUp: (NSEvent) -> Void = { [weak self] _ in
             self?.hideShelvesAfterDragOut()
-            // A shelf let go near an edge parks itself there.
-            self?.snapDraggedShelves()
         }
 
         clickOutsideMonitors = [

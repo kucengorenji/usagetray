@@ -60,8 +60,6 @@ enum Motion {
     static let appear: TimeInterval = 0.16
     /// Growing between the collapsed card and the detail view.
     static let resize: TimeInterval = 0.3
-    /// Sliding to or from a screen edge.
-    static let dock: TimeInterval = 0.26
 
     /// How small a shelf starts before it settles into place.
     static let appearScale: CGFloat = 0.94
