@@ -47,6 +47,19 @@ final class ShelfStore: ObservableObject {
     /// Takes an item off this shelf without deleting its staged copy — for
     /// handing it to another shelf, which keeps the same item and so the
     /// same staging directory.
+    /// Puts `ids` at `index` (counted in the order as it is now), keeping
+    /// their own order among themselves — a reorder by drag.
+    func move(_ ids: [ShelfItem.ID], to index: Int) {
+        let moving = items.filter { ids.contains($0.id) }
+        guard !moving.isEmpty else { return }
+        let movingFromBefore = items.prefix(index).filter { ids.contains($0.id) }.count
+        var reordered = items.filter { !ids.contains($0.id) }
+        reordered.insert(contentsOf: moving, at: min(max(index - movingFromBefore, 0), reordered.count))
+        guard reordered.map(\.id) != items.map(\.id) else { return }
+        items = reordered
+        persist()
+    }
+
     func detach(_ item: ShelfItem) {
         items.removeAll { $0.id == item.id }
         handedOff.insert(item.id)
@@ -148,6 +161,14 @@ final class ShelfStore: ObservableObject {
     /// snippet, shouldn't create duplicate rows.
     private func contains(_ item: ShelfItem) -> Bool {
         items.contains { existing in
+            // An item dragged back onto its own shelf arrives as its staged
+            // copy, whose path is nothing like the source it was dropped
+            // from — so it landed a second time, and was staged again.
+            if let newURL = item.url, newURL.isFileURL, let staged = existing.stagedURL,
+               staged.standardizedFileURL == newURL.standardizedFileURL
+            {
+                return true
+            }
             switch (existing.type, item.type) {
             case (.url, .url):
                 return existing.url == item.url

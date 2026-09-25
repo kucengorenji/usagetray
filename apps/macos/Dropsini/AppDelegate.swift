@@ -282,13 +282,27 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // session ends, which knows whether anything accepted the drop. Only
         // a system that can't report that falls back to mouse up, where a
         // cancelled drag can't be told from a delivered one.
+        // Let go over the shelf it came from, the drag never left it — it
+        // was a reorder, or a change of mind. Whether this runs before or
+        // after the shelf takes the drop isn't guaranteed, so it can't rely
+        // on the reorder having cleared these flags first.
+        let location = NSEvent.mouseLocation
+        let releasedOverSource = { (shelf: ManagedShelf) in
+            shelf.panel?.isVisible == true && shelf.panel?.frame.contains(location) == true
+        }
+
         for shelf in shelfManager.shelves where !shelf.itemsToRemoveAfterDragOut.isEmpty {
             guard shelf.panel?.reportsDragEnd == false else { continue }
+            guard !releasedOverSource(shelf) else {
+                shelf.itemsToRemoveAfterDragOut.removeAll()
+                continue
+            }
             shelf.finishDragOut(operation: .copy)
         }
 
         for shelf in shelfManager.shelves where shelf.hidesAfterDragOut {
             shelf.hidesAfterDragOut = false
+            guard !releasedOverSource(shelf) else { continue }
             guard !shelf.isPinned else { continue }
             shelf.panel?.hide()
         }

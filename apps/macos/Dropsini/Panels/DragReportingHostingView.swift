@@ -7,6 +7,17 @@ protocol DragEndObserving: AnyObject {
     func dragSessionEnded(operation: NSDragOperation)
 }
 
+/// A shelf taking a drag of its own items: a reorder, not a drop.
+protocol ShelfReorderHandling: AnyObject {
+    /// Whether the drag in flight came out of this shelf.
+    var isDraggingOwnItems: Bool { get }
+    /// Where the drag is, in SwiftUI's top-left-origin coordinates — nil
+    /// once it has left.
+    func reorderHover(at point: CGPoint?)
+    /// Lands the drag at `point`.
+    func reorderDrop(at point: CGPoint)
+}
+
 /// A hosting view that reports how drags started inside it ended.
 ///
 /// SwiftUI's `.onDrag` says when a drag starts and never how it ended — and
@@ -27,6 +38,9 @@ final class DragReportingHostingView<Content: View>: NSHostingView<Content>, Dra
     /// claim one — the drop arrived, reported "Cannot load representation of
     /// type com.compuserve.gif", and nothing landed.
     var onDrop: ((NSPasteboard) -> Void)?
+    /// Set by the shelf, so a drag of its own items reorders them instead of
+    /// landing a second copy.
+    weak var reorderHandler: ShelfReorderHandling?
 
     /// False if this system's `NSHostingView` has no drag-end method to
     /// extend — callers then keep their mouse-up fallback.
@@ -48,20 +62,50 @@ final class DragReportingHostingView<Content: View>: NSHostingView<Content>, Dra
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if let reorder = reorderHandler, reorder.isDraggingOwnItems {
+            reorder.reorderHover(at: swiftUIPoint(of: sender))
+            return reorderOperation(for: sender)
+        }
         onDropTargetChanged?(true)
+        return .copy
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if let reorder = reorderHandler, reorder.isDraggingOwnItems {
+            reorder.reorderHover(at: swiftUIPoint(of: sender))
+            return reorderOperation(for: sender)
+        }
         return .copy
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
         onDropTargetChanged?(false)
+        reorderHandler?.reorderHover(at: nil)
     }
 
     override func draggingEnded(_ sender: NSDraggingInfo) {
         onDropTargetChanged?(false)
+        reorderHandler?.reorderHover(at: nil)
+    }
+
+    /// Moving within the shelf shows no badge, where a copy would show a
+    /// green plus — but only if the source allows a move at all.
+    private func reorderOperation(for sender: NSDraggingInfo) -> NSDragOperation {
+        sender.draggingSourceOperationMask.contains(.move) ? .move : .copy
+    }
+
+    /// SwiftUI's `.global` space: this view's own coordinates, top-left.
+    private func swiftUIPoint(of sender: NSDraggingInfo) -> CGPoint {
+        let point = convert(sender.draggingLocation, from: nil)
+        return isFlipped ? point : CGPoint(x: point.x, y: bounds.height - point.y)
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         onDropTargetChanged?(false)
+        if let reorder = reorderHandler, reorder.isDraggingOwnItems {
+            reorder.reorderDrop(at: swiftUIPoint(of: sender))
+            return true
+        }
         guard let onDrop else { return false }
         onDrop(sender.draggingPasteboard)
         return true

@@ -37,6 +37,12 @@ final class ManagedShelf: ObservableObject, Identifiable {
     /// A drag is hovering over this shelf, so the card can say it will land
     /// here. Set from AppKit, since that is where the drop is handled.
     @Published var isDropTargeted = false
+    /// Where a drag of this shelf's own items would land, while one is over
+    /// it — the detail view draws a marker there.
+    @Published var reorderInsertionIndex: Int?
+    /// Each visible tile's frame, reported by the detail view. Not
+    /// published: it changes on every scroll, and nothing redraws from it.
+    var itemFrames: [ShelfItem.ID: CGRect] = [:]
     /// The toast showing along the bottom, if any — see `showStatus`.
     @Published var status: ShelfStatus?
 
@@ -108,6 +114,7 @@ final class ManagedShelf: ObservableObject, Identifiable {
     func finishDragOut(operation: NSDragOperation) {
         let moved = itemsToRemoveAfterDragOut
         itemsToRemoveAfterDragOut.removeAll()
+        ShelfItemDrag.origin = nil
         guard !operation.isEmpty else { return }
         for item in store.items where moved.contains(item.id) {
             store.detach(item)
@@ -153,6 +160,7 @@ final class ManagedShelf: ObservableObject, Identifiable {
         panel.onDragEnded = { [weak self] operation in
             self?.finishDragOut(operation: operation)
         }
+        panel.reorderHandler = self
         panel.quickLookProvider = self
         panel.keyCommandHandler = self
     }

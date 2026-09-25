@@ -10,6 +10,10 @@ struct ShelfDetailView: View {
     let target: ShelfActionTarget
     @Binding var isEditingName: Bool
     @State private var hoveredMode: ShelfViewMode?
+    /// The rubber band being drawn, in global coordinates.
+    @State private var band: CGRect?
+    /// What was selected when the band started, when ⌘ or ⇧ keeps it.
+    @State private var bandBase: Set<ShelfItem.ID>?
     /// Built per item by `ShelfView`, which owns the selection and the
     /// actions that touch the store.
     let callbacks: (ShelfItem) -> ShelfItemCallbacks
@@ -145,36 +149,132 @@ struct ShelfDetailView: View {
     }
 
     private var content: some View {
-        ScrollView {
-            Group {
-                if shelf.viewMode == .grid {
-                    LazyVGrid(columns: Self.gridColumns, spacing: 8) {
-                        ForEach(items) { item in
-                            ShelfItemTile(item: item, isSelected: shelf.selectedItemIDs.contains(item.id), callbacks: callbacks(item))
-                                .transition(Self.itemArrival)
+        GeometryReader { viewport in
+            ScrollView {
+                Group {
+                    if shelf.viewMode == .grid {
+                        LazyVGrid(columns: Self.gridColumns, spacing: 8) {
+                            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                                ShelfItemTile(item: item, isSelected: shelf.selectedItemIDs.contains(item.id), callbacks: callbacks(item))
+                                    .reportsShelfItemFrame(item.id)
+                                    .overlay(alignment: .leading) { insertionMarker(before: index) }
+                                    .overlay(alignment: .trailing) { insertionMarker(after: index) }
+                                    .transition(Self.itemArrival)
+                            }
+                            ForEach(Array(trailingActions.enumerated()), id: \.offset) { _, action in
+                                ShelfActionTile(action: action)
+                            }
                         }
-                        ForEach(Array(trailingActions.enumerated()), id: \.offset) { _, action in
-                            ShelfActionTile(action: action)
-                        }
-                    }
-                } else {
-                    LazyVStack(spacing: 6) {
-                        ForEach(items) { item in
-                            ShelfItemRow(item: item, isSelected: shelf.selectedItemIDs.contains(item.id), callbacks: callbacks(item))
-                                .transition(Self.itemArrival)
-                        }
-                        ForEach(Array(trailingActions.enumerated()), id: \.offset) { _, action in
-                            ShelfActionRow(action: action)
+                    } else {
+                        LazyVStack(spacing: 6) {
+                            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                                ShelfItemRow(item: item, isSelected: shelf.selectedItemIDs.contains(item.id), callbacks: callbacks(item))
+                                    .reportsShelfItemFrame(item.id)
+                                    .overlay(alignment: .top) { insertionMarker(before: index) }
+                                    .overlay(alignment: .bottom) { insertionMarker(after: index) }
+                                    .transition(Self.itemArrival)
+                            }
+                            ForEach(Array(trailingActions.enumerated()), id: \.offset) { _, action in
+                                ShelfActionRow(action: action)
+                            }
                         }
                     }
                 }
+                .padding(10)
+                // Things dropped somewhere should look like they landed, and
+                // things removed shouldn't leave a hole that snaps shut.
+                .animation(Motion.items, value: items.map(\.id))
+                .animation(Motion.smooth, value: shelf.viewMode)
+                // At least the height of the view, so the empty space under
+                // a short shelf still takes a rubber band or a click.
+                .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .top)
+                .background(selectionSurface)
             }
-            .padding(10)
-            // Things dropped somewhere should look like they landed, and
-            // things removed shouldn't leave a hole that snaps shut.
-            .animation(Motion.items, value: items.map(\.id))
-            .animation(Motion.smooth, value: shelf.viewMode)
         }
+        .onPreferenceChange(ShelfItemFramesKey.self) { shelf.itemFrames = $0 }
+        .overlay(rubberBand)
+        .animation(Motion.snappy, value: shelf.reorderInsertionIndex)
+    }
+
+    // MARK: - Rubber-band selection
+
+    /// The space between items: a click there clears the selection, and a
+    /// drag draws a rubber band, as on the Finder desktop. The items sit on
+    /// top of it, so a press on one still selects or drags that item.
+    private var selectionSurface: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture {
+                shelf.selectedItemIDs.removeAll()
+            }
+            .gesture(
+                DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                    .onChanged { value in
+                        // ⌘ or ⇧ adds to what was already selected.
+                        let base = bandBase ?? (NSEvent.modifierFlags.intersection([.command, .shift]).isEmpty ? [] : shelf.selectedItemIDs)
+                        bandBase = base
+                        let rect = CGRect(
+                            x: min(value.startLocation.x, value.location.x),
+                            y: min(value.startLocation.y, value.location.y),
+                            width: abs(value.location.x - value.startLocation.x),
+                            height: abs(value.location.y - value.startLocation.y)
+                        )
+                        band = rect
+                        shelf.selectedItemIDs = base.union(ShelfGridGeometry.items(in: rect, frames: shelf.itemFrames))
+                    }
+                    .onEnded { _ in
+                        band = nil
+                        bandBase = nil
+                        shelf.lastSelectedItemID = items.last { shelf.selectedItemIDs.contains($0.id) }?.id
+                    }
+            )
+    }
+
+    private var rubberBand: some View {
+        GeometryReader { proxy in
+            if let band {
+                let origin = proxy.frame(in: .global).origin
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.14))
+                    .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Color.accentColor.opacity(0.7), lineWidth: 1))
+                    .frame(width: band.width, height: band.height)
+                    .position(x: band.midX - origin.x, y: band.midY - origin.y)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    // MARK: - Reorder marker
+
+    /// A bar in the gap where a dragged item would land — before the item
+    /// at `index`, or after it when it is the last one.
+    @ViewBuilder
+    private func insertionMarker(before index: Int) -> some View {
+        if shelf.reorderInsertionIndex == index {
+            marker
+        }
+    }
+
+    @ViewBuilder
+    private func insertionMarker(after index: Int) -> some View {
+        if index == items.count - 1, shelf.reorderInsertionIndex == items.count {
+            marker
+        }
+    }
+
+    /// Vertical between tiles, horizontal between rows; centred in the gap.
+    private var marker: some View {
+        let isList = shelf.viewMode == .list
+        return Capsule()
+            .fill(Color.accentColor)
+            .frame(width: isList ? nil : 3, height: isList ? 3 : nil)
+            .padding(isList ? .horizontal : .vertical, 8)
+            .offset(
+                x: isList ? 0 : (shelf.reorderInsertionIndex == items.count ? 4.5 : -4.5),
+                y: isList ? (shelf.reorderInsertionIndex == items.count ? 4.5 : -4.5) : 0
+            )
+            .transition(.opacity)
+            .allowsHitTesting(false)
     }
 
     private var emptyState: some View {

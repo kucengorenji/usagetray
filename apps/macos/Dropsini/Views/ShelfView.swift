@@ -246,12 +246,18 @@ struct ShelfView: View {
     /// would pull the file out from under the drag session carrying it.
     private func noteDragStarted(of item: ShelfItem) {
         noteDragStarted()
+        // Dragging one of a selection carries the selection, as in Finder.
+        let carried = shelf.selectedItemIDs.contains(item.id)
+            ? items.filter { shelf.selectedItemIDs.contains($0.id) }.map(\.id)
+            : [item.id]
+        ShelfItemDrag.origin = (shelf.id, carried)
         guard DragOutOperation.current() == .move else { return }
         shelf.itemsToRemoveAfterDragOut.insert(item.id)
     }
 
     private func noteDragStarted() {
         shelf.hidesAfterDragOut = !NSEvent.modifierFlags.contains(.shift)
+        ShelfItemDrag.origin = nil
         // Tells the modifier trigger to sit this drag out: a modifier held
         // while dragging *out of* a shelf already means something (⇧ keeps
         // the shelf open), and must not also summon a second one.
