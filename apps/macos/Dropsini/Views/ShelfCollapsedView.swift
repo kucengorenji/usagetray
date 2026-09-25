@@ -128,18 +128,18 @@ struct ShelfCollapsedView: View {
     /// gesture.
     private var itemStack: some View {
         ZStack {
-            ForEach(Array(items.suffix(3).enumerated()), id: \.element.id) { index, item in
-                ShelfItemThumbnail(item: item, width: 50, height: 62, cornerRadius: 5, fills: true)
-                    // Lighter and wider than before: a heavy shadow on a
-                    // tight fan turned three documents into one dark blob.
-                    .shadow(color: .black.opacity(0.10), radius: 2.5, y: 1)
-                    .rotationEffect(.degrees(Double(index - 1) * 7))
-                    .offset(x: CGFloat(index - 1) * 16, y: CGFloat(1 - index) * 3)
+            let pile = Array(items.suffix(3))
+            ForEach(Array(pile.enumerated()), id: \.element.id) { index, item in
+                let pose = PilePose(depth: pile.count - 1 - index, count: pile.count)
+                ShelfItemThumbnail(item: item, width: pose.side, height: pose.side, cornerRadius: 6, keepsShape: true)
+                    .shadow(color: .black.opacity(0.28), radius: 4, y: 2)
+                    .rotationEffect(.degrees(pose.angle))
+                    .offset(x: pose.offset.width, y: pose.offset.height)
                     .zIndex(Double(index))
                     .transition(Self.insertion)
             }
         }
-        .frame(height: 72)
+        .frame(height: 96)
         // The stack gives under what lands on it. The card can't — moving it
         // would shuffle the buttons in its corners — but the pile itself is
         // exactly the thing that should take the weight.
@@ -167,5 +167,36 @@ struct ShelfCollapsedView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(ShelfItemSummary.title(for: items))
         .accessibilityHint("Drag to take everything out")
+    }
+}
+
+/// Where one card sits in the collapsed pile — Dropover's arrangement: the
+/// newest straight on top, the one before it tipped to the left behind it,
+/// the one before that tipped to the right.
+///
+/// It used to fan all three the same way at a small, cropped portrait size,
+/// which read as a row of document icons rather than a stack of the things
+/// themselves.
+struct PilePose: Equatable {
+    /// The largest side of the card's picture.
+    let side: CGFloat
+    let angle: Double
+    let offset: CGSize
+
+    /// `depth` 0 is the front card; `count` is how many are shown.
+    init(depth: Int, count: Int) {
+        // One item gets the whole middle of the card to itself.
+        side = count == 1 ? 86 : 78
+        switch depth {
+        case 0:
+            angle = 0
+            offset = .zero
+        case 1:
+            angle = -10
+            offset = CGSize(width: -11, height: 3)
+        default:
+            angle = 9
+            offset = CGSize(width: 11, height: 2)
+        }
     }
 }
