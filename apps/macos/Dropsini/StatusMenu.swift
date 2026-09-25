@@ -82,19 +82,38 @@ extension AppDelegate {
     /// them, a shelf holding real files could end up with no gesture that
     /// brings it back. This is the way back, and it's also what tells the
     /// user their drop went *somewhere* rather than nowhere.
+    ///
+    /// Split into what's on screen and what was closed, newest first, with
+    /// how long ago — a closed shelf that still holds something is only
+    /// hidden, and one flat list gave no way to tell the one you just
+    /// closed from one put away yesterday.
     private func addShelfList(to menu: NSMenu) {
         let shelves = shelfManager.shelves
         guard shelves.count > 1 || shelves.contains(where: { !$0.store.items.isEmpty }) else { return }
 
+        let onScreen = shelves.filter { $0.panel?.isVisible ?? false }
+        let closed = shelves
+            .filter { !($0.panel?.isVisible ?? false) }
+            .sorted { ($0.closedAt ?? .distantPast) > ($1.closedAt ?? .distantPast) }
+
+        addSection("On Screen", shelves: onScreen, to: menu)
+        addSection("Recently Closed", shelves: closed, to: menu)
+    }
+
+    private func addSection(_ title: String, shelves: [ManagedShelf], to menu: NSMenu) {
+        guard !shelves.isEmpty else { return }
         menu.addItem(NSMenuItem.separator())
-        let header = NSMenuItem(title: "Shelves", action: nil, keyEquivalent: "")
+        let header = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
 
         for shelf in shelves {
-            let summary = shelf.store.items.isEmpty
+            var summary = shelf.store.items.isEmpty
                 ? "empty"
                 : ShelfItemSummary.title(for: shelf.store.items)
+            if let closedAt = shelf.closedAt, !(shelf.panel?.isVisible ?? false) {
+                summary += " · " + Self.relativeTime.localizedString(for: closedAt, relativeTo: Date())
+            }
             let dot = shelf.colour.isTinted ? "\(shelf.colour.menuSymbol) " : "   "
             let item = NSMenuItem(title: "\(dot)\(shelf.name) — \(summary)", action: #selector(showShelf(_:)), keyEquivalent: "")
             item.target = self
@@ -103,4 +122,10 @@ extension AppDelegate {
             menu.addItem(item)
         }
     }
+
+    private static let relativeTime: RelativeDateTimeFormatter = {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .short
+        return formatter
+    }()
 }
