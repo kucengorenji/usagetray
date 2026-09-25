@@ -49,8 +49,9 @@ struct ShelfItemTile: View {
                     .foregroundColor(isSelected ? .white : .primary)
             }
 
-            Text(item.fileSizeDescription)
+            Text(item.detailDescription)
                 .font(.system(size: 9.5))
+                .lineLimit(1)
                 .foregroundColor(isSelected ? .white.opacity(0.8) : .secondary)
         }
         .padding(.vertical, 12)

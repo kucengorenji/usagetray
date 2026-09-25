@@ -95,3 +95,38 @@ final class FolderSizeTests: XCTestCase {
         XCTAssertEqual(ShelfItem(url: file).sizeInBytes, 1234)
     }
 }
+
+/// "159 KB • 735×1105" under a picture, only the size under anything else.
+final class ShelfItemDetailTests: XCTestCase {
+    func testAPictureShowsItsDimensionsAfterItsSize() {
+        XCTAssertEqual(
+            ShelfItemSummary.detail(size: "159 KB", dimensions: CGSize(width: 735, height: 1105)),
+            "159 KB • 735×1105"
+        )
+    }
+
+    func testAnythingElseShowsOnlyItsSize() {
+        XCTAssertEqual(ShelfItemSummary.detail(size: "2 KB", dimensions: nil), "2 KB")
+    }
+
+    func testDimensionsAreReadFromTheFile() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("dims-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 30, pixelsHigh: 20, bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: url)
+
+        XCTAssertEqual(ImageDimensions.pixelSize(at: url), CGSize(width: 30, height: 20))
+    }
+
+    func testANonImageHasNoDimensions() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("dims-\(UUID().uuidString).txt")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try "not a picture".write(to: url, atomically: true, encoding: .utf8)
+
+        XCTAssertNil(ImageDimensions.pixelSize(at: url))
+    }
+}
