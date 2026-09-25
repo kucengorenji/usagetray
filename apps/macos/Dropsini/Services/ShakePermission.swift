@@ -28,21 +28,21 @@ enum ShakePermission: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .accessibility: "Accessibility"
-        case .inputMonitoring: "Input Monitoring"
+        case .accessibility: String(localized: "Accessibility")
+        case .inputMonitoring: String(localized: "Input Monitoring")
         }
     }
 
     var onboardingTitle: String {
-        "\(displayName) Access Needed"
+        String(localized: "\(displayName) Access Needed")
     }
 
     var onboardingMessage: String {
         let reason = switch self {
         case .accessibility:
-            "Dropsini listens for the shake gesture in the background, which macOS only allows once Accessibility access is granted."
+            String(localized: "Dropsini listens for the shake gesture in the background, which macOS only allows once Accessibility access is granted.")
         case .inputMonitoring:
-            "The shake gesture also needs Input Monitoring access — a separate permission from Accessibility — to actually receive mouse movement in the background."
+            String(localized: "The shake gesture also needs Input Monitoring access — a separate permission from Accessibility — to actually receive mouse movement in the background.")
         }
 
         // An ad-hoc build is the one case where the user can be looking at a
@@ -50,7 +50,7 @@ enum ShakePermission: String, CaseIterable, Identifiable {
         // gets said here rather than leaving them to toggle it in vain.
         let closing = CodeSignature.isAdHoc
             ? CodeSignature.adHocWarning
-            : "Grant it in System Settings — no relaunch needed."
+            : String(localized: "Grant it in System Settings — no relaunch needed.")
 
         return "\(reason)\n\n\(closing)"
     }

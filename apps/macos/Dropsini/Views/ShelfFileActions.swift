@@ -63,9 +63,9 @@ extension ShelfView {
         CustomActions.run(action, on: paths) { result in
             switch result {
             case let .success(printed):
-                showStatus(printed.isEmpty ? "“\(action.name)” finished" : printed)
+                showStatus(printed.isEmpty ? "“\(action.name)” finished" : "\(printed)")
             case let .failure(.exited(status, message)):
-                showStatus(message.isEmpty ? "“\(action.name)” failed (exit \(status))" : message, kind: .failure)
+                showStatus(message.isEmpty ? "“\(action.name)” failed (exit \(status))" : "\(message)", kind: .failure)
             case .failure(.timedOut):
                 showStatus("“\(action.name)” took too long and was stopped", kind: .failure)
             case let .failure(.couldNotStart(reason)):
@@ -229,12 +229,12 @@ extension ShelfView {
         guard !target.isEmpty else { return }
 
         let alert = NSAlert()
-        alert.messageText = "Rename \(target.count) file\(target.count == 1 ? "" : "s")"
+        alert.messageText = target.count == 1 ? String(localized: "Rename 1 file") : String(localized: "Rename \(target.count) files")
         alert.informativeText = target.count == 1
             ? "The file keeps its extension."
             : "They are numbered in the order they sit on the shelf, and keep their extensions."
-        alert.addButton(withTitle: "Rename")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: String(localized: "Rename"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
 
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
         field.placeholderString = "Name"
@@ -248,7 +248,7 @@ extension ShelfView {
         for (item, name) in zip(target, names) where name != item.name {
             store.rename(item, to: name)
         }
-        showStatus("Renamed \(target.count) file\(target.count == 1 ? "" : "s")")
+        showStatus(target.count == 1 ? "Renamed 1 file" : "Renamed \(target.count) files")
     }
 
     /// Dropover's "Dock to Edge": whichever edge the shelf is already

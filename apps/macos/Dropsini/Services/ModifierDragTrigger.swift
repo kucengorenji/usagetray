@@ -37,10 +37,10 @@ final class ModifierDragTrigger {
 
         var displayName: String {
             switch self {
-            case .control: "Control ⌃"
-            case .option: "Option ⌥"
-            case .command: "Command ⌘"
-            case .shift: "Shift ⇧"
+            case .control: String(localized: "Control ⌃")
+            case .option: String(localized: "Option ⌥")
+            case .command: String(localized: "Command ⌘")
+            case .shift: String(localized: "Shift ⇧")
             }
         }
 

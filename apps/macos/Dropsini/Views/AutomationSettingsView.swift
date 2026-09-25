@@ -126,7 +126,7 @@ private struct CustomActionEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(action.name.isEmpty ? "New Custom Action" : action.name)
+            (action.name.isEmpty ? Text("New Custom Action") : Text(verbatim: action.name))
                 .font(.headline)
             TextField("Name, as it appears in the menu", text: $action.name)
                 .textFieldStyle(.roundedBorder)

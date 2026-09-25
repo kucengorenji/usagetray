@@ -43,8 +43,12 @@ extension ManagedShelf {
     /// Lives on the shelf rather than in `ShelfView`'s state so that things
     /// with no view to hand — ⌘V arrives through the panel — can say what
     /// happened too.
-    func showStatus(_ message: String, kind: ShelfStatus.Kind = .success) {
-        let status = ShelfStatus(message: message, kind: kind)
+    ///
+    /// Takes a localizable message, so every toast is found by the string
+    /// extractor and can be translated; text that is only ever data (what a
+    /// command printed) is passed as `"\(text)"`.
+    func showStatus(_ message: LocalizedStringResource, kind: ShelfStatus.Kind = .success) {
+        let status = ShelfStatus(message: String(localized: message), kind: kind)
         withAnimation { self.status = status }
 
         // Only takes down the toast it put up. Each one used to clear

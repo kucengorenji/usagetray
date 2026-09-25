@@ -4,6 +4,7 @@ options:
   deploymentTarget:
     macOS: "13.0"
   createIntermediateGroups: true
+  developmentLanguage: en
 
 # Both configurations read the signing identity from the same file, so an
 # app run straight from Xcode carries the same code identity as one built by
@@ -50,6 +51,10 @@ targets:
         ENABLE_HARDENED_RUNTIME: NO
         MACOSX_DEPLOYMENT_TARGET: "13.0"
         DEAD_CODE_STRIPPING: YES
+        # Collects every localizable string the compiler sees, for
+        # Localizable.xcstrings.
+        SWIFT_EMIT_LOC_STRINGS: YES
+        LOCALIZATION_PREFERS_STRING_CATALOGS: YES
       configs:
         # Stripping only happens as a post-processing step, which is off by
         # default — so STRIP_INSTALLED_PRODUCT alone did nothing and Release

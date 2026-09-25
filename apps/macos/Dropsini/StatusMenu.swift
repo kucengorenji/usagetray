@@ -17,7 +17,7 @@ extension AppDelegate {
     func makeStatusMenu() -> NSMenu {
         let menu = NSMenu()
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-        menu.addItem(NSMenuItem(title: "Dropsini v\(version)", action: nil, keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: String(localized: "Dropsini v\(version)"), action: nil, keyEquivalent: ""))
         menu.addItem(NSMenuItem.separator())
 
         // The one visible sign that the shake gesture is inert — without it,
@@ -25,7 +25,8 @@ extension AppDelegate {
         // itself) would leave no hint that anything is missing.
         let missing = ShakePermission.missing
         if !missing.isEmpty {
-            let item = NSMenuItem(title: "⚠️ Shake needs \(missing.map(\.displayName).joined(separator: " + "))…", action: #selector(openSettings), keyEquivalent: "")
+            let needed = missing.map(\.displayName).joined(separator: " + ")
+            let item = NSMenuItem(title: String(localized: "⚠️ Shake needs \(needed)…"), action: #selector(openSettings), keyEquivalent: "")
             item.target = self
             menu.addItem(item)
             menu.addItem(NSMenuItem.separator())
@@ -34,25 +35,25 @@ extension AppDelegate {
         // Reads the combo that's actually registered — this used to say
         // "Opt + Space" no matter what the hotkey had been rebound to.
         let hotkeyTitle = GlobalHotkeyManager.shared.isRegistered
-            ? "Show/Hide Shelf (\(HotkeyDescription.current))"
-            : "Show/Hide Shelf — ⚠️ \(HotkeyDescription.current) is taken"
+            ? String(localized: "Show/Hide Shelf (\(HotkeyDescription.current))")
+            : String(localized: "Show/Hide Shelf — ⚠️ \(HotkeyDescription.current) is taken")
         menu.addItem(NSMenuItem(title: hotkeyTitle, action: #selector(toggleShelf), keyEquivalent: " "))
-        menu.addItem(NSMenuItem(title: "Clear Shelf Items", action: #selector(clearShelfItems), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: String(localized: "Clear Shelf Items"), action: #selector(clearShelfItems), keyEquivalent: ""))
 
-        let fromClipboard = NSMenuItem(title: "New Shelf From Clipboard", action: #selector(newShelfFromClipboard), keyEquivalent: "")
+        let fromClipboard = NSMenuItem(title: String(localized: "New Shelf From Clipboard"), action: #selector(newShelfFromClipboard), keyEquivalent: "")
         fromClipboard.target = self
         menu.addItem(fromClipboard)
 
         // Only offered when there is something to bring back — an item that
         // does nothing is worse than no item.
         if shelfManager.canReopenLastClosed {
-            let reopen = NSMenuItem(title: "Reopen Last Closed Shelf", action: #selector(reopenLastClosedShelf), keyEquivalent: "")
+            let reopen = NSMenuItem(title: String(localized: "Reopen Last Closed Shelf"), action: #selector(reopenLastClosedShelf), keyEquivalent: "")
             reopen.target = self
             menu.addItem(reopen)
         }
 
         if shelfManager.shelves.contains(where: { $0.panel?.isVisible ?? false }) {
-            let closeAll = NSMenuItem(title: "Close All Shelves", action: #selector(closeAllShelves), keyEquivalent: "")
+            let closeAll = NSMenuItem(title: String(localized: "Close All Shelves"), action: #selector(closeAllShelves), keyEquivalent: "")
             closeAll.target = self
             menu.addItem(closeAll)
         }
@@ -60,7 +61,7 @@ extension AppDelegate {
         menu.addItem(NSMenuItem.separator())
         // A keyboard command nobody can discover isn't one. These work while
         // a shelf has focus, and this is the only place that says so.
-        let shortcuts = NSMenuItem(title: "While a shelf is focused: ⌘C copy · ⌘V paste · ⌘⌫ clear · Space preview · Esc close", action: nil, keyEquivalent: "")
+        let shortcuts = NSMenuItem(title: String(localized: "While a shelf is focused: ⌘C copy · ⌘V paste · ⌘⌫ clear · Space preview · Esc close"), action: nil, keyEquivalent: "")
         shortcuts.isEnabled = false
         shortcuts.attributedTitle = NSAttributedString(
             string: shortcuts.title,
@@ -69,9 +70,9 @@ extension AppDelegate {
         menu.addItem(shortcuts)
         menu.addItem(NSMenuItem.separator())
 
-        menu.addItem(NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ","))
+        menu.addItem(NSMenuItem(title: String(localized: "Settings…"), action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(NSMenuItem.separator())
-        menu.addItem(NSMenuItem(title: "Quit Dropsini", action: #selector(quitApp), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: String(localized: "Quit Dropsini"), action: #selector(quitApp), keyEquivalent: "q"))
         return menu
     }
 
@@ -96,8 +97,8 @@ extension AppDelegate {
             .filter { !($0.panel?.isVisible ?? false) }
             .sorted { ($0.closedAt ?? .distantPast) > ($1.closedAt ?? .distantPast) }
 
-        addSection("On Screen", shelves: onScreen, to: menu)
-        addSection("Recently Closed", shelves: closed, to: menu)
+        addSection(String(localized: "On Screen"), shelves: onScreen, to: menu)
+        addSection(String(localized: "Recently Closed"), shelves: closed, to: menu)
     }
 
     private func addSection(_ title: String, shelves: [ManagedShelf], to menu: NSMenu) {
@@ -109,7 +110,7 @@ extension AppDelegate {
 
         for shelf in shelves {
             var summary = shelf.store.items.isEmpty
-                ? "empty"
+                ? String(localized: "empty")
                 : ShelfItemSummary.title(for: shelf.store.items)
             if let closedAt = shelf.closedAt, !(shelf.panel?.isVisible ?? false) {
                 summary += " · " + Self.relativeTime.localizedString(for: closedAt, relativeTo: Date())

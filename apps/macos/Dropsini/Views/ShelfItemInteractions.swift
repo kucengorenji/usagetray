@@ -138,8 +138,8 @@ enum DragOutOperation: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .copy: "Copy — the item stays on the shelf"
-        case .move: "Move — the item leaves the shelf"
+        case .copy: String(localized: "Copy — the item stays on the shelf")
+        case .move: String(localized: "Move — the item leaves the shelf")
         }
     }
 
