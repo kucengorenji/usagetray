@@ -404,14 +404,21 @@ final class ShelfManager {
             }
             .store(in: &managed.cancellables)
 
-        // A rename or a recolour is worth keeping too, not just the contents.
-        managed.$colour
-            .dropFirst()
-            .debounce(for: .milliseconds(400), scheduler: RunLoop.main)
-            .sink { [weak self] _ in
-                self?.saveAll()
-            }
-            .store(in: &managed.cancellables)
+        // A rename, a pin, a recolour or a dock is worth keeping too, not
+        // just the contents. Only the colour used to be watched, so the rest
+        // reached disk only at quit — and a crash or a force-quit lost them.
+        Publishers.MergeMany(
+            managed.$colour.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            managed.$name.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            managed.$hasCustomName.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            managed.$isPinned.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            managed.$dockedEdge.dropFirst().map { _ in () }.eraseToAnyPublisher()
+        )
+        .debounce(for: .milliseconds(400), scheduler: RunLoop.main)
+        .sink { [weak self] _ in
+            self?.saveAll()
+        }
+        .store(in: &managed.cancellables)
 
         // Removing an item left its id behind in the selection: only the
         // multi-select branch of the delete path cleared anything, so the
