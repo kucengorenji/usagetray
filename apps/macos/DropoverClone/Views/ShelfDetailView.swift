@@ -64,6 +64,7 @@ struct ShelfDetailView: View {
 
                 Spacer()
 
+                airDropButton
                 viewModeButton(.grid, systemName: "square.grid.2x2", help: "Grid view")
                 viewModeButton(.list, systemName: "list.bullet", help: "List view")
                 ShelfActionsMenu(shelf: shelf, target: target, actions: actions)
@@ -89,6 +90,20 @@ struct ShelfDetailView: View {
                 .help("Double-click to rename")
                 .onTapGesture(count: 2) { isEditingName = true }
         }
+    }
+
+    /// One click from a selection to the AirDrop window — drop a pile of
+    /// photos, pick the ones you want, send them to a phone. Acts on the
+    /// selection when there is one and on everything otherwise, like the
+    /// actions menu, and says which in its tooltip.
+    ///
+    /// macOS doesn't let an app choose the receiving device, so the last
+    /// step — picking the phone — is always the system's AirDrop window.
+    private var airDropButton: some View {
+        let help = target.isEmpty ? "AirDrop" : "AirDrop \(target.count) \(target.noun.lowercased())"
+        return CircleGhostButton(systemName: "dot.radiowaves.up.forward", help: help, action: actions.onAirDrop)
+            .disabled(target.isEmpty)
+            .opacity(target.isEmpty ? 0.4 : 1)
     }
 
     private func viewModeButton(_ mode: ShelfViewMode, systemName: String, help: String) -> some View {
