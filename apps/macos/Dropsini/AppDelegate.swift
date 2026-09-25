@@ -386,13 +386,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// responder here and silently does nothing.
     @objc func openSettings() {
         if settingsWindow == nil {
-            let hosting = NSHostingController(rootView: SettingsView())
-            let window = NSWindow(contentViewController: hosting)
-            window.title = String(localized: "Dropsini Settings")
-            window.styleMask = [.titled, .closable, .miniaturizable]
-            window.isReleasedWhenClosed = false // reused on next open, not recreated
-            window.center()
-            settingsWindow = window
+            settingsWindow = SettingsWindowController().window
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)

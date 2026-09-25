@@ -143,6 +143,21 @@ enum DragOutOperation: String, CaseIterable, Identifiable {
         }
     }
 
+    /// For a segmented control, where the consequence goes underneath.
+    var shortName: String {
+        switch self {
+        case .copy: String(localized: "Copy")
+        case .move: String(localized: "Move")
+        }
+    }
+
+    var consequence: String {
+        switch self {
+        case .copy: String(localized: "The item stays on the shelf, ready to drag somewhere else too.")
+        case .move: String(localized: "The item leaves the shelf once it has been dropped somewhere.")
+        }
+    }
+
     /// The default, plus the modifier that inverts it for one drag: ⌘ asks
     /// for the opposite of whatever the preference says, matching how ⌥ and
     /// ⌘ work in Finder.

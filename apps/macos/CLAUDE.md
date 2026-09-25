@@ -103,7 +103,9 @@ shake/hotkey/drop triggers) → `ShelfManager` (owns every open shelf) →
 - **User-facing strings must be localizable** — `Text`/`Button` literals,
   `String(localized:)`, or `LocalizedStringResource` (toasts) — and get an
   Indonesian entry in `Dropsini/Localizable.xcstrings`. A plain `String`
-  shown in a `Text` is verbatim and never translated.
+  shown in a `Text` is verbatim and never translated. And a literal passed
+  to one of *our own* view initialisers isn't extracted at all — hand it to
+  `Text("…")` directly (e.g. `Text("…").settingsFooter()`).
 - The app icon and menu bar glyph are drawn in code (`scripts/icon/`);
   change the script and re-render rather than editing the PNGs.
 
