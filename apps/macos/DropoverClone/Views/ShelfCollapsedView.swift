@@ -80,7 +80,7 @@ struct ShelfCollapsedView: View {
                 // In the summary pill's place, so the card's vertical rhythm
                 // is identical in both states and nothing shifts the moment
                 // the first item lands.
-                ShelfPastePill(action: actions.onAddFromClipboard)
+                ShelfActionPill(action: .paste(actions.onAddFromClipboard))
                     .padding(.bottom, 11)
             } else {
                 ShelfSummaryPill(title: shelf.hasCustomName ? shelf.name : ShelfItemSummary.title(for: items)) {

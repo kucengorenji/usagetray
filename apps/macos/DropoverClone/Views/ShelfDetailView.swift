@@ -113,6 +113,20 @@ struct ShelfDetailView: View {
         .help(help)
     }
 
+    /// The action tiles after the last item. A lone file gets Reveal in
+    /// Finder beside it, as in Dropover; there is always a way to paste.
+    ///
+    /// With one item that is three cells — still one row, which is what
+    /// `ShelfMetrics.expandedSize` assumes.
+    private var trailingActions: [ShelfTileAction] {
+        var tiles: [ShelfTileAction] = []
+        if items.count == 1, items[0].resolvedURL?.isFileURL == true {
+            tiles.append(.reveal(actions.onReveal))
+        }
+        tiles.append(.paste(actions.onAddFromClipboard))
+        return tiles
+    }
+
     private var content: some View {
         ScrollView {
             Group {
@@ -122,7 +136,9 @@ struct ShelfDetailView: View {
                             ShelfItemTile(item: item, isSelected: shelf.selectedItemIDs.contains(item.id), callbacks: callbacks(item))
                                 .transition(Self.itemArrival)
                         }
-                        ShelfPasteTile(action: actions.onAddFromClipboard)
+                        ForEach(Array(trailingActions.enumerated()), id: \.offset) { _, action in
+                            ShelfActionTile(action: action)
+                        }
                     }
                 } else {
                     LazyVStack(spacing: 6) {
@@ -130,7 +146,9 @@ struct ShelfDetailView: View {
                             ShelfItemRow(item: item, isSelected: shelf.selectedItemIDs.contains(item.id), callbacks: callbacks(item))
                                 .transition(Self.itemArrival)
                         }
-                        ShelfPasteRow(action: actions.onAddFromClipboard)
+                        ForEach(Array(trailingActions.enumerated()), id: \.offset) { _, action in
+                            ShelfActionRow(action: action)
+                        }
                     }
                 }
             }
@@ -150,7 +168,7 @@ struct ShelfDetailView: View {
             Text("Drop files, links, or text to stage them")
                 .font(.system(size: 12))
                 .foregroundColor(.secondary)
-            ShelfPastePill(action: actions.onAddFromClipboard)
+            ShelfActionPill(action: .paste(actions.onAddFromClipboard))
                 .padding(.top, 4)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
