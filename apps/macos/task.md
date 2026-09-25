@@ -235,10 +235,9 @@ that 223 green tests hadn't caught — each now has a regression test.
       time; it reports rather than fails silently if that is declined.
 - [x] **T13.9** — rename, pin and dock reach disk when they happen, not
       only at quit: `ShelfManager` watches them with the colour.
-- [ ] **T13.10** — image dedup reads and TIFF-encodes every image on the
-      shelf, on the main thread, per add. Hash once at staging instead. An
-      image rejected as a duplicate also leaves its staged PNG until the next
-      launch sweep.
+- [x] **T13.10** — image dedup compares file sizes first and hashes bytes
+      only when two match, once per item; a rejected duplicate's staged copy
+      is deleted on the spot.
 - [ ] **T13.11** — Release binary isn't stripped (`DEPLOYMENT_POSTPROCESSING`
       is off, so `STRIP_INSTALLED_PRODUCT` does nothing) and dead-code
       stripping is off: 4.3 MB → ~1.8 MB measured. Consider keeping the shake

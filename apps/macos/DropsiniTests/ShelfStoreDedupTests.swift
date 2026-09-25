@@ -52,6 +52,23 @@ final class ShelfStoreDedupTests: XCTestCase {
         }
     }
 
+    /// A picture turned away as a duplicate used to leave its staged copy
+    /// on disk until the next launch.
+    func testARejectedDuplicateLeavesNoStagedCopyBehind() throws {
+        let store = ShelfStore(persistence: nil)
+        let image = solidColorImage(.orange)
+        store.add(ShelfItem(image: image))
+        let duplicate = ShelfItem(image: image)
+        let stagedCopy = try XCTUnwrap(duplicate.stagedURL)
+
+        XCTAssertFalse(store.add(duplicate))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stagedCopy.path))
+
+        for item in store.items {
+            ShelfStagingService.shared.removeStaged(itemID: item.id)
+        }
+    }
+
     func testAddingTheSamePixelsTwiceIsDeduped() {
         let store = ShelfStore(persistence: nil)
         let image = solidColorImage(.green)
