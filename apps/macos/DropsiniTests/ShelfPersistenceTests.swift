@@ -32,6 +32,33 @@ final class ShelfPersistenceTests: XCTestCase {
         )
     }
 
+    /// A rename or a pin reaches disk when it happens, not only at quit —
+    /// a crash or a force-quit used to lose it.
+    func testARenameIsSavedWithoutWaitingForQuit() {
+        let manager = ShelfManager(persistence: persistence)
+        let shelf = manager.createDefaultShelf()
+        shelf.store.add(ShelfItem(text: "something to keep"))
+        // Let the save the new item triggers happen first, or it would carry
+        // the rename with it and hide whether the rename saves on its own.
+        let itemSaved = expectation(description: "the item's own save runs")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { itemSaved.fulfill() }
+        wait(for: [itemSaved], timeout: 2)
+
+        // Only the name: pinning also recolours, and the colour was the one
+        // thing already being saved, which would hide whether this is.
+        shelf.name = "Invoices"
+        shelf.hasCustomName = true
+
+        let saved = expectation(description: "the debounced save runs")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { saved.fulfill() }
+        wait(for: [saved], timeout: 2)
+        persistence.flush()
+
+        let restored = persistence.loadShelves().first
+        XCTAssertEqual(restored?.name, "Invoices")
+        XCTAssertEqual(restored?.hasCustomName, true)
+    }
+
     func testShelvesComeBackWithTheirNameColourAndPin() {
         persistence.saveShelves([makeRecord(name: "Invoices", colour: .orange, pinned: true)])
         persistence.flush()

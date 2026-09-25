@@ -233,8 +233,8 @@ that 223 green tests hadn't caught — each now has a regression test.
       and "Customize", which is a preference surface of its own.
       → you: Get Info asks macOS for permission to control Finder the first
       time; it reports rather than fails silently if that is declined.
-- [ ] **T13.9** — persist rename, pin and name changes when they happen, not
-      only at quit (only items and colour are observed).
+- [x] **T13.9** — rename, pin and dock reach disk when they happen, not
+      only at quit: `ShelfManager` watches them with the colour.
 - [ ] **T13.10** — image dedup reads and TIFF-encodes every image on the
       shelf, on the main thread, per add. Hash once at staging instead. An
       image rejected as a duplicate also leaves its staged PNG until the next
