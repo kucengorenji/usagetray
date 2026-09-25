@@ -105,7 +105,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         guard let button = statusItem?.button else { return }
 
-        button.image = NSImage(systemSymbolName: "tray.and.arrow.down.fill", accessibilityDescription: "Dropsini")
+        // The app icon's drop falling into a tray, drawn as a template so
+        // macOS tints it for light, dark and highlighted menu bars
+        // (scripts/icon/render-menubar-icon.swift).
+        let glyph = NSImage(named: "MenuBarIcon") ?? NSImage(systemSymbolName: "tray.and.arrow.down.fill", accessibilityDescription: nil)
+        glyph?.isTemplate = true
+        glyph?.accessibilityDescription = "Dropsini"
+        button.image = glyph
         button.action = #selector(statusBarButtonClicked)
         button.target = self
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
