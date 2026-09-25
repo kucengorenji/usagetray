@@ -202,6 +202,7 @@ struct ShelfView: View {
             onCopyPath: copyPaths,
             onGetInfo: getInfo,
             onMoveToTrash: moveToTrash,
+            onRunCustomAction: runCustomAction,
             onRenameShelf: {
                 shelf.isExpanded = true // the name is only shown (and editable) in the detail header
                 isEditingName = true
