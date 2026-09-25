@@ -1,0 +1,33 @@
+import AppKit
+
+/// The two ways another app can reach a shelf without the pointer: the
+/// Services menu, and a URL.
+///
+/// Both are local — no network, no extension target, no entitlement. They
+/// were written off early alongside the cloud features; reading Dropover's
+/// bundle showed they are a much cheaper class than that.
+enum ExternalRequest {
+    /// `dropsini://` URLs the app answers.
+    enum Action: String {
+        /// Open a shelf with whatever is on the clipboard.
+        case clipboard
+        /// Open (or bring back) a shelf.
+        case shelf
+        /// Bring back the last shelf that was closed.
+        case reopen
+
+        /// The app's own scheme, and the one it answered before it was
+        /// called Dropsini — so a Shortcut or script written back then
+        /// keeps working.
+        static let schemes: Set<String> = ["dropsini", "dropoverclone"]
+
+        /// Parses a URL of the form `dropsini://clipboard`.
+        static func from(_ url: URL) -> Action? {
+            guard let scheme = url.scheme?.lowercased(), schemes.contains(scheme) else { return nil }
+            // Accept both dropsini://shelf and dropsini:///shelf,
+            // since people and scripts write both.
+            let name = url.host ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            return Action(rawValue: name.lowercased())
+        }
+    }
+}

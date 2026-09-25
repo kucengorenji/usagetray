@@ -1,4 +1,4 @@
-# PRD — Dropover Clone
+# PRD — Dropsini
 
 **Status:** draft 1 · 2026-08-29 · branch `feature/foundation`
 **Companion docs:** `design.md` (how it's built and why), `task.md` (what's next)
@@ -175,7 +175,7 @@ These are requirements, not nice-to-haves. Each maps to real time lost.
   algorithm consuming a device event stream must be tested against a
   **recorded trace** of that stream, not synthetic points. See §7.
 - **Q3 — Tests never touch user data.** No test may read or write
-  `~/Library/Application Support/DropoverClone`. Every service that owns a
+  `~/Library/Application Support/Dropsini`. Every service that owns a
   location takes it as an argument.
 - **Q4 — Lint and tests gate the commit.** Not a habit — a hook.
 - **Q5 — Device-rate invariance.** No algorithm may have a threshold whose

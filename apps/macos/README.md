@@ -1,4 +1,4 @@
-# Dropover Clone
+# Dropsini
 
 A native macOS agent app inspired by [Dropover](https://dropoverapp.com/): a floating shelf you can shake your cursor (or press a hotkey) to summon, drop files/text/links/images onto, and drag back out anywhere else — Finder, Mail, Slack, a browser.
 
@@ -11,7 +11,7 @@ No Dock icon, no main window — it lives in the menu bar.
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen) — `brew install xcodegen`
 - Optional, for the lint/format step: `brew install swiftlint swiftformat`
 
-The Xcode project (`DropoverClone.xcodeproj`) is generated from `project.yml` and is gitignored — you don't edit it directly, and it's never committed.
+The Xcode project (`Dropsini.xcodeproj`) is generated from `project.yml` and is gitignored — you don't edit it directly, and it's never committed.
 
 ## Building
 
@@ -27,25 +27,25 @@ Then, any time:
 ./build.sh
 ```
 
-This generates the Xcode project (if missing), builds a Release build via `xcodebuild`, and code-signs the result at `build/DropoverClone.app` with a **stable bundle identifier** (`com.mikelrisyad.dropover-clone`) and the local signing certificate above — falling back to an ad-hoc signature, with a warning, if that certificate doesn't exist.
+This generates the Xcode project (if missing), builds a Release build via `xcodebuild`, and code-signs the result at `build/Dropsini.app` with a **stable bundle identifier** (`com.mikelrisyad.dropsini`) and the local signing certificate above — falling back to an ad-hoc signature, with a warning, if that certificate doesn't exist.
 
 ```sh
-open build/DropoverClone.app
+open build/Dropsini.app
 ```
 
 To open the project in Xcode instead of using the CLI:
 
 ```sh
 xcodegen generate
-open DropoverClone.xcodeproj
+open Dropsini.xcodeproj
 ```
 
-Re-run `xcodegen generate` any time you add/remove/rename a source file — XcodeGen picks up files by scanning the `DropoverClone/` and `DropoverCloneTests/` directories, so the generated project needs regenerating to see the change (`build.sh` does this automatically if the project is missing, but not on every run).
+Re-run `xcodegen generate` any time you add/remove/rename a source file — XcodeGen picks up files by scanning the `Dropsini/` and `DropsiniTests/` directories, so the generated project needs regenerating to see the change (`build.sh` does this automatically if the project is missing, but not on every run).
 
 ### Tests
 
 ```sh
-xcodebuild -project DropoverClone.xcodeproj -scheme DropoverClone -configuration Debug test
+xcodebuild -project Dropsini.xcodeproj -scheme Dropsini -configuration Debug test
 ```
 
 ### Lint / format
@@ -66,27 +66,36 @@ The app asks for each one at most **once per launch**, and remembers a "Later" a
 
 **Run `./scripts/create-signing-cert.sh` once**, before anything else. macOS keys TCC grants to the app's *code identity*, and an ad-hoc signature (`codesign --sign -`) has no certificate behind it — the identity reduces to the code hash, which changes on every single rebuild, revoking both permissions every time you build. The script creates a local self-signed code-signing certificate (no paid Apple Developer account, never leaves this Mac) and points `Signing.xcconfig` at it, so `build.sh` **and** builds started from Xcode produce the same code identity. Without it both fall back to ad-hoc, with a warning.
 
+### Renamed from DropoverClone
+
+Up to 4.8 the app was called DropoverClone (`com.mikelrisyad.dropover-clone`).
+The first launch as Dropsini moves everything over by itself — shelves,
+staged files, archives, settings — and `dropoverclone://` URLs keep working.
+The one thing that can't move is a permission: macOS grants those per app,
+so Accessibility and Input Monitoring have to be switched on **once** for
+Dropsini. The old DropoverClone entries in those lists can be removed.
+
 ### "I already granted it, and the app still says it's missing"
 
-That's the ad-hoc signature, and it's worth recognising because the two halves of a grant come apart: System Settings shows a **row with a switch**, while TCC separately stores the **designated requirement** that row was granted to. Under an ad-hoc signature that requirement is a literal `cdhash H"…"` — one specific binary. Rebuild, or run Xcode's Debug product instead of `build/DropoverClone.app`, and the switch still reads on while `AXIsProcessTrusted()` and `CGPreflightListenEventAccess()` return false. The app is not confused; the grant genuinely doesn't apply to it.
+That's the ad-hoc signature, and it's worth recognising because the two halves of a grant come apart: System Settings shows a **row with a switch**, while TCC separately stores the **designated requirement** that row was granted to. Under an ad-hoc signature that requirement is a literal `cdhash H"…"` — one specific binary. Rebuild, or run Xcode's Debug product instead of `build/Dropsini.app`, and the switch still reads on while `AXIsProcessTrusted()` and `CGPreflightListenEventAccess()` return false. The app is not confused; the grant genuinely doesn't apply to it.
 
 You can see it directly:
 
 ```bash
 # the requirement each grant was actually given to
 sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
-  "select service, hex(csreq) from access where client='com.mikelrisyad.dropover-clone';"
+  "select service, hex(csreq) from access where client='com.mikelrisyad.dropsini';"
 # ...against the bundle you're running
-codesign -d -r- build/DropoverClone.app
+codesign -d -r- build/Dropsini.app
 ```
 
 The fix is the certificate above. Since the old grants point at hashes that no longer exist, clear them once, rebuild, and grant again:
 
 ```bash
 ./scripts/create-signing-cert.sh
-tccutil reset Accessibility com.mikelrisyad.dropover-clone
-tccutil reset ListenEvent com.mikelrisyad.dropover-clone
-./build.sh && open build/DropoverClone.app
+tccutil reset Accessibility com.mikelrisyad.dropsini
+tccutil reset ListenEvent com.mikelrisyad.dropsini
+./build.sh && open build/Dropsini.app
 ```
 
 While the app is ad-hoc signed it says so itself, in the permission alert and in Settings → Permissions, rather than leaving you to toggle a switch that was never the problem.
@@ -376,7 +385,7 @@ flipped colour, the notch indicator blinked.
   the screen and in the menu bar.
 - **Move an item to a shelf of its own**, for splitting a pile that turned out
   to be two errands.
-- **"Add to Dropover Clone" in the Services menu**, and a `dropoverclone://`
+- **"Add to Dropsini" in the Services menu**, and a `dropsini://`
   URL scheme for scripts and launchers.
 - **Shortcuts actions**: add files, get the current shelf's files, new shelf
   from clipboard, reopen last closed.
@@ -433,7 +442,7 @@ Measured against [Dropover's tips](https://dropoverapp.com/tips) and the feature
 | Recent shelves, shelf switcher (Tip #7) | ⚠️ Partial | Open shelves are listed in the menu bar, and the last closed one can be reopened; no history beyond that |
 | Watched folders (Tip #6) | ❌ | |
 | Custom scripts / actions (Tip #14) | ❌ | |
-| Terminal + Shortcuts integration (Tips #4, #5) | ⚠️ Partial | `dropoverclone://` URL scheme, Shortcuts actions and a Services entry; no share extension (needs an Apple Developer team — see `task.md`) |
+| Terminal + Shortcuts integration (Tips #4, #5) | ⚠️ Partial | `dropsini://` URL scheme, Shortcuts actions and a Services entry; no share extension (needs an Apple Developer team — see `task.md`) |
 | Dropover Cloud, S3/Drive/OneDrive uploads | ❌ | Out of scope — this app never talks to a network |
 | Desktop widgets, Alfred/Raycast extensions | ❌ | |
 | Colour-coded shelves | ✅ | A fixed palette, per shelf; pinning assigns an unused colour automatically, since that is when two shelves share a screen |
@@ -443,8 +452,8 @@ Measured against [Dropover's tips](https://dropoverapp.com/tips) and the feature
 ## Architecture
 
 ```
-DropoverClone/
-├── DropoverCloneApp.swift     entry point; hosts the Settings scene
+Dropsini/
+├── DropsiniApp.swift     entry point; hosts the Settings scene
 ├── AppDelegate.swift          menu bar item, permission gating, wires triggers to ShelfManager
 ├── Models/
 │   ├── ShelfItem.swift        one staged entry (file/text/url/image); Codable
@@ -484,7 +493,7 @@ DropoverClone/
 └── Utilities/Log.swift        os.Logger categories
 ```
 
-**Where things live on disk** (`~/Library/Application Support/DropoverClone/`):
+**Where things live on disk** (`~/Library/Application Support/Dropsini/`):
 - `shelves.json` — every shelf: its items, name, colour, pin and dock state (`shelf.json` is the pre-2.2 single-shelf file, read once to migrate)
 - `Staging/<item-uuid>/` — each staged item's own resilient copy
 - `Archives/` — zips created via the ⌄ menu's Compress to ZIP, or by ⌥-dragging the collapsed card's stack out

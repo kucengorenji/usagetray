@@ -47,8 +47,8 @@ fi
 echo "🔨 Building + testing…"
 TEST_LOG="$(mktemp)"
 trap 'rm -f "$TEST_LOG"' EXIT
-if ! xcodebuild -project DropoverClone.xcodeproj \
-       -scheme DropoverClone \
+if ! xcodebuild -project Dropsini.xcodeproj \
+       -scheme Dropsini \
        -configuration Debug \
        -derivedDataPath build/DerivedData \
        test >"$TEST_LOG" 2>&1; then
