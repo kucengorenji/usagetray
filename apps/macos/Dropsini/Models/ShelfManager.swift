@@ -216,6 +216,7 @@ final class ShelfManager {
     func noteClosing(_ shelf: ManagedShelf) {
         guard !shelf.store.items.isEmpty else { return }
         lastClosedShelf = shelf
+        shelf.closedAt = Date()
     }
 
     /// The last shelf to be closed, made active again for the caller to show.

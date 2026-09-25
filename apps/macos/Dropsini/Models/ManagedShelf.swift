@@ -37,6 +37,9 @@ final class ManagedShelf: ObservableObject, Identifiable {
     /// A drag is hovering over this shelf, so the card can say it will land
     /// here. Set from AppKit, since that is where the drop is handled.
     @Published var isDropTargeted = false
+    /// When this shelf was last closed, for the menu bar's Recently Closed
+    /// list. Session-only: a relaunch brings every shelf back hidden anyway.
+    var closedAt: Date?
     /// Where a drag of this shelf's own items would land, while one is over
     /// it — the detail view draws a marker there.
     @Published var reorderInsertionIndex: Int?
