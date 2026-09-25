@@ -31,6 +31,9 @@ struct ShelfActions {
     var onCopyPath: () -> Void = {}
     var onGetInfo: () -> Void = {}
     var onMoveToTrash: () -> Void = {}
+    /// The user's own commands, from Settings → Automation.
+    var customActions: () -> [CustomAction] = { CustomActions.all }
+    var onRunCustomAction: (CustomAction) -> Void = { _ in }
 
     // The shelf itself.
     var onRenameShelf: () -> Void = {}
@@ -148,6 +151,16 @@ struct ShelfActionsMenu: View {
                 Button("Get Info", action: actions.onGetInfo)
                 Divider()
                 Button("Move to Trash", role: .destructive, action: actions.onMoveToTrash)
+            }
+        }
+        if !target.isEmpty {
+            let custom = actions.customActions()
+            if !custom.isEmpty {
+                Menu("Custom Actions") {
+                    ForEach(custom) { action in
+                        Button(action.name) { actions.onRunCustomAction(action) }
+                    }
+                }
             }
         }
         Divider()

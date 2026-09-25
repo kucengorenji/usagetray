@@ -54,6 +54,26 @@ extension ShelfView {
         }
     }
 
+    /// One of the user's own commands, on the selection (or everything):
+    /// files by path, links by address.
+    func runCustomAction(_ action: CustomAction) {
+        let paths = targetURLs.map { $0.isFileURL ? $0.path : $0.absoluteString }
+        guard !paths.isEmpty else { return }
+        showStatus("Running “\(action.name)”…", kind: .info)
+        CustomActions.run(action, on: paths) { result in
+            switch result {
+            case let .success(printed):
+                showStatus(printed.isEmpty ? "“\(action.name)” finished" : printed)
+            case let .failure(.exited(status, message)):
+                showStatus(message.isEmpty ? "“\(action.name)” failed (exit \(status))" : message, kind: .failure)
+            case .failure(.timedOut):
+                showStatus("“\(action.name)” took too long and was stopped", kind: .failure)
+            case let .failure(.couldNotStart(reason)):
+                showStatus("Couldn't run “\(action.name)”: \(reason)", kind: .failure)
+            }
+        }
+    }
+
     func copyAsPlainText(_ item: ShelfItem) {
         guard let text = InstantActionsService.plainText(from: item) else { return }
         NSPasteboard.general.clearContents()

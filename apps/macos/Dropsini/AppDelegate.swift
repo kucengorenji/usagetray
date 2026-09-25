@@ -52,6 +52,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // icon, or onto the notch. Neither needs any permission — they're
         // ordinary AppKit drag destinations, not event taps.
         startNotchDropTarget()
+        startWatchedFolders()
 
         // The hotkey is registered via Carbon RegisterEventHotKey, which
         // needs no special permission, so it can start immediately.
@@ -127,6 +128,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         menuBarDropView = dropView
     }
 
+    /// New files in a watched folder land on a shelf the way a drop on the
+    /// menu bar does, and the shelf says where they came from.
+    private func startWatchedFolders() {
+        WatchedFolders.shared.onNewFiles = { [weak self] files, folder in
+            guard let self else { return }
+            presentDroppedItems(files.map { ShelfItem(url: $0) }, at: NSEvent.mouseLocation)
+            shelfManager.activeShelf?.showStatus("New in \(folder.lastPathComponent)", kind: .info)
+        }
+        WatchedFolders.shared.reconcile()
+    }
+
     private func startNotchDropTarget() {
         NotchDropTarget.shared.onDrop = { [weak self] items, anchor in
             self?.presentDroppedItems(items, at: anchor)
@@ -193,12 +205,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // permissions, no gesture recognition — so it keeps working when the
         // recognizer doesn't, which is the whole reason it earns its place.
         CursorShakeDetector.shared.onModifierTriggered = { [weak self] in
+            guard !AppExclusions.frontmostIsExcluded else {
+                Log.shake.info("⌃ Modifier-drag trigger ignored — the app in front is excluded.")
+                return
+            }
             Log.shake.info("⌃ Modifier-drag trigger — showing shelf.")
             self?.showSummonedShelf()
         }
         CursorShakeDetector.shared.applyModifierKey(AppPreferences.modifierTriggerKey)
 
         CursorShakeDetector.shared.onShakeDetected = { [weak self] in
+            guard !AppExclusions.frontmostIsExcluded else {
+                Log.shake.info("👋 Shake ignored — the app in front is excluded.")
+                return
+            }
             Log.shake.info("👋 Mouse Shake Detected -> Showing Shelf!")
             // Reuses the current shelf, unless it's pinned — in which case
             // this spins up a brand-new one instead of fighting over it.
