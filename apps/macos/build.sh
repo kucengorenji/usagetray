@@ -1,19 +1,26 @@
 #!/bin/bash
 set -e
 
-# Builds Dropover Clone via xcodebuild and stages a signed .app under build/.
+# Builds Dropsini via xcodebuild and stages a signed .app under build/.
 # Requires the Xcode project — run `xcodegen generate` first if project.yml changed.
 
-PROJECT="DropoverClone.xcodeproj"
-SCHEME="DropoverClone"
+PROJECT="Dropsini.xcodeproj"
+SCHEME="Dropsini"
 CONFIGURATION="${CONFIGURATION:-Release}"
 BUILD_DIR="build"
 DERIVED_DATA_DIR="${BUILD_DIR}/DerivedData"
-BUNDLE_ID="com.mikelrisyad.dropover-clone"
+BUNDLE_ID="com.mikelrisyad.dropsini"
 XCCONFIG="Signing.xcconfig"
 # A local self-signed identity, if ./scripts/create-signing-cert.sh has been
 # run. See the signing step below for why it matters.
-CERT_NAME="${CERT_NAME:-DropoverCloneDev}"
+CERT_NAME="${CERT_NAME:-DropsiniDev}"
+# The certificate made before the app was renamed. Still a perfectly good
+# identity — making a new one would only mean granting permissions again.
+LEGACY_CERT_NAME="DropoverCloneDev"
+if ! security find-identity -v -p codesigning | grep -q "$CERT_NAME" \
+   && security find-identity -v -p codesigning | grep -q "$LEGACY_CERT_NAME"; then
+  CERT_NAME="$LEGACY_CERT_NAME"
+fi
 
 # Machine-specific and rewritten below, so it is generated rather than tracked.
 if [ ! -f "$XCCONFIG" ]; then
@@ -57,7 +64,7 @@ if [ "$CONFIGURED_IDENTITY" != "$SIGN_IDENTITY" ]; then
   sed -i '' "s/^LOCAL_CODE_SIGN_IDENTITY *=.*/LOCAL_CODE_SIGN_IDENTITY = ${SIGN_IDENTITY}/" "$XCCONFIG"
 fi
 
-echo "🔨 Building Dropover Clone (${CONFIGURATION})..."
+echo "🔨 Building Dropsini (${CONFIGURATION})..."
 
 xcodebuild \
   -project "$PROJECT" \
@@ -79,7 +86,7 @@ cp -R "$APP_SRC" "$APP_DEST"
 # stable bundle identifier and the entitlements onto the staged copy.
 codesign --force --deep --sign "$SIGN_IDENTITY" \
   --identifier "$BUNDLE_ID" \
-  --entitlements "DropoverClone/DropoverClone.entitlements" \
+  --entitlements "Dropsini/Dropsini.entitlements" \
   "$APP_DEST"
 
 # The signature is verified on the *product*, not inferred from the identity

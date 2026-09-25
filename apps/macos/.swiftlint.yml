@@ -1,7 +1,7 @@
 excluded:
   - build
   - .build
-  - DropoverClone.xcodeproj
+  - Dropsini.xcodeproj
 
 # Kept intentionally light: this is a small utility app, not a large team
 # codebase — the goal is catching real mistakes, not enforcing house style

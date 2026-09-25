@@ -1,4 +1,4 @@
-# task.md — Dropover Clone
+# task.md — Dropsini
 
 The live task list. `PRD.md` says what we're building and what "done" means;
 `design.md` says how it's built and why. `TASKS.md` is the frozen historical
@@ -56,7 +56,7 @@ before we change what we're doing.**
 - [x] **T7.1** — `ShakeTraceRecorder` writes the raw event stream to JSON,
       started and labelled from the diagnostics window.
 - [x] **T7.2** — twelve traces captured: 2 shakes, 9 drags, 1 mislabelled.
-      In `DropoverCloneTests/Traces/`.
+      In `DropsiniTests/Traces/`.
 - [x] **T7.3** — `ShakeTrace.replay` and `.resampled(to:)`, so one recorded
       gesture can be judged at 60, 125 and 1000 Hz.
 
@@ -295,8 +295,8 @@ tip numbering.
 None of these needs a network. They were previously dismissed alongside the
 cloud features; the bundle shows they are a much cheaper class.
 
-- [x] **T12.1 — Services menu entry** (`Add to Dropover Clone`).
-- [x] **T12.2 — `dropoverclone://` URL scheme.**
+- [x] **T12.1 — Services menu entry** (`Add to Dropsini`).
+- [x] **T12.2 — `dropsini://` URL scheme.**
 - [ ] **T12.3 — Share extension — blocked, see below.**
 - [x] **T12.4 — App Intents / Shortcuts**: add files, get files from the
       current shelf, new shelf from clipboard, reopen last shelf.

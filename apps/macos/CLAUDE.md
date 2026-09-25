@@ -20,11 +20,11 @@ Three docs carry the context, keep them in sync when the relevant thing changes:
 
 ```sh
 ./scripts/create-signing-cert.sh   # ONCE, before the first build — see Signing below
-./build.sh                          # xcodegen (if needed) + xcodebuild Release + staged signed .app at build/DropoverClone.app
-open build/DropoverClone.app
+./build.sh                          # xcodegen (if needed) + xcodebuild Release + staged signed .app at build/Dropsini.app
+open build/Dropsini.app
 
 xcodegen generate                   # regenerate the (gitignored) .xcodeproj — required after add/remove/rename of any source file
-xcodebuild -project DropoverClone.xcodeproj -scheme DropoverClone -configuration Debug test   # all tests
+xcodebuild -project Dropsini.xcodeproj -scheme Dropsini -configuration Debug test   # all tests
 
 swiftlint lint
 swiftformat --lint .                # drop --lint to apply
@@ -32,8 +32,8 @@ swiftformat --lint .                # drop --lint to apply
 
 Run a single test:
 ```sh
-xcodebuild -project DropoverClone.xcodeproj -scheme DropoverClone -configuration Debug \
-  test -only-testing:DropoverCloneTests/ShakeGestureRecognizerTests/testCooldownPreventsImmediateRetrigger
+xcodebuild -project Dropsini.xcodeproj -scheme Dropsini -configuration Debug \
+  test -only-testing:DropsiniTests/ShakeGestureRecognizerTests/testCooldownPreventsImmediateRetrigger
 ```
 
 `build.sh` does NOT run `xcodegen generate` on every run (only if the project is
@@ -48,11 +48,11 @@ code hash, which changes every rebuild — silently revoking both permissions an
 leaving the shake gesture dead while System Settings still shows the switches on.
 
 `scripts/create-signing-cert.sh` creates a local self-signed cert
-(`DropoverCloneDev`, no Apple account) and writes it into `Signing.xcconfig`,
+(`DropsiniDev`, no Apple account) and writes it into `Signing.xcconfig`,
 which **both** `build.sh` and Xcode-started builds read — so the two produce the
 same identity. The identity is resolved *before* `xcodebuild` runs, and the
 staged copy is re-signed afterward, so both the DerivedData product and
-`build/DropoverClone.app` end up with the same identity and entitlements.
+`build/Dropsini.app` end up with the same identity and entitlements.
 `Signing.xcconfig` is gitignored-adjacent config, not a secret — do not commit
 a stale `LOCAL_CODE_SIGN_IDENTITY`.
 
@@ -63,7 +63,7 @@ targets (plain AppKit drag destinations) need no permission.
 
 ## Architecture
 
-Ownership chain: `DropoverCloneApp` (@main, Settings scene only, never shown) →
+Ownership chain: `DropsiniApp` (@main, Settings scene only, never shown) →
 `AppDelegate` (app lifetime, menu bar item, permission gating, wires
 shake/hotkey/drop triggers) → `ShelfManager` (owns every open shelf) →
 `ManagedShelf` (one shelf: name, pin, expand state, selection, its
@@ -85,7 +85,7 @@ shake/hotkey/drop triggers) → `ShelfManager` (owns every open shelf) →
   must use** — never `item.url` directly. `url` is only a stable identity for
   dedup and may point at a since-deleted source (Mail attachment, download).
 - **Staging**: `ShelfStagingService` copies every dropped item into
-  `~/Library/Application Support/DropoverClone/Staging/<uuid>/`. Also there:
+  `~/Library/Application Support/Dropsini/Staging/<uuid>/`. Also there:
   `shelves.json` (every shelf; `shelf.json` is the pre-2.2 file, read once to
   migrate), `Archives/` (zips).
 - **Staging directories are keyed by item ID, so an item has exactly one

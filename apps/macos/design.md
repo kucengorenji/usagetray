@@ -1,4 +1,4 @@
-# Design — Dropover Clone
+# Design — Dropsini
 
 A menu-bar-only macOS app (no Dock icon) that reimplements Dropover's shelf:
 a floating card you summon mid-drag, drop files onto, and drag back out
@@ -13,7 +13,7 @@ This document is the *why*. `README.md` is the *how to run it*, and
 ## 1. Shape of the app
 
 ```
-DropoverCloneApp (@main, Settings scene only — never actually shown)
+DropsiniApp (@main, Settings scene only — never actually shown)
 └── AppDelegate                    app lifetime, permissions, global input
     ├── ShelfManager               owns every open shelf
     │   └── ManagedShelf           one shelf: name, pin, expand state, selection
@@ -182,7 +182,7 @@ A `ShelfItem` is a `Codable` value with a type (`file` / `text` / `url` /
 
 **Everything that touches disk gets a private copy.** `ShelfStagingService`
 copies each dropped file into
-`~/Library/Application Support/DropoverClone/Staging/<item-uuid>/`. Sources
+`~/Library/Application Support/Dropsini/Staging/<item-uuid>/`. Sources
 disappear — a Mail attachment's temp file, a cleaned-up download — and
 without a copy there'd be nothing to persist or drag back out. Files are
 staged **asynchronously** (a dropped folder can be large); images are staged

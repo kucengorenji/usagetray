@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-# Creates a local, self-signed code-signing certificate for Dropover Clone.
+# Creates a local, self-signed code-signing certificate for Dropsini.
 #
 # Why this exists: macOS keys TCC permission grants (Accessibility, Input
 # Monitoring) to the app's *code identity*. An ad-hoc signature (`codesign
@@ -17,7 +17,13 @@ set -euo pipefail
 # Run once:   ./scripts/create-signing-cert.sh
 # Then:       ./build.sh   (picks the identity up automatically)
 
-CERT_NAME="${CERT_NAME:-DropoverCloneDev}"
+CERT_NAME="${CERT_NAME:-DropsiniDev}"
+# Made before the app was renamed, and still a perfectly good identity:
+# reusing it keeps the grants given to it, where a new one would not.
+if ! security find-identity -v -p codesigning | grep -q "$CERT_NAME" \
+   && security find-identity -v -p codesigning | grep -q "DropoverCloneDev"; then
+  CERT_NAME="DropoverCloneDev"
+fi
 # Overridable so the import can be exercised against a throwaway keychain
 # rather than the real login one.
 KEYCHAIN="${KEYCHAIN:-${HOME}/Library/Keychains/login.keychain-db}"
@@ -119,9 +125,9 @@ if security find-identity -v -p codesigning | grep -q "$CERT_NAME"; then
   echo "    code hash, which is why a switch can look on while the app disagrees."
   echo "    Clear them, rebuild, then grant once more:"
   echo
-  echo "      tccutil reset Accessibility com.mikelrisyad.dropover-clone"
-  echo "      tccutil reset ListenEvent com.mikelrisyad.dropover-clone"
-  echo "      ./build.sh && open build/DropoverClone.app"
+  echo "      tccutil reset Accessibility com.mikelrisyad.dropsini"
+  echo "      tccutil reset ListenEvent com.mikelrisyad.dropsini"
+  echo "      ./build.sh && open build/Dropsini.app"
 else
   echo "❌ The identity still isn't visible to codesign. Fall back to Keychain Access →"
   echo "   Certificate Assistant → Create a Certificate…: name '${CERT_NAME}', identity"

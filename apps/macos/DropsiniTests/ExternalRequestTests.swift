@@ -1,0 +1,38 @@
+@testable import Dropsini
+import XCTest
+
+/// The URL scheme a script or launcher can use to reach a shelf.
+final class ExternalRequestTests: XCTestCase {
+    private func action(_ string: String) -> ExternalRequest.Action? {
+        guard let url = URL(string: string) else { return nil }
+        return ExternalRequest.Action.from(url)
+    }
+
+    func testEachActionIsRecognised() {
+        XCTAssertEqual(action("dropsini://clipboard"), .clipboard)
+        XCTAssertEqual(action("dropsini://shelf"), .shelf)
+        XCTAssertEqual(action("dropsini://reopen"), .reopen)
+    }
+
+    /// People and scripts write both forms, so both work.
+    func testTheSlashesDoNotMatter() {
+        XCTAssertEqual(action("dropsini:///clipboard"), .clipboard)
+        XCTAssertEqual(action("dropsini://Clipboard"), .clipboard)
+    }
+
+    func testAnotherAppsSchemeIsIgnored() {
+        XCTAssertNil(action("dropover://clipboard"), "the real Dropover's scheme is not ours to answer")
+        XCTAssertNil(action("https://example.com/clipboard"))
+    }
+
+    func testAnUnknownActionIsRejectedRatherThanGuessed() {
+        XCTAssertNil(action("dropsini://delete-everything"))
+        XCTAssertNil(action("https://clipboard"))
+        XCTAssertNil(action("dropsini://"))
+    }
+
+    /// Shortcuts and scripts written before the rename still work.
+    func testTheSchemeFromBeforeTheRenameStillWorks() {
+        XCTAssertEqual(action("dropoverclone://clipboard"), .clipboard)
+    }
+}
