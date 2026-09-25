@@ -14,6 +14,16 @@
         }
       }
     },
+    "%@ Hold ⌘ as you start a drag to do the opposite just that once, and ⇧ to keep the shelf open afterwards.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ Tahan ⌘ saat mulai menyeret untuk melakukan kebalikannya sekali itu saja, dan ⇧ agar shelf tetap terbuka setelahnya."
+          }
+        }
+      }
+    },
     "%@ can't take these": {
       "localizations": {
         "id": {
@@ -40,16 +50,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld karakter"
-          }
-        }
-      }
-    },
-    "%lld direction changes": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld kali ganti arah"
           }
         }
       }
@@ -302,16 +302,6 @@
         }
       }
     },
-    "Applies after restarting Dropsini.": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Berlaku setelah Dropsini dibuka ulang."
-          }
-        }
-      }
-    },
     "Automation": {
       "localizations": {
         "id": {
@@ -382,12 +372,32 @@
         }
       }
     },
-    "Choose Folder…": {
+    "Change…": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pilih Folder…"
+            "value": "Ubah…"
+          }
+        }
+      }
+    },
+    "Choose": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pilih"
+          }
+        }
+      }
+    },
+    "Choose where Dropsini keeps shelf items": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pilih tempat Dropsini menyimpan isi shelf"
           }
         }
       }
@@ -686,6 +696,16 @@
         }
       }
     },
+    "Couldn't update Launch at Login: %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak bisa mengubah Buka saat Login: %@"
+          }
+        }
+      }
+    },
     "Counters": {
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
@@ -726,16 +746,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aplikasi Bawaan"
-          }
-        }
-      }
-    },
-    "Diagnostics": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diagnostik"
           }
         }
       }
@@ -830,12 +840,32 @@
         }
       }
     },
-    "Dragging an item out": {
+    "Dragging an Item Out": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Saat item diseret keluar"
+            "value": "Saat Item Diseret Keluar"
+          }
+        }
+      }
+    },
+    "Drop Targets": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tempat Drop"
+          }
+        }
+      }
+    },
+    "Drop files on these to put them on a shelf without opening one first.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lepaskan file di sini untuk menaruhnya di shelf tanpa membuka shelf dulu."
           }
         }
       }
@@ -860,42 +890,12 @@
         }
       }
     },
-    "Drop on the Menu Bar Icon": {
+    "Dropped Files Go To": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lepas di Ikon Menu Bar"
-          }
-        }
-      }
-    },
-    "Drop on the Notch": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lepas di Notch"
-          }
-        }
-      }
-    },
-    "Dropped files go to": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "File yang dilepas masuk ke"
-          }
-        }
-      }
-    },
-    "Dropsini Settings": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pengaturan Dropsini"
+            "value": "File yang Dilepas Masuk ke"
           }
         }
       }
@@ -1010,6 +1010,16 @@
         }
       }
     },
+    "Firm": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuat"
+          }
+        }
+      }
+    },
     "First blocked stage: %@. %@": {
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
@@ -1030,6 +1040,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Umum"
+          }
+        }
+      }
+    },
+    "Gentle": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pelan"
           }
         }
       }
@@ -1118,32 +1138,12 @@
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
     },
-    "Hold it for a moment mid-drag and a shelf opens. Unlike shake this recognises no gesture at all, so it keeps working when shake doesn't.": {
+    "Hold the key for a moment mid-drag and a shelf opens. It recognises no gesture, so it keeps working when shake doesn't. Shake itself is in the Shake tab.": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tahan sebentar saat sedang menyeret dan shelf akan terbuka. Berbeda dengan goyang, ini tidak mengenali gerakan apa pun, jadi tetap jalan saat goyang tidak."
-          }
-        }
-      }
-    },
-    "Hold ⌘ while you start a drag to do the opposite just that once. Hold ⇧ to keep the shelf open afterwards.": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tahan ⌘ saat mulai menyeret untuk melakukan kebalikannya sekali itu saja. Tahan ⇧ agar shelf tetap terbuka setelahnya."
-          }
-        }
-      }
-    },
-    "Hotkey": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hotkey"
+            "value": "Tahan tombol sebentar saat menyeret dan shelf akan terbuka. Tidak butuh gerakan apa pun, jadi tetap jalan saat goyang tidak. Pengaturan goyang ada di tab Goyang."
           }
         }
       }
@@ -1214,6 +1214,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tombol"
+          }
+        }
+      }
+    },
+    "Keyboard Shortcut": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pintasan Keyboard"
           }
         }
       }
@@ -1298,6 +1308,16 @@
         }
       }
     },
+    "Menu Bar Icon": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ikon Menu Bar"
+          }
+        }
+      }
+    },
     "Messages": {
       "localizations": {
         "id": {
@@ -1318,12 +1338,12 @@
         }
       }
     },
-    "Missing": {
+    "Move": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Belum diizinkan"
+            "value": "Pindahkan"
           }
         }
       }
@@ -1528,6 +1548,16 @@
         }
       }
     },
+    "Notch": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notch"
+          }
+        }
+      }
+    },
     "Nothing on the clipboard to add": {
       "localizations": {
         "id": {
@@ -1588,6 +1618,16 @@
         }
       }
     },
+    "Open Shake Diagnostics…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka Diagnostik Goyang…"
+          }
+        }
+      }
+    },
     "Open System Settings": {
       "localizations": {
         "id": {
@@ -1604,6 +1644,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Buka Dengan"
+          }
+        }
+      }
+    },
+    "Opening a Shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Membuka Shelf"
           }
         }
       }
@@ -1681,6 +1731,16 @@
     "Pipeline": {
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
+    },
+    "Placement": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Penempatan"
+          }
+        }
+      }
     },
     "Press keys… (Esc to cancel)": {
       "localizations": {
@@ -1982,16 +2042,6 @@
         }
       }
     },
-    "Shake Diagnostics…": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diagnostik Goyang…"
-          }
-        }
-      }
-    },
     "Shake Gesture": {
       "localizations": {
         "id": {
@@ -2002,22 +2052,32 @@
         }
       }
     },
-    "Shake to Summon Shelf": {
+    "Shake needs both — without either, macOS silently hands it no mouse movement. The keyboard shortcut and drop targets need neither.": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Goyang untuk Memanggil Shelf"
+            "value": "Goyang butuh keduanya — tanpa salah satunya, macOS diam-diam tidak memberinya gerakan mouse. Pintasan keyboard dan tempat drop tidak butuh keduanya."
           }
         }
       }
     },
-    "Shake while you're dragging something. Waving the cursor on its own won't open a shelf.": {
+    "Shake to Open a Shelf": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Goyangkan saat sedang menyeret sesuatu. Menggerakkan kursor saja tidak akan membuka shelf."
+            "value": "Goyang untuk Membuka Shelf"
+          }
+        }
+      }
+    },
+    "Shake while you're dragging something — waving the cursor on its own won't open a shelf. Right now it takes %lld changes of direction.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goyangkan saat sedang menyeret sesuatu — menggerakkan kursor saja tidak akan membuka shelf. Saat ini butuh %lld kali ganti arah."
           }
         }
       }
@@ -2042,12 +2102,12 @@
         }
       }
     },
-    "Shelf Activation": {
+    "Shelf Items": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Memunculkan Shelf"
+            "value": "Isi Shelf"
           }
         }
       }
@@ -2102,12 +2162,12 @@
         }
       }
     },
-    "Shelves appear": {
+    "Shelves Appear": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shelf muncul di"
+            "value": "Shelf Muncul di"
           }
         }
       }
@@ -2148,6 +2208,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tampilkan di Finder"
+          }
+        }
+      }
+    },
+    "Show or Hide a Shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilkan atau Sembunyikan Shelf"
           }
         }
       }
@@ -2202,16 +2272,6 @@
         }
       }
     },
-    "Staging Location": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lokasi Penyimpanan"
-          }
-        }
-      }
-    },
     "Start recording": {
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
@@ -2230,6 +2290,16 @@
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
     },
+    "Storage": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Penyimpanan"
+          }
+        }
+      }
+    },
     "Text extracted & copied!": {
       "localizations": {
         "id": {
@@ -2240,22 +2310,32 @@
         }
       }
     },
+    "The item leaves the shelf once it has been dropped somewhere.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Item keluar dari shelf setelah dilepas di suatu tempat."
+          }
+        }
+      }
+    },
+    "The item stays on the shelf, ready to drag somewhere else too.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Item tetap di shelf, siap diseret ke tempat lain juga."
+          }
+        }
+      }
+    },
     "The shake gesture also needs Input Monitoring access — a separate permission from Accessibility — to actually receive mouse movement in the background.": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
             "value": "Gerakan goyang juga butuh akses Pemantauan Input — izin yang terpisah dari Aksesibilitas — agar benar-benar menerima gerakan mouse di latar belakang."
-          }
-        }
-      }
-    },
-    "The shake gesture needs both — it's a CGEventTap, which stays silently inert while either is missing. The hotkey needs neither.": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gerakan goyang butuh keduanya — ia berupa CGEventTap, yang diam saja tanpa pesan selama salah satunya belum ada. Hotkey tidak butuh keduanya."
           }
         }
       }
@@ -2298,6 +2378,16 @@
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
     },
+    "Troubleshooting": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pemecahan Masalah"
+          }
+        }
+      }
+    },
     "Unpin Shelf": {
       "localizations": {
         "id": {
@@ -2321,6 +2411,16 @@
     "What is this gesture? e.g. brisk shake": {
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
+    },
+    "Where copies of everything on your shelves are kept. A new location applies after restarting Dropsini.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tempat salinan semua isi shelf disimpan. Lokasi baru berlaku setelah Dropsini dibuka ulang."
+          }
+        }
+      }
     },
     "Wherever I'm working": {
       "localizations": {
