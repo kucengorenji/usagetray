@@ -11,6 +11,45 @@ enum ShelfPaste {
     static let title = "Paste Clipboard"
     static let systemImage = "doc.on.clipboard"
     static let help = "Add what's on the clipboard to this shelf (⌘V)"
+
+    /// Whether `pasteboard` holds anything a shelf can take: files, a link,
+    /// text, a picture, or a promised file. Asks about types only, so it
+    /// never makes another app produce data it promised.
+    static func isAvailable(on pasteboard: NSPasteboard) -> Bool {
+        pasteboard.canReadObject(
+            forClasses: [NSURL.self, NSString.self, NSImage.self, NSFilePromiseReceiver.self],
+            options: nil
+        )
+    }
+
+    /// How a paste button looks with nothing to paste: there, and still
+    /// clickable — clicking says why nothing happened — but visibly idle.
+    static let idleOpacity = 0.4
+}
+
+/// Keeps a paste button's idle look current. The clipboard sends no
+/// notifications, so it is checked when the button appears and again when
+/// the pointer arrives — which is always before a click.
+private struct PasteAvailability: ViewModifier {
+    @Binding var isHovered: Bool
+    @State private var isAvailable = true
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isAvailable ? 1 : ShelfPaste.idleOpacity)
+            .onAppear(perform: refresh)
+            .onChange(of: isHovered) { _ in refresh() }
+    }
+
+    private func refresh() {
+        isAvailable = ShelfPaste.isAvailable(on: .general)
+    }
+}
+
+private extension View {
+    func pasteAvailability(isHovered: Binding<Bool>) -> some View {
+        modifier(PasteAvailability(isHovered: isHovered))
+    }
 }
 
 /// The grid's version: a round glyph where an item has its thumbnail, so it
@@ -44,6 +83,7 @@ struct ShelfPasteTile: View {
         }
         .buttonStyle(ShelfControlStyle())
         .shelfPointer($isHovered)
+        .pasteAvailability(isHovered: $isHovered)
         .help(ShelfPaste.help)
     }
 }
@@ -77,6 +117,7 @@ struct ShelfPasteRow: View {
         }
         .buttonStyle(ShelfControlStyle())
         .shelfPointer($isHovered)
+        .pasteAvailability(isHovered: $isHovered)
         .help(ShelfPaste.help)
     }
 }
@@ -107,6 +148,7 @@ struct ShelfPastePill: View {
         }
         .buttonStyle(ShelfControlStyle())
         .shelfPointer($isHovered)
+        .pasteAvailability(isHovered: $isHovered)
         .help(ShelfPaste.help)
     }
 }
