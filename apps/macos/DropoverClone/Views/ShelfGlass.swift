@@ -61,7 +61,7 @@ struct ShelfGlass: ViewModifier {
     /// is a drawn border, and this is a tenth of that.
     private var outline: Color {
         if isTargeted { return .accentColor }
-        return tint ?? Color.white.opacity(0.12)
+        return tint ?? ShelfInk.raised(0.12)
     }
 
     private var outlineWidth: CGFloat {

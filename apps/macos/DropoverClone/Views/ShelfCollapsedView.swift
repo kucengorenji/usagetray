@@ -104,6 +104,7 @@ struct ShelfCollapsedView: View {
             Image(systemName: "arrow.down.doc.fill")
                 .font(.system(size: 26))
                 .foregroundColor(isDropTargeted ? .accentColor : .secondary.opacity(0.45))
+                .accessibilityHidden(true)
             // Given the full width rather than sized to its own glyphs.
             //
             // "Drag & Drop" and "Drop it here" are not the same width, so a
@@ -163,5 +164,8 @@ struct ShelfCollapsedView: View {
             )
         )
         .help("Drag to take everything out — hold ⌥ for a zip instead")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(ShelfItemSummary.title(for: items))
+        .accessibilityHint("Drag to take everything out")
     }
 }

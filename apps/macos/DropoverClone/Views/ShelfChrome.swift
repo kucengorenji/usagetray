@@ -125,10 +125,10 @@ struct ShelfCircleChrome: ViewModifier {
             .frame(width: ShelfMetrics.circleButtonDiameter, height: ShelfMetrics.circleButtonDiameter)
             .background(
                 Circle()
-                    .fill(Color.black.opacity(isHovered ? 0.34 : 0.22))
+                    .fill(ShelfInk.recessed(isHovered ? 0.34 : 0.22))
                     .overlay(
                         Circle().strokeBorder(
-                            Color.white.opacity(isHovered ? 0.18 : 0.08),
+                            ShelfInk.raised(isHovered ? 0.18 : 0.08),
                             lineWidth: 0.5
                         )
                     )
@@ -214,6 +214,7 @@ struct CircleGhostButton: View {
         .buttonStyle(ShelfControlStyle())
         .shelfPointer($isHovered)
         .help(help)
+        .accessibilityLabel(help)
     }
 }
 
@@ -272,6 +273,7 @@ struct ShelfGrabHandle: View {
         .animation(Motion.control, value: isHovered)
         .animation(Motion.control, value: indicator)
         .help("Drag to move the shelf")
+        .accessibilityLabel("Move shelf")
     }
 
     /// A coloured handle is a little wider, so the colour is readable from
@@ -314,7 +316,7 @@ struct ShelfSummaryPill: View {
             .foregroundColor(.primary.opacity(isHovered ? 0.9 : 0.6))
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
-            .background(Capsule().fill(Color.white.opacity(isHovered ? 0.14 : 0.07)))
+            .background(Capsule().fill(ShelfInk.raised(isHovered ? 0.14 : 0.07)))
             .contentShape(Capsule())
             .animation(Motion.snappy, value: isHovered)
             .onHover { hovering in
@@ -328,5 +330,6 @@ struct ShelfSummaryPill: View {
         }
         .buttonStyle(ShelfControlStyle())
         .help("Show every item")
+        .accessibilityLabel("\(title), show every item")
     }
 }
