@@ -35,6 +35,10 @@ struct ShelfItemCallbacks {
     /// Fired when a drag out of the shelf begins, so the shelf can decide
     /// whether to get out of the way.
     let onDragStarted: () -> Void
+    /// A smaller copy of an image item, beside the original.
+    var onResizeImage: (ImageResize) -> Void = { _ in }
+    /// Annotates an image item in the system's Markup editor.
+    var onMarkup: () -> Void = {}
 }
 
 /// The tap, context menu and drag-out behaviour shared by every
@@ -82,6 +86,16 @@ struct ShelfItemInteractions: ViewModifier {
                     Button("Copy as Plain Text", action: callbacks.onCopyAsPlainText)
                 }
                 if item.isImageLike {
+                    if ImageMarkup.isAvailable, item.resolvedURL?.isFileURL == true {
+                        Button("Markup…", action: callbacks.onMarkup)
+                    }
+                    Menu("Resize Image") {
+                        ForEach(ImageResize.presets) { preset in
+                            Button(preset.displayName) {
+                                callbacks.onResizeImage(preset)
+                            }
+                        }
+                    }
                     Menu("Convert Image To") {
                         ForEach(InstantActionsService.ImageFormat.allCases) { format in
                             Button(format.displayName) {

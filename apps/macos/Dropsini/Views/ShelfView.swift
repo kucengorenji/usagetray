@@ -232,7 +232,9 @@ struct ShelfView: View {
             },
             onConvertImage: { format in convertImage(item, to: format) },
             onCopyAsPlainText: { copyAsPlainText(item) },
-            onDragStarted: { noteDragStarted(of: item) }
+            onDragStarted: { noteDragStarted(of: item) },
+            onResizeImage: { preset in resizeImage(item, to: preset) },
+            onMarkup: { markup(item) }
         )
     }
 
