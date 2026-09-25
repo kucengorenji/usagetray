@@ -1,4 +1,5 @@
 import Combine
+import CryptoKit
 import Foundation
 
 /// Single source of truth for the items staged on a shelf.
@@ -23,7 +24,15 @@ final class ShelfStore: ObservableObject {
     /// Returns whether it was added — false for something already here.
     @discardableResult
     func add(_ item: ShelfItem) -> Bool {
-        guard !contains(item) else { return false }
+        guard !contains(item) else {
+            // A picture staged on arrival and then turned away left its copy
+            // on disk until the next launch sweep. Its directory is keyed by
+            // its own ID, so nothing else can be using it.
+            if item.type == .image, item.stagedURL != nil {
+                ShelfStagingService.shared.removeStaged(itemID: item.id)
+            }
+            return false
+        }
         items.append(item)
         persist()
 
@@ -189,11 +198,42 @@ final class ShelfStore: ObservableObject {
             case (.text, .text):
                 return existing.textContent == item.textContent
             case (.image, .image):
-                guard let existingImage = existing.imageContent, let newImage = item.imageContent else { return false }
-                return existingImage.tiffRepresentation == newImage.tiffRepresentation
+                return isSamePicture(existing, item)
             default:
                 return false
             }
         }
+    }
+
+    /// Content hashes of pictures already compared, by item. A staged file
+    /// doesn't change under its item, so each is read at most once.
+    private var pictureHashes: [ShelfItem.ID: SHA256.Digest] = [:]
+
+    /// Two pictures are the same if their bytes are.
+    ///
+    /// This used to decode and TIFF-encode every picture on the shelf, on
+    /// the main thread, on every add. Now sizes are compared first — free,
+    /// from the file system — and the bytes are only read, once per item,
+    /// when two sizes match.
+    private func isSamePicture(_ existing: ShelfItem, _ new: ShelfItem) -> Bool {
+        guard let existingSize = existing.sizeInBytes, let newSize = new.sizeInBytes else {
+            // Nothing on disk to go by: compare the pictures themselves.
+            guard let existingImage = existing.imageContent, let newImage = new.imageContent else { return false }
+            return existingImage.tiffRepresentation == newImage.tiffRepresentation
+        }
+        guard existingSize == newSize, let existingHash = pictureHash(existing), let newHash = pictureHash(new) else {
+            return false
+        }
+        return existingHash == newHash
+    }
+
+    private func pictureHash(_ item: ShelfItem) -> SHA256.Digest? {
+        if let cached = pictureHashes[item.id] {
+            return cached
+        }
+        guard let url = item.resolvedURL, let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+        let hash = SHA256.hash(data: data)
+        pictureHashes[item.id] = hash
+        return hash
     }
 }
