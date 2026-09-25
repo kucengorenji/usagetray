@@ -26,12 +26,13 @@ struct ShelfItemThumbnail: View {
         self.init(item: item, width: size, height: size, cornerRadius: cornerRadius, fills: fills)
     }
 
-    init(item: ShelfItem, width: CGFloat, height: CGFloat, cornerRadius: CGFloat = 6, fills: Bool = false) {
+    init(item: ShelfItem, width: CGFloat, height: CGFloat, cornerRadius: CGFloat = 6, fills: Bool = false, keepsShape: Bool = false) {
         self.item = item
         self.width = width
         self.height = height
         self.cornerRadius = cornerRadius
         self.fills = fills
+        self.keepsShape = keepsShape
     }
 
     let item: ShelfItem
@@ -48,6 +49,13 @@ struct ShelfItemThumbnail: View {
     /// same footprint whatever shape its picture is, so a stack reads as a
     /// stack of cards.
     var fills = false
+    /// The picture at its own proportions inside the footprint, with the
+    /// corners rounded on the picture rather than on the footprint — a song
+    /// is a square, a phone screenshot a tall card, as Dropover shows them.
+    ///
+    /// Filling cropped everything to one portrait card, which turned a
+    /// square audio thumbnail into something that read as a document icon.
+    var keepsShape = false
 
     @State private var image: NSImage?
 
@@ -65,7 +73,7 @@ struct ShelfItemThumbnail: View {
             }
         }
         .frame(width: width, height: height)
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: keepsShape ? 0 : cornerRadius, style: .continuous))
         // Crossfaded rather than swapped.
         //
         // The preview used to replace the placeholder with no animation at
@@ -92,6 +100,11 @@ struct ShelfItemThumbnail: View {
                 .resizable()
                 .scaledToFill()
                 .frame(width: width, height: height)
+        } else if keepsShape {
+            Image(nsImage: nsImage)
+                .resizable()
+                .scaledToFit()
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         } else {
             Image(nsImage: nsImage)
                 .resizable()

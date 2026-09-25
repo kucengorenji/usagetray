@@ -22,7 +22,8 @@ struct ShelfItemTile: View {
                 // you identify what you dropped, and 52pt was too small to
                 // read a document by. Portrait matches what most of these
                 // actually are.
-                ShelfItemThumbnail(item: item, width: 60, height: 74, cornerRadius: 4, fills: true)
+                ShelfItemThumbnail(item: item, width: 74, height: 74, cornerRadius: 5, keepsShape: true)
+                    .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
                     .frame(maxWidth: .infinity)
 
                 if isHovered {

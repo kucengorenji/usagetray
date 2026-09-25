@@ -258,3 +258,18 @@ final class ExpandedShelfSizingTests: XCTestCase {
         }
     }
 }
+
+/// The collapsed pile, arranged the way Dropover's is.
+final class PilePoseTests: XCTestCase {
+    func testOneItemStandsStraightAndLarger() {
+        let single = PilePose(depth: 0, count: 1)
+        XCTAssertEqual(single.angle, 0)
+        XCTAssertGreaterThan(single.side, PilePose(depth: 0, count: 3).side)
+    }
+
+    func testTheCardsBehindTipToOppositeSides() {
+        XCTAssertEqual(PilePose(depth: 0, count: 3).angle, 0, "the newest is straight, on top")
+        XCTAssertLessThan(PilePose(depth: 1, count: 3).angle, 0)
+        XCTAssertGreaterThan(PilePose(depth: 2, count: 3).angle, 0)
+    }
+}

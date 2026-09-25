@@ -14,7 +14,9 @@ enum ShelfMetrics {
     /// 1.3x wider collapsed and 1.4x wider expanded. The content was never
     /// too small — the card was too big for it, which is what left the icons
     /// stranded in the middle of a large empty pane.
-    static let collapsedSize = CGSize(width: 156, height: 156)
+    /// A little taller than wide, as Dropover's is: the pile in the middle
+    /// needs room to be seen at the size of a real thumbnail, not a token.
+    static let collapsedSize = CGSize(width: 164, height: 176)
 
     static let expandedWidth: CGFloat = 400
     /// The header, and the padding under the last row.
@@ -30,7 +32,7 @@ enum ShelfMetrics {
     /// (Reveal in Finder joins it only beside a single item, which still
     /// fits on the first row.)
     static let trailingTiles = 1
-    private static let minimumExpandedHeight: CGFloat = 170
+    private static let minimumExpandedHeight: CGFloat = 180
     private static let maximumExpandedHeight: CGFloat = 480
 
     /// The expanded shelf is as tall as what it holds.
