@@ -50,6 +50,9 @@ enum ShelfActionsService {
         guard !urls.isEmpty, let service = NSSharingService(named: name), service.canPerform(withItems: urls) else {
             return false
         }
+        // An agent app's windows open behind whatever is in front unless it
+        // steps forward first — the AirDrop window came up hidden.
+        NSApp.activate(ignoringOtherApps: true)
         service.perform(withItems: urls)
         return true
     }
