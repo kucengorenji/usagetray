@@ -238,10 +238,9 @@ that 223 green tests hadn't caught — each now has a regression test.
 - [x] **T13.10** — image dedup compares file sizes first and hashes bytes
       only when two match, once per item; a rejected duplicate's staged copy
       is deleted on the spot.
-- [ ] **T13.11** — Release binary isn't stripped (`DEPLOYMENT_POSTPROCESSING`
-      is off, so `STRIP_INSTALLED_PRODUCT` does nothing) and dead-code
-      stripping is off: 4.3 MB → ~1.8 MB measured. Consider keeping the shake
-      trace recorder out of Release.
+- [x] **T13.11** — Release strips (`DEPLOYMENT_POSTPROCESSING` +
+      `STRIP_STYLE: all`) and dead-code-strips: 5.6 MB → 2.4 MB. The trace
+      recorder stays in — Shake Diagnostics is a shipped feature.
 
 ## Fase 10 — Parity, re-derived from Dropover 5.2.5
 
