@@ -271,6 +271,11 @@ extension ManagedShelf: ShelfKeyCommandHandling {
         store.clear()
     }
 
+    func selectAll() {
+        selectedItemIDs = Set(store.items.map(\.id))
+        lastSelectedItemID = store.items.last?.id
+    }
+
     /// Moves the selection one item along, clamped at both ends. With
     /// nothing selected yet, → starts at the first item and ← at the last,
     /// so the first arrow press always lands somewhere.
