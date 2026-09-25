@@ -39,23 +39,7 @@ struct ShelfItemRow: View {
 
             if isHovered {
                 HStack(spacing: 6) {
-                    if item.isImageLike {
-                        Button(action: runOCR) {
-                            Image(systemName: "text.viewfinder")
-                                .font(.system(size: 11))
-                        }
-                        .buttonStyle(ShelfControlStyle())
-                        .help("Extract Text (OCR)")
-                    }
-
-                    if let url = item.resolvedURL {
-                        Button(action: { NSWorkspace.shared.open(url) }) {
-                            Image(systemName: "arrow.up.forward.square")
-                                .font(.system(size: 11))
-                        }
-                        .buttonStyle(ShelfControlStyle())
-                        .help("Open File")
-                    }
+                    ShelfItemQuickButtons(item: item, callbacks: callbacks, size: 11)
 
                     // Always just this row — the context menu is the path
                     // for acting on a whole selection.
@@ -65,6 +49,7 @@ struct ShelfItemRow: View {
                     }
                     .buttonStyle(ShelfControlStyle())
                     .help("Remove from shelf")
+                    .accessibilityLabel("Remove from Shelf")
                 }
                 .foregroundColor(isSelected ? .white.opacity(0.9) : .secondary)
                 // From the trailing edge, which is where they live — a fade
@@ -96,15 +81,5 @@ struct ShelfItemRow: View {
     private func commitRename() {
         isRenaming = false
         callbacks.onRename(draftName)
-    }
-
-    private func runOCR() {
-        let image = item.imageContent ?? item.resolvedURL.flatMap { NSImage(contentsOf: $0) }
-        guard let image else { return }
-        InstantActionsService.shared.extractTextFromImage(image: image) { text in
-            if let text {
-                callbacks.onOCR?(text)
-            }
-        }
     }
 }

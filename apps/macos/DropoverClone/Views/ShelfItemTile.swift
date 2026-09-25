@@ -17,7 +17,7 @@ struct ShelfItemTile: View {
 
     var body: some View {
         VStack(spacing: 7) {
-            ZStack(alignment: .topTrailing) {
+            ZStack(alignment: .top) {
                 // Larger, and a page rather than a square: the grid is where
                 // you identify what you dropped, and 52pt was too small to
                 // read a document by. Portrait matches what most of these
@@ -26,13 +26,21 @@ struct ShelfItemTile: View {
                     .frame(maxWidth: .infinity)
 
                 if isHovered {
-                    Button(action: callbacks.onDelete) {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 13))
-                            .foregroundColor(isSelected ? .white : .secondary)
+                    HStack(spacing: 4) {
+                        VStack(spacing: 5) {
+                            ShelfItemQuickButtons(item: item, callbacks: callbacks, size: 12)
+                        }
+                        Spacer()
+                        Button(action: callbacks.onDelete) {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 13))
+                        }
+                        .buttonStyle(ShelfControlStyle())
+                        .help("Remove from shelf")
+                        .accessibilityLabel("Remove from Shelf")
                     }
-                    .buttonStyle(ShelfControlStyle())
-                    .help("Remove from shelf")
+                    .foregroundColor(isSelected ? .white : .secondary)
+                    .transition(.opacity)
                 }
             }
 
