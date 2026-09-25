@@ -17,22 +17,18 @@ struct ShelfView: View {
     /// Owned by `ShelfManager`, which is the only thing that can make a
     /// shelf — the view shouldn't know how.
     var onMoveToNewShelf: ([ShelfItem]) -> Void
-    /// Also `ShelfManager`'s to do — it owns where shelves sit.
-    var onSetDock: (ShelfDock.Edge?) -> Void
 
     @State private var isEditingName = false
 
     init(
         shelf: ManagedShelf,
         onClose: @escaping () -> Void,
-        onMoveToNewShelf: @escaping ([ShelfItem]) -> Void = { _ in },
-        onSetDock: @escaping (ShelfDock.Edge?) -> Void = { _ in }
+        onMoveToNewShelf: @escaping ([ShelfItem]) -> Void = { _ in }
     ) {
         self.shelf = shelf
         store = shelf.store
         self.onClose = onClose
         self.onMoveToNewShelf = onMoveToNewShelf
-        self.onSetDock = onSetDock
     }
 
     var items: [ShelfItem] {
@@ -209,8 +205,6 @@ struct ShelfView: View {
                 shelf.hasCustomName = true
             },
             onSetColour: { shelf.colour = $0 },
-            onSetDock: onSetDock,
-            onDockToNearestEdge: dockToNearestEdge,
             onClear: { store.clear() },
             onSettings: { (NSApp.delegate as? AppDelegate)?.openSettings() },
             onClose: onClose

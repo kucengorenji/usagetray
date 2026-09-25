@@ -59,6 +59,19 @@ final class ShelfPersistenceTests: XCTestCase {
         XCTAssertEqual(restored?.hasCustomName, true)
     }
 
+    /// Docking was removed in 5.0; a file saved while a shelf was docked
+    /// must still load rather than lose every shelf in it.
+    func testAShelfSavedWhileDockedStillLoads() throws {
+        let json = """
+        [{"id":"\(UUID().uuidString)","name":"Docked","hasCustomName":true,"isPinned":false,"dockedEdge":"left",
+          "items":[{"type":"text","name":"note","textContent":"still here","id":"\(UUID().uuidString)","dateAdded":0}]}]
+        """
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data(json.utf8).write(to: directory.appendingPathComponent("shelves.json"))
+
+        XCTAssertEqual(persistence.loadShelves().first?.name, "Docked")
+    }
+
     func testShelvesComeBackWithTheirNameColourAndPin() {
         persistence.saveShelves([makeRecord(name: "Invoices", colour: .orange, pinned: true)])
         persistence.flush()

@@ -730,16 +730,6 @@
         }
       }
     },
-    "Dock to Edge": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tempel ke Tepi"
-          }
-        }
-      }
-    },
     "Document": {
       "localizations": {
         "id": {
@@ -1238,26 +1228,6 @@
         }
       }
     },
-    "Left Edge": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tepi Kiri"
-          }
-        }
-      }
-    },
-    "Left edge": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tepi kiri"
-          }
-        }
-      }
-    },
     "Link": {
       "localizations": {
         "id": {
@@ -1454,16 +1424,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nama, seperti yang muncul di menu"
-          }
-        }
-      }
-    },
-    "Nearest Edge": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tepi Terdekat"
           }
         }
       }
@@ -1938,26 +1898,6 @@
         }
       }
     },
-    "Right Edge": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tepi Kanan"
-          }
-        }
-      }
-    },
-    "Right edge": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tepi kanan"
-          }
-        }
-      }
-    },
     "Running “%@”…": {
       "localizations": {
         "id": {
@@ -2328,16 +2268,6 @@
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
     },
-    "Undock": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lepas dari Tepi"
-          }
-        }
-      }
-    },
     "Unpin Shelf": {
       "localizations": {
         "id": {
@@ -2438,26 +2368,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "⚠️ Goyang butuh %@…"
-          }
-        }
-      }
-    },
-    "✓ Left Edge": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ Tepi Kiri"
-          }
-        }
-      }
-    },
-    "✓ Right Edge": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ Tepi Kanan"
           }
         }
       }
