@@ -4,9 +4,9 @@ The live task list. `PRD.md` says what we're building and what "done" means;
 `design.md` says how it's built and why. `TASKS.md` is the frozen historical
 log of T0.1–T4.6 and is not added to any more.
 
-**Status:** v4.8 + review fixes · 2026-09-17 · branch `feature/foundation` ·
-build clean · 236 tests green · lint clean · a pre-commit hook enforces all
-three · PRD §7.1–§7.5 all met.
+**Status:** v5.0 "Dropsini" · 2026-09-25 · branch `feature/foundation` ·
+build clean · 319 tests green · lint clean · a pre-commit hook enforces all
+three · PRD §7.1–§7.5 all met. See Fase 14 for what 5.0 added.
 
 **Every planned task is done except two, both recorded with reasons below.**
 
@@ -317,6 +317,27 @@ cloud features; the bundle shows they are a much cheaper class.
 - **Screenshot shelf, ignored applications, menu bar icon styles.** Small,
   and none of them changes what the app is for.
 
+## Fase 14 — 5.0: Dropsini ✅
+
+- [x] Renamed to Dropsini (bundle ID, module, URL scheme, docs), with
+      `LegacyMigration` carrying data and settings over — `design.md` §11.1.
+- [x] New app icon and menu bar glyph, drawn in `scripts/icon/`.
+- [x] AirDrop button; Paste Clipboard tile/pill with feedback; Reveal in
+      Finder tile; image dimensions; marquee pill; ⌘A; hover parity.
+- [x] Reorder by drag, rubber-band selection — `design.md` §11.2. Fixed:
+      an item dropped back on its own shelf was added a second time.
+- [x] Toasts carry success/failure/info and no longer clear each other.
+- [x] Light Mode chrome (`ShelfInk`), VoiceOver labels.
+- [x] Resize Image, Markup (system editor).
+- [x] Watched folders, custom actions, excluded apps — `design.md` §11.3.
+- [x] Settings in tabs; menu bar On Screen / Recently Closed.
+- [x] Indonesian localisation — `design.md` §11.4.
+- [x] T13.9, T13.10, T13.11.
+- [ ] **T8.6 / T8.7** still need hands on the mouse: re-record the diagonal
+      shake, and confirm the recognizer feels right in use.
+- [ ] **Try by hand** what tests can't reach: dragging to reorder, the
+      rubber band, Markup's round trip, AirDrop to a phone.
+
 ## Backlog — known, unscheduled
 
 - Dragging one item out of the expanded shelf drags only that item, even
@@ -335,10 +356,12 @@ cloud features; the bundle shows they are a much cheaper class.
 From the teardown (`PRD.md` §10.3), two of these had been underestimated
 rather than decided:
 
-- **Folder monitoring** is a rules engine — begins-with / contains /
-  ends-with / greater-than over file name, extension, size, kind and date,
-  with nested-subfolder and case-sensitivity options. Not a weekend.
-- **Custom scripts / actions** is a scripting host with an output folder.
+- **Folder monitoring's rules engine** — begins-with / contains / ends-with
+  / greater-than over name, extension, size, kind and date, nested
+  subfolders. 5.0 ships the useful core (every new file, top level only)
+  without it.
+- **Custom scripts' output folder** — 5.0 runs commands on the selection
+  and shows what they print; results they write stay where they write them.
 - Everything cloud (Dropover Cloud, S3, Drive, OneDrive, Dropbox, Imgur,
   iCloud links, expiry, presigned URLs, ACLs), licensing, and telemetry stay
   out permanently: this app has no network code and will keep none.

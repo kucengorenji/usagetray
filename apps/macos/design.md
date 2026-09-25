@@ -597,3 +597,70 @@ must report which one, and an algorithm fed by hardware must be tested
 against a recording of that hardware.** Both times the tests were green, they
 were green because they were built from the same assumption the code was
 wrong about.
+
+---
+
+## 11. 5.0 — Dropsini
+
+### 11.1 Renaming without losing anything
+
+A new bundle ID starts from nothing: a fresh defaults domain, and code that
+looks for its data under a new folder name. `LegacyMigration` bridges both
+on the first launch as Dropsini, and it has to run before anything touches
+`~/Library` — it is `AppDelegate`'s first stored property, because stored
+properties initialise in declaration order and `shelfManager`, the next one,
+is what loads the shelves (and creates the new support folder).
+
+Moving the folder isn't enough on its own. `shelves.json` refers to staged
+files by absolute URL, and a restored item whose file isn't where it says is
+dropped at load — so the paths are rewritten, in the form `JSONEncoder`
+writes them (slashes escaped, spaces percent-encoded). If something already
+made the new folder, the old one is merged in without overwriting anything.
+Settings are copied once, never over a value set under the new name.
+
+What can't carry over is a TCC grant: macOS keys those to the bundle ID.
+The existing `DropoverCloneDev` certificate is reused (`build.sh` falls back
+to it), so the one re-grant is the last. `dropoverclone://` is still
+answered so existing Shortcuts keep working.
+
+### 11.2 Reorder and rubber band
+
+The drop is handled in AppKit (§4), so reordering is too: the hosting view
+asks its `ShelfReorderHandling` whether the drag in flight came out of this
+shelf (`ShelfItemDrag.origin`, set when the drag starts). If so it's a
+reorder — no drop-target border, a `.move` cursor, an accent bar at the
+landing place, and on release a `store.move` — and it clears the drag-out
+bookkeeping so the shelf neither hides nor removes anything on mouse up.
+
+The landing place needs the tiles' frames, which only SwiftUI knows. Each
+tile reports its frame in `.global` space through a preference; in a
+hosting view that is the view's own top-left-origin coordinates, which is
+what the drop point is converted into. The grid is lazy, so the index is
+counted from the last *visible* item before the point, not by counting every
+frame before it. Both the index and the rubber band's hit test are pure
+functions (`ShelfGridGeometry`) with their own tests; the gestures around
+them are verified by hand.
+
+### 11.3 Watched folders and custom actions
+
+A directory's file descriptor says only that something changed, so each
+event rescans and diffs against what was there. A file is handed over once
+its size holds still for one interval — the simplest test that catches a
+download or a large copy mid-write — and files that settle together are
+delivered together. Hidden files are skipped (a screenshot is written as one
+and then renamed), as are in-progress download extensions.
+
+Custom actions run in a login shell so the user's own PATH applies. Output
+is collected by readability handlers rather than read to EOF: a command that
+backgrounds something keeps the pipe open after it exits, and a blocking
+read would never return — nor would a timeout implemented after it.
+
+### 11.4 Localisation
+
+The compiler lists every localizable key (`SWIFT_EMIT_LOC_STRINGS`), and
+`Localizable.xcstrings` translates them. The work was making strings
+findable: a `Text` given a `String` variable is verbatim, and a plural built
+by appending "s" can't be translated at all — so display names go through
+`String(localized:)`, toasts take a `LocalizedStringResource`, and each
+plural form is spelled out. A test holds every translation to its source's
+placeholders; a mismatch there is a crash, not a typo.

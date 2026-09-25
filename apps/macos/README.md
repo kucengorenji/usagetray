@@ -116,9 +116,12 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 | Take something out | Drag an item out to Finder/Mail/Slack/a browser. The shelf gets out of the way afterwards — hold **⇧** while dragging to keep it open |
 | Take the whole shelf | Drag the fanned stack on the collapsed card — every item leaves as itself, under its own name. Hold **⌥** to get a zip instead |
 | Move the shelf | Drag the grab bar at the top |
-| Select | Click an item; **⌘-click** toggles one, **⇧-click** selects a range |
+| Select | Click an item; **⌘-click** toggles one, **⇧-click** selects a range, **⌘A** selects everything, or drag a rubber band across the space between items. Click empty space to deselect |
+| Reorder | Drag an item (or a selection) to a new place on its own shelf — an accent bar shows where it lands |
+| Send to your iPhone | Select, then the **AirDrop** button in the expanded header — the AirDrop window opens with exactly those items |
+| Paste | **⌘V**, or the **Paste Clipboard** tile at the end of the grid (a pill on an empty shelf). It says what it added, and dims when there's nothing to paste |
 | Preview | Select something, press **Space** (Quick Look), then **←/→** to step through the shelf |
-| Reveal / Open / Rename / Copy / Move to Folder / Share (AirDrop etc.) | Right-click an item |
+| Reveal / Open / Rename / Copy / Markup / Resize / Convert / Move to Folder / Share | Right-click an item. Hovering a tile shows Extract Text (OCR) and Open |
 | Remove | Hover an item → ✕ (just that one), or right-click → Remove from Shelf (the whole selection, if more than one is selected) |
 | Empty the shelf without closing it | **⌥-click** the ✕ |
 | Open With / Show in Finder / Quick Look / AirDrop / Messages / Share / Add From Clipboard / Copy / Copy to… / Move to… / ZIP / Batch Rename / Copy Path / Get Info / Move to Trash / Clear / Dock / Pin / Rename Shelf / Settings | The ⌄ actions menu, ordered the way Dropover orders it. It acts on the selection if there is one, on the whole shelf otherwise — its labels say which |
@@ -127,7 +130,40 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 | Close a shelf | ✕ (also unpins it) |
 | Quit / Settings / manual toggle | Menu bar icon (left-click toggles the default shelf, right-click for the menu) |
 
-Settings (Menu bar icon → Settings…) covers: Launch at Login, the hotkey combo (click Record, then press the combo you want), the menu bar and notch drop targets, permission status, shake enable/sensitivity, and where items get staged.
+Settings (Menu bar icon → Settings…) has five tabs: **General** (Launch at Login, the hotkey, where items are staged), **Shelves** (hold-a-key, the menu bar and notch targets, where shelves appear and drops go, copy vs move), **Shake** (on/off, sensitivity, permissions, diagnostics), **Automation** (watched folders, custom actions) and **Excluded Apps**.
+
+Dropsini is in English and Indonesian. It follows the system language, or pick one for it alone in System Settings → General → Language & Region → Applications.
+
+## What's new in 5.0
+
+**Dropover Clone is now Dropsini** — a new name, a new icon (a drop landing
+on a shelf) and a menu bar glyph to match. Everything carries over by
+itself on first launch: shelves, staged files, archives and settings, and
+`dropoverclone://` URLs still work. Accessibility and Input Monitoring need
+granting once for the new name — see *Renamed from DropoverClone* above.
+
+On the shelf:
+- **AirDrop button** in the expanded header: select some photos, click, send.
+- **Paste Clipboard** as a tile/pill, with feedback on what it added.
+- **Reorder** by dragging within a shelf; **rubber-band** selection; **⌘A**.
+  Dragging an item back onto its own shelf used to add it a second time.
+- **Reveal in Finder** tile beside a lone file, as in Dropover.
+- Pictures show their **dimensions** ("159 KB • 735×1105").
+- A renamed shelf's name **scrolls** in the collapsed pill when it doesn't fit.
+- **Markup…** (the system editor) and **Resize Image** on pictures.
+- Hover a grid tile for **Extract Text** and **Open**, as in the list.
+- Toasts say when something **failed**, and no longer vanish early.
+- The chrome holds up in **Light Mode**; **VoiceOver** can name every button.
+
+Around it:
+- **Watched folders**: new files in, say, Downloads land on a shelf.
+- **Custom actions**: your own shell commands, run on the selection.
+- **Excluded apps**: no shake/hold-a-key shelves while they're in front.
+- The menu bar lists shelves **On Screen** and **Recently Closed**, newest
+  first, with how long ago.
+- **Indonesian** throughout.
+- Settings in **tabs**; renames and pins saved immediately; faster
+  duplicate detection for pictures; a Release binary half the size.
 
 ## What's new in 4.3
 
@@ -434,20 +470,21 @@ Measured against [Dropover's tips](https://dropoverapp.com/tips) and the feature
 | Pin shelves (Tip #11) | ✅ | Every shelf, pinned or not, is listed in the menu bar and survives a relaunch |
 | Clear a shelf (Tip #13) | ✅ | ⌥-click the ✕ |
 | Quick Look | ✅ | Space, via `QLPreviewPanel`; ←/→ step through the shelf |
-| Built-in file actions | ⚠️ Partial | Open With, Show in Finder, Copy to…, Move to…, ZIP, Batch Rename, Copy Path, Get Info, Move to Trash, OCR, convert image to PNG/JPEG, copy as plain text; image resizing and annotation no |
+| Built-in file actions | ✅ | Open With, Show in Finder, Copy to…, Move to…, ZIP, Batch Rename, Copy Path, Get Info, Move to Trash, OCR, convert image to PNG/JPEG, resize image, Markup (the system editor), copy as plain text |
 | Share to Mail/Messages/AirDrop | ✅ | The system share sheet |
 | Clipboard support | ✅ | Copy / Copy All, ⌘V or the **Paste Clipboard** button into a shelf (end of the grid/list, and on an empty shelf), new shelf from clipboard (menu bar, Shortcuts) |
 | Copy vs. move on drag out (Tip #9) | ✅ | A setting, and ⌘ at drag start inverts it once. A cancelled move leaves the item on the shelf |
 | Dock shelves to a screen edge (Tip #12) | ✅ | Snaps near an edge, retracts, slides back out |
-| Recent shelves, shelf switcher (Tip #7) | ⚠️ Partial | Open shelves are listed in the menu bar, and the last closed one can be reopened; no history beyond that |
-| Watched folders (Tip #6) | ❌ | |
-| Custom scripts / actions (Tip #14) | ❌ | |
+| Recent shelves, shelf switcher (Tip #7) | ✅ | The menu bar lists shelves On Screen and Recently Closed (newest first, with how long ago); any of them reopens with a click |
+| Watched folders (Tip #6) | ✅ | New files land on a shelf once they've finished arriving. No rules engine (filter by name/size/kind) — every new file comes |
+| Custom scripts / actions (Tip #14) | ✅ | Shell commands run on the selection, from ⌄ → Custom Actions |
+| Instant AirDrop | ✅ | A button in the expanded header, for the selection |
 | Terminal + Shortcuts integration (Tips #4, #5) | ⚠️ Partial | `dropsini://` URL scheme, Shortcuts actions and a Services entry; no share extension (needs an Apple Developer team — see `task.md`) |
 | Dropover Cloud, S3/Drive/OneDrive uploads | ❌ | Out of scope — this app never talks to a network |
 | Desktop widgets, Alfred/Raycast extensions | ❌ | |
 | Colour-coded shelves | ✅ | A fixed palette, per shelf; pinning assigns an unused colour automatically, since that is when two shelves share a screen |
 | Drags from Photos / Mail / Safari images (file promises) | ✅ | The promise is claimed and staged before its temporary file goes away |
-| App exclusions, localisation | ❌ | |
+| App exclusions, localisation | ✅ | Settings → Excluded Apps; English and Indonesian |
 
 ## Architecture
 
