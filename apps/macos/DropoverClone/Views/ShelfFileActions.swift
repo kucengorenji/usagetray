@@ -20,7 +20,7 @@ extension ShelfView {
     /// A move rather than a copy, because that is what the menu item says.
     func convertImage(_ item: ShelfItem, to format: InstantActionsService.ImageFormat) {
         guard let converted = InstantActionsService.convert(item, to: format) else {
-            showStatus("Couldn't convert that one")
+            showStatus("Couldn't convert that one", kind: .failure)
             return
         }
         store.add(ShelfItem(url: converted))
@@ -52,7 +52,7 @@ extension ShelfView {
         // drop the row, with nothing left pointing at where it went. Same
         // reasoning as ShelfStore.rename, which already guards this way.
         guard let sourceURL = items.first(where: { $0.id == item.id })?.stagedURL else {
-            showStatus("Still copying — try again in a moment")
+            showStatus("Still copying — try again in a moment", kind: .info)
             return
         }
 
@@ -72,7 +72,7 @@ extension ShelfView {
                 store.remove(item)
                 showStatus("Moved to \(destinationDir.lastPathComponent)")
             } catch {
-                showStatus("Move failed: \(error.localizedDescription)")
+                showStatus("Move failed: \(error.localizedDescription)", kind: .failure)
             }
         }
     }
@@ -107,7 +107,7 @@ extension ShelfView {
     /// is on the shelf, instead of appearing to do nothing.
     func send(via service: NSSharingService.Name, called name: String) {
         guard ShelfActionsService.share(targetURLs, via: service) else {
-            showStatus("\(name) can't take these")
+            showStatus("\(name) can't take these", kind: .failure)
             return
         }
     }
@@ -125,7 +125,7 @@ extension ShelfView {
 
     func getInfo() {
         guard ShelfActionsService.showInfo(for: targetURLs) else {
-            showStatus("Finder wouldn't open Get Info")
+            showStatus("Finder wouldn't open Get Info", kind: .failure)
             return
         }
     }
@@ -136,7 +136,7 @@ extension ShelfView {
         let target = targetItems
         let trashed = ShelfActionsService.moveToTrash(target.compactMap(\.resolvedURL))
         guard trashed > 0 else {
-            showStatus("Couldn't move those to the Trash")
+            showStatus("Couldn't move those to the Trash", kind: .failure)
             return
         }
         for item in target {
@@ -151,7 +151,7 @@ extension ShelfView {
         ShelfActionsService.chooseFolder(prompt: "Copy Here", message: "Choose a folder to copy \(urls.count) file(s) to") { folder in
             guard let folder else { return }
             let copied = ShelfActionsService.copy(urls, into: folder)
-            showStatus(copied == urls.count ? "Copied to \(folder.lastPathComponent)" : "Copied \(copied) of \(urls.count)")
+            showStatus(copied == urls.count ? "Copied to \(folder.lastPathComponent)" : "Copied \(copied) of \(urls.count)", kind: copied == urls.count ? .success : .failure)
         }
     }
 
@@ -169,7 +169,7 @@ extension ShelfView {
                 store.remove(item)
                 moved += 1
             }
-            showStatus(moved == target.count ? "Moved to \(folder.lastPathComponent)" : "Moved \(moved) of \(target.count)")
+            showStatus(moved == target.count ? "Moved to \(folder.lastPathComponent)" : "Moved \(moved) of \(target.count)", kind: moved == target.count ? .success : .failure)
         }
     }
 

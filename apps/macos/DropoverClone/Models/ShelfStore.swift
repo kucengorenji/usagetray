@@ -20,8 +20,10 @@ final class ShelfStore: ObservableObject {
         items = persistence?.load() ?? []
     }
 
-    func add(_ item: ShelfItem) {
-        guard !contains(item) else { return }
+    /// Returns whether it was added — false for something already here.
+    @discardableResult
+    func add(_ item: ShelfItem) -> Bool {
+        guard !contains(item) else { return false }
         items.append(item)
         persist()
 
@@ -32,6 +34,7 @@ final class ShelfStore: ObservableObject {
         if item.type == .file, item.stagedURL == nil {
             stageFileAsync(item)
         }
+        return true
     }
 
     func remove(_ item: ShelfItem) {

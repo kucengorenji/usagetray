@@ -37,6 +37,8 @@ final class ManagedShelf: ObservableObject, Identifiable {
     /// A drag is hovering over this shelf, so the card can say it will land
     /// here. Set from AppKit, since that is where the drop is handled.
     @Published var isDropTargeted = false
+    /// The toast showing along the bottom, if any — see `showStatus`.
+    @Published var status: ShelfStatus?
 
     /// Drops still being loaded into this shelf. `ShelfDropLoader` reads its
     /// providers asynchronously, so between the drop landing and the items
@@ -243,11 +245,24 @@ extension ManagedShelf: ShelfKeyCommandHandling {
         InstantActionsService.shared.copyToPasteboard(items: store.items)
     }
 
+    /// Adds whatever is on the clipboard, and says what came of it — a
+    /// paste that did nothing used to look exactly like one that hadn't
+    /// been noticed.
     func pasteIntoShelf() {
+        guard ShelfPaste.isAvailable(on: .general) else {
+            showStatus("Nothing on the clipboard to add", kind: .info)
+            return
+        }
         ShelfDropLoader.loadItems(from: NSPasteboard.general) { [weak self] items in
             guard let self else { return }
-            for item in items {
-                store.add(item)
+            let added = items.filter { self.store.add($0) }.count
+            switch (items.isEmpty, added) {
+            case (true, _):
+                showStatus("Nothing on the clipboard to add", kind: .info)
+            case (false, 0):
+                showStatus("Already on this shelf", kind: .info)
+            default:
+                showStatus("Added \(added) \(added == 1 ? "item" : "items")")
             }
         }
     }

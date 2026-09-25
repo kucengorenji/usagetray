@@ -20,7 +20,6 @@ struct ShelfView: View {
     /// Also `ShelfManager`'s to do — it owns where shelves sit.
     var onSetDock: (ShelfDock.Edge?) -> Void
 
-    @State private var statusMessage: String?
     @State private var isEditingName = false
 
     init(
@@ -110,8 +109,11 @@ struct ShelfView: View {
             isTargeted: shelf.isDropTargeted
         ))
         .overlay(alignment: .bottom) {
-            if let statusMessage {
-                statusToast(statusMessage)
+            if let status = shelf.status {
+                statusToast(status)
+                    // A new message replaces the old one rather than
+                    // rewriting it in place.
+                    .id(status.id)
             } else if shelf.isReceivingDrop {
                 receivingIndicator
             }
@@ -145,11 +147,11 @@ struct ShelfView: View {
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
-    private func statusToast(_ message: String) -> some View {
+    private func statusToast(_ status: ShelfStatus) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundColor(.green)
-            Text(message)
+            Image(systemName: status.systemImage)
+                .foregroundColor(status.tint)
+            Text(status.message)
                 .font(.system(size: 11))
                 .lineLimit(1)
         }
@@ -338,19 +340,12 @@ struct ShelfView: View {
                 store.add(ShelfItem(url: zipURL))
                 showStatus("Created \(zipURL.lastPathComponent)")
             case let .failure(error):
-                showStatus("Compression error: \(error.localizedDescription)")
+                showStatus("Compression error: \(error.localizedDescription)", kind: .failure)
             }
         }
     }
 
-    func showStatus(_ message: String) {
-        withAnimation {
-            statusMessage = message
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
-            withAnimation {
-                statusMessage = nil
-            }
-        }
+    func showStatus(_ message: String, kind: ShelfStatus.Kind = .success) {
+        shelf.showStatus(message, kind: kind)
     }
 }
