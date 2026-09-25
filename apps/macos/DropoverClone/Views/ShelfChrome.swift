@@ -26,6 +26,8 @@ enum ShelfMetrics {
     /// need to know where a row wraps without hardcoding the number, which
     /// is what made them break every time the card was resized.
     static let gridColumns = 3
+    /// Cells after the items that aren't items: the Paste Clipboard tile.
+    static let trailingTiles = 1
     private static let minimumExpandedHeight: CGFloat = 170
     private static let maximumExpandedHeight: CGFloat = 480
 
@@ -36,8 +38,13 @@ enum ShelfMetrics {
     /// content at the top, which is nothing like the real thing and reads as
     /// a window that failed to lay out. Dropover sizes to its contents, and
     /// a shelf holding two things should look like it holds two things.
+    ///
+    /// The Paste Clipboard tile after the last item takes a cell of its own,
+    /// so it is counted — otherwise a full row pushed it onto a row the
+    /// window hadn't made room for, out of sight below the fold.
     static func expandedSize(itemCount: Int) -> CGSize {
-        let rows = max(1, Int(ceil(Double(itemCount) / Double(gridColumns))))
+        let cells = itemCount > 0 ? itemCount + trailingTiles : 0
+        let rows = max(1, Int(ceil(Double(cells) / Double(gridColumns))))
         let wanted = expandedChrome + CGFloat(rows) * gridRowHeight
         return CGSize(
             width: expandedWidth,

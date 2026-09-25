@@ -233,10 +233,11 @@ final class ExpandedShelfSizingTests: XCTestCase {
     /// Asked in terms of where a row actually wraps, not a number that moves
     /// every time the card is resized — which is what broke this test twice.
     func testARowOfItemsFitsOnOneRow() {
-        let columns = ShelfMetrics.gridColumns
+        // The Paste Clipboard tile shares the last row with the items.
+        let perRow = ShelfMetrics.gridColumns - ShelfMetrics.trailingTiles
         let one = ShelfMetrics.expandedSize(itemCount: 1)
-        let full = ShelfMetrics.expandedSize(itemCount: columns)
-        let overflowing = ShelfMetrics.expandedSize(itemCount: columns + 1)
+        let full = ShelfMetrics.expandedSize(itemCount: perRow)
+        let overflowing = ShelfMetrics.expandedSize(itemCount: perRow + 1)
 
         XCTAssertEqual(one.height, full.height, "a single row is a single row however full it is")
         XCTAssertGreaterThan(overflowing.height, full.height, "one more than fits adds a row")

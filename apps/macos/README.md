@@ -427,7 +427,7 @@ Measured against [Dropover's tips](https://dropoverapp.com/tips) and the feature
 | Quick Look | ✅ | Space, via `QLPreviewPanel`; ←/→ step through the shelf |
 | Built-in file actions | ⚠️ Partial | Open With, Show in Finder, Copy to…, Move to…, ZIP, Batch Rename, Copy Path, Get Info, Move to Trash, OCR, convert image to PNG/JPEG, copy as plain text; image resizing and annotation no |
 | Share to Mail/Messages/AirDrop | ✅ | The system share sheet |
-| Clipboard support | ✅ | Copy / Copy All, ⌘V into a shelf, new shelf from clipboard (menu bar, Shortcuts) |
+| Clipboard support | ✅ | Copy / Copy All, ⌘V or the **Paste Clipboard** button into a shelf (end of the grid/list, and on an empty shelf), new shelf from clipboard (menu bar, Shortcuts) |
 | Copy vs. move on drag out (Tip #9) | ✅ | A setting, and ⌘ at drag start inverts it once. A cancelled move leaves the item on the shelf |
 | Dock shelves to a screen edge (Tip #12) | ✅ | Snaps near an edge, retracts, slides back out |
 | Recent shelves, shelf switcher (Tip #7) | ⚠️ Partial | Open shelves are listed in the menu bar, and the last closed one can be reopened; no history beyond that |

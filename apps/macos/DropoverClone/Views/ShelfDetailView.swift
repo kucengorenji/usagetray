@@ -122,6 +122,7 @@ struct ShelfDetailView: View {
                             ShelfItemTile(item: item, isSelected: shelf.selectedItemIDs.contains(item.id), callbacks: callbacks(item))
                                 .transition(Self.itemArrival)
                         }
+                        ShelfPasteTile(action: actions.onAddFromClipboard)
                     }
                 } else {
                     LazyVStack(spacing: 6) {
@@ -129,6 +130,7 @@ struct ShelfDetailView: View {
                             ShelfItemRow(item: item, isSelected: shelf.selectedItemIDs.contains(item.id), callbacks: callbacks(item))
                                 .transition(Self.itemArrival)
                         }
+                        ShelfPasteRow(action: actions.onAddFromClipboard)
                     }
                 }
             }
@@ -148,6 +150,8 @@ struct ShelfDetailView: View {
             Text("Drop files, links, or text to stage them")
                 .font(.system(size: 12))
                 .foregroundColor(.secondary)
+            ShelfPastePill(action: actions.onAddFromClipboard)
+                .padding(.top, 4)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
