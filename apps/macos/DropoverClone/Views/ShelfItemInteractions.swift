@@ -194,3 +194,44 @@ extension ShelfItem {
         return type.conforms(to: .image)
     }
 }
+
+/// Extract Text and Open — the buttons an item shows on hover, the same in
+/// the grid as in the list. The grid used to offer only ✕, so the quickest
+/// way to OCR a picture depended on which view the shelf was in.
+struct ShelfItemQuickButtons: View {
+    let item: ShelfItem
+    let callbacks: ShelfItemCallbacks
+    let size: CGFloat
+
+    var body: some View {
+        if item.isImageLike {
+            Button(action: runOCR) {
+                Image(systemName: "text.viewfinder")
+                    .font(.system(size: size))
+            }
+            .buttonStyle(ShelfControlStyle())
+            .help("Extract Text (OCR)")
+            .accessibilityLabel("Extract Text")
+        }
+
+        if let url = item.resolvedURL {
+            Button(action: { NSWorkspace.shared.open(url) }) {
+                Image(systemName: "arrow.up.forward.square")
+                    .font(.system(size: size))
+            }
+            .buttonStyle(ShelfControlStyle())
+            .help("Open File")
+            .accessibilityLabel("Open")
+        }
+    }
+
+    private func runOCR() {
+        let image = item.imageContent ?? item.resolvedURL.flatMap { NSImage(contentsOf: $0) }
+        guard let image else { return }
+        InstantActionsService.shared.extractTextFromImage(image: image) { text in
+            if let text {
+                callbacks.onOCR?(text)
+            }
+        }
+    }
+}
