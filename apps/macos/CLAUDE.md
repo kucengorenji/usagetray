@@ -96,6 +96,17 @@ shake/hotkey/drop triggers) → `ShelfManager` (owns every open shelf) →
   `ShelfManager.makeShelf` (a Combine sink on `$isExpanded`), not from inside
   `ShelfView`, keeping AppKit out of the SwiftUI tree.
 
+- **`LegacyMigration` is `AppDelegate`'s first stored property on purpose**
+  — it moves `Application Support/DropoverClone` (and the old defaults
+  domain) to the Dropsini names before `ShelfManager` loads anything. Don't
+  reorder it below `shelfManager`.
+- **User-facing strings must be localizable** — `Text`/`Button` literals,
+  `String(localized:)`, or `LocalizedStringResource` (toasts) — and get an
+  Indonesian entry in `Dropsini/Localizable.xcstrings`. A plain `String`
+  shown in a `Text` is verbatim and never translated.
+- The app icon and menu bar glyph are drawn in code (`scripts/icon/`);
+  change the script and re-render rather than editing the PNGs.
+
 ### Input-handling constraints — each was a real regression, don't undo them
 
 - Shake detector is a **`CGEventTap` on `.commonModes`**, not an `NSEvent`
@@ -130,6 +141,9 @@ shake/hotkey/drop triggers) → `ShelfManager` (owns every open shelf) →
 - `FloatingPanel.isMovableByWindowBackground` is `false` — otherwise dragging a
   row out of the shelf gets read as "move the window". Repositioning goes
   through `WindowDragHandle`.
+- A drag of a shelf's **own** items is a reorder, recognised by
+  `ShelfItemDrag.origin` in `DragReportingHostingView` — not a drop. Treating
+  it as a drop added the item a second time and hid the shelf.
 
 The pure, unit-tested cores: `ShakeGestureRecognizer` (shake algorithm, no
 AppKit), `ShelfItemSummary`, `NotchDropTarget` geometry, `PanelPlacement`.
