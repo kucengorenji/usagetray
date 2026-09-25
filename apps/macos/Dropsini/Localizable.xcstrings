@@ -1,0 +1,2467 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "%@": {
+      "shouldTranslate": false
+    },
+    "%@ Access Needed": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perlu Akses %@"
+          }
+        }
+      }
+    },
+    "%@ can't take these": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ tidak bisa menerima item ini"
+          }
+        }
+      }
+    },
+    "%@, show every item": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, tampilkan semua item"
+          }
+        }
+      }
+    },
+    "%lld chars": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld karakter"
+          }
+        }
+      }
+    },
+    "%lld direction changes": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld kali ganti arah"
+          }
+        }
+      }
+    },
+    "%lld px (longest side)": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld px (sisi terpanjang)"
+          }
+        }
+      }
+    },
+    "%lld samples": {
+      "comment": "Shake Diagnostics is a developer tool and stays in English.",
+      "shouldTranslate": false
+    },
+    "%lld%%": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld%%"
+          }
+        }
+      }
+    },
+    "A new file in one of these lands on a shelf by itself — try Downloads, or where your screenshots go. Files still downloading wait until they're finished.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File baru di salah satu folder ini otomatis masuk ke shelf — coba Downloads, atau folder tempat screenshot kamu tersimpan. File yang masih diunduh ditunggu sampai selesai."
+          }
+        }
+      }
+    },
+    "A shake oscillates in place — short arms, packed tightly in time. A drag travels — long arms, spread out. Nothing here is measured per event, so the same gesture works whatever rate the device reports at.": {
+      "comment": "Shake Diagnostics is a developer tool and stays in English.",
+      "shouldTranslate": false
+    },
+    "Accessibility": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aksesibilitas"
+          }
+        }
+      }
+    },
+    "Add Action…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tambah Aksi…"
+          }
+        }
+      }
+    },
+    "Add App…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tambah App…"
+          }
+        }
+      }
+    },
+    "Add Files to Shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tambah File ke Shelf"
+          }
+        }
+      }
+    },
+    "Add Folder…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tambah Folder…"
+          }
+        }
+      }
+    },
+    "Add From Clipboard": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tambah dari Clipboard"
+          }
+        }
+      }
+    },
+    "Add to a shelf that's on screen": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tambah ke shelf yang sedang tampil"
+          }
+        }
+      }
+    },
+    "Add to the last shelf I used": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tambah ke shelf terakhir yang dipakai"
+          }
+        }
+      }
+    },
+    "Add what's on the clipboard to this shelf (⌘V)": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tambahkan isi clipboard ke shelf ini (⌘V)"
+          }
+        }
+      }
+    },
+    "Added %lld items": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld item ditambahkan"
+          }
+        }
+      }
+    },
+    "Added 1 item": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 item ditambahkan"
+          }
+        }
+      }
+    },
+    "Added the marked-up copy": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salinan hasil Markup ditambahkan"
+          }
+        }
+      }
+    },
+    "Adding…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menambahkan…"
+          }
+        }
+      }
+    },
+    "Adds files to a shelf, following the same rule as a drop: whichever shelf you chose in Settings.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menambahkan file ke shelf dengan aturan yang sama seperti drop: shelf yang kamu pilih di Pengaturan."
+          }
+        }
+      }
+    },
+    "AirDrop": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AirDrop"
+          }
+        }
+      }
+    },
+    "AirDrop %lld %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AirDrop %lld %@"
+          }
+        }
+      }
+    },
+    "All Actions": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semua Aksi"
+          }
+        }
+      }
+    },
+    "Already on this shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sudah ada di shelf ini"
+          }
+        }
+      }
+    },
+    "Already smaller than that": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sudah lebih kecil dari itu"
+          }
+        }
+      }
+    },
+    "Always start a new shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selalu buat shelf baru"
+          }
+        }
+      }
+    },
+    "Applies after restarting Dropsini.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berlaku setelah Dropsini dibuka ulang."
+          }
+        }
+      }
+    },
+    "Automation": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otomasi"
+          }
+        }
+      }
+    },
+    "Batch Rename…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ganti Nama Massal…"
+          }
+        }
+      }
+    },
+    "Blue": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Biru"
+          }
+        }
+      }
+    },
+    "Bottom left corner": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pojok kiri bawah"
+          }
+        }
+      }
+    },
+    "Bottom right corner": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pojok kanan bawah"
+          }
+        }
+      }
+    },
+    "Brings back what was on the last shelf you closed.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mengembalikan isi shelf terakhir yang kamu tutup."
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batal"
+          }
+        }
+      }
+    },
+    "Choose Folder…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pilih Folder…"
+          }
+        }
+      }
+    },
+    "Clear Shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kosongkan Shelf"
+          }
+        }
+      }
+    },
+    "Clear Shelf Items": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kosongkan Isi Shelf"
+          }
+        }
+      }
+    },
+    "Click Record, then press the key combo you want.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klik Rekam, lalu tekan kombinasi tombol yang kamu mau."
+          }
+        }
+      }
+    },
+    "Clock ratio should be ~1.000. It isn't, so every dt the recognizer measures is scaled wrong — and with it every speed, the idle reset and the cooldown.": {
+      "comment": "Shake Diagnostics is a developer tool and stays in English.",
+      "shouldTranslate": false
+    },
+    "Close All Shelves": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutup Semua Shelf"
+          }
+        }
+      }
+    },
+    "Close Shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutup Shelf"
+          }
+        }
+      }
+    },
+    "Close shelf (hold ⌥ to empty it instead)": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutup shelf (tahan ⌥ untuk mengosongkannya)"
+          }
+        }
+      }
+    },
+    "Collapse the shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ciutkan shelf"
+          }
+        }
+      }
+    },
+    "Colour": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warna"
+          }
+        }
+      }
+    },
+    "Command": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perintah"
+          }
+        }
+      }
+    },
+    "Command ⌘": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Command ⌘"
+          }
+        }
+      }
+    },
+    "Compression error: %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gagal mengompres: %@"
+          }
+        }
+      }
+    },
+    "Control ⌃": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Control ⌃"
+          }
+        }
+      }
+    },
+    "Convert Image To": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ubah Format Gambar ke"
+          }
+        }
+      }
+    },
+    "Converted to %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diubah ke %@"
+          }
+        }
+      }
+    },
+    "Copied %lld %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld %@ disalin"
+          }
+        }
+      }
+    },
+    "Copied %lld of %lld": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld dari %lld disalin"
+          }
+        }
+      }
+    },
+    "Copied as plain text": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disalin sebagai teks biasa"
+          }
+        }
+      }
+    },
+    "Copied path": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Path disalin"
+          }
+        }
+      }
+    },
+    "Copied to %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disalin ke %@"
+          }
+        }
+      }
+    },
+    "Copy": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salin"
+          }
+        }
+      }
+    },
+    "Copy %lld %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salin %lld %@"
+          }
+        }
+      }
+    },
+    "Copy Path": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salin Path"
+          }
+        }
+      }
+    },
+    "Copy as Plain Text": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salin sebagai Teks Biasa"
+          }
+        }
+      }
+    },
+    "Copy to…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salin ke…"
+          }
+        }
+      }
+    },
+    "Copy — the item stays on the shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salin — item tetap di shelf"
+          }
+        }
+      }
+    },
+    "Couldn't convert that one": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Item itu tidak bisa diubah formatnya"
+          }
+        }
+      }
+    },
+    "Couldn't move those to the Trash": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak bisa memindahkannya ke Tempat Sampah"
+          }
+        }
+      }
+    },
+    "Couldn't resize that one": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Item itu tidak bisa diubah ukurannya"
+          }
+        }
+      }
+    },
+    "Couldn't run “%@”: %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak bisa menjalankan “%@”: %@"
+          }
+        }
+      }
+    },
+    "Counters": {
+      "comment": "Shake Diagnostics is a developer tool and stays in English.",
+      "shouldTranslate": false
+    },
+    "Create ZIP Archive…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buat Arsip ZIP…"
+          }
+        }
+      }
+    },
+    "Created %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ dibuat"
+          }
+        }
+      }
+    },
+    "Custom Actions": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aksi Kustom"
+          }
+        }
+      }
+    },
+    "Default Application": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aplikasi Bawaan"
+          }
+        }
+      }
+    },
+    "Diagnostics": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnostik"
+          }
+        }
+      }
+    },
+    "Dock to Edge": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tempel ke Tepi"
+          }
+        }
+      }
+    },
+    "Document": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dokumen"
+          }
+        }
+      }
+    },
+    "Documents": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dokumen"
+          }
+        }
+      }
+    },
+    "Don't Open Shelves While Dragging In": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jangan Buka Shelf Saat Men-drag di"
+          }
+        }
+      }
+    },
+    "Double-click to rename": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klik dua kali untuk ganti nama"
+          }
+        }
+      }
+    },
+    "Drag & Drop": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seret & Lepas"
+          }
+        }
+      }
+    },
+    "Drag to move the shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seret untuk memindahkan shelf"
+          }
+        }
+      }
+    },
+    "Drag to take everything out": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seret untuk mengeluarkan semuanya"
+          }
+        }
+      }
+    },
+    "Drag to take everything out — hold ⌥ for a zip instead": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seret untuk mengeluarkan semuanya — tahan ⌥ untuk jadi zip"
+          }
+        }
+      }
+    },
+    "Dragging Out": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menyeret Keluar"
+          }
+        }
+      }
+    },
+    "Dragging an item out": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saat item diseret keluar"
+          }
+        }
+      }
+    },
+    "Drop files, links, or text to stage them": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lepaskan file, link, atau teks di sini"
+          }
+        }
+      }
+    },
+    "Drop it here": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lepas di sini"
+          }
+        }
+      }
+    },
+    "Drop on the Menu Bar Icon": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lepas di Ikon Menu Bar"
+          }
+        }
+      }
+    },
+    "Drop on the Notch": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lepas di Notch"
+          }
+        }
+      }
+    },
+    "Dropped files go to": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File yang dilepas masuk ke"
+          }
+        }
+      }
+    },
+    "Dropsini Settings": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pengaturan Dropsini"
+          }
+        }
+      }
+    },
+    "Dropsini listens for the shake gesture in the background, which macOS only allows once Accessibility access is granted.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dropsini mendengarkan gerakan goyang di latar belakang, dan macOS baru mengizinkannya setelah akses Aksesibilitas diberikan."
+          }
+        }
+      }
+    },
+    "Dropsini v%@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dropsini v%@"
+          }
+        }
+      }
+    },
+    "Edit": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ubah"
+          }
+        }
+      }
+    },
+    "Empty": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kosong"
+          }
+        }
+      }
+    },
+    "Every stage between launch and a shelf appearing, with live counters. Start here when shake does nothing.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Setiap tahap dari app dibuka sampai shelf muncul, dengan penghitung langsung. Mulai dari sini kalau goyang tidak berfungsi."
+          }
+        }
+      }
+    },
+    "Excluded Apps": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Dikecualikan"
+          }
+        }
+      }
+    },
+    "Extract Text": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ambil Teks"
+          }
+        }
+      }
+    },
+    "Extract Text (OCR)": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ambil Teks (OCR)"
+          }
+        }
+      }
+    },
+    "File": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File"
+          }
+        }
+      }
+    },
+    "Files": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File"
+          }
+        }
+      }
+    },
+    "Finder wouldn't open Get Info": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder tidak mau membuka Get Info"
+          }
+        }
+      }
+    },
+    "First blocked stage: %@. %@": {
+      "comment": "Shake Diagnostics is a developer tool and stays in English.",
+      "shouldTranslate": false
+    },
+    "For example:  open -a \"Preview\" \"$@\"   or   imageoptim \"$@\"": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contoh:  open -a \"Preview\" \"$@\"   atau   imageoptim \"$@\""
+          }
+        }
+      }
+    },
+    "General": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Umum"
+          }
+        }
+      }
+    },
+    "Get Files from Current Shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ambil File dari Shelf Saat Ini"
+          }
+        }
+      }
+    },
+    "Get Info": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get Info"
+          }
+        }
+      }
+    },
+    "Grant it in System Settings — no relaunch needed.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berikan di Pengaturan Sistem — tidak perlu membuka ulang app."
+          }
+        }
+      }
+    },
+    "Granted": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diizinkan"
+          }
+        }
+      }
+    },
+    "Grant…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izinkan…"
+          }
+        }
+      }
+    },
+    "Green": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hijau"
+          }
+        }
+      }
+    },
+    "Grid view": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilan grid"
+          }
+        }
+      }
+    },
+    "Hold a Key While Dragging": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tahan Tombol Saat Menyeret"
+          }
+        }
+      }
+    },
+    "Hold a file and perform the gesture, then stop. Label it honestly — half the value of the corpus is that each trace says what it is.": {
+      "comment": "Shake Diagnostics is a developer tool and stays in English.",
+      "shouldTranslate": false
+    },
+    "Hold it for a moment mid-drag and a shelf opens. Unlike shake this recognises no gesture at all, so it keeps working when shake doesn't.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tahan sebentar saat sedang menyeret dan shelf akan terbuka. Berbeda dengan goyang, ini tidak mengenali gerakan apa pun, jadi tetap jalan saat goyang tidak."
+          }
+        }
+      }
+    },
+    "Hold ⌘ while you start a drag to do the opposite just that once. Hold ⇧ to keep the shelf open afterwards.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tahan ⌘ saat mulai menyeret untuk melakukan kebalikannya sekali itu saja. Tahan ⇧ agar shelf tetap terbuka setelahnya."
+          }
+        }
+      }
+    },
+    "Hotkey": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hotkey"
+          }
+        }
+      }
+    },
+    "Image": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gambar"
+          }
+        }
+      }
+    },
+    "Images": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gambar"
+          }
+        }
+      }
+    },
+    "Input Monitoring": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pemantauan Input"
+          }
+        }
+      }
+    },
+    "Item": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Item"
+          }
+        }
+      }
+    },
+    "Items": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Item"
+          }
+        }
+      }
+    },
+    "Keeps everything you're collecting together.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semua yang sedang kamu kumpulkan tetap di satu tempat."
+          }
+        }
+      }
+    },
+    "Key": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tombol"
+          }
+        }
+      }
+    },
+    "Later": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nanti"
+          }
+        }
+      }
+    },
+    "Launch at Login": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka saat Login"
+          }
+        }
+      }
+    },
+    "Left Edge": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tepi Kiri"
+          }
+        }
+      }
+    },
+    "Left edge": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tepi kiri"
+          }
+        }
+      }
+    },
+    "Link": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link"
+          }
+        }
+      }
+    },
+    "Links": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link"
+          }
+        }
+      }
+    },
+    "List view": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilan daftar"
+          }
+        }
+      }
+    },
+    "Markup isn't available for that one": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markup tidak tersedia untuk item itu"
+          }
+        }
+      }
+    },
+    "Markup…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markup…"
+          }
+        }
+      }
+    },
+    "Messages": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pesan"
+          }
+        }
+      }
+    },
+    "Middle of the screen": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tengah layar"
+          }
+        }
+      }
+    },
+    "Missing": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum diizinkan"
+          }
+        }
+      }
+    },
+    "Move failed: %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gagal memindahkan: %@"
+          }
+        }
+      }
+    },
+    "Move shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pindahkan shelf"
+          }
+        }
+      }
+    },
+    "Move to Folder…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pindahkan ke Folder…"
+          }
+        }
+      }
+    },
+    "Move to New Shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pindahkan ke Shelf Baru"
+          }
+        }
+      }
+    },
+    "Move to Trash": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pindahkan ke Tempat Sampah"
+          }
+        }
+      }
+    },
+    "Move to…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pindahkan ke…"
+          }
+        }
+      }
+    },
+    "Move — the item leaves the shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pindahkan — item keluar dari shelf"
+          }
+        }
+      }
+    },
+    "Moved %lld of %lld": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld dari %lld dipindahkan"
+          }
+        }
+      }
+    },
+    "Moved %lld to the Trash": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld dipindahkan ke Tempat Sampah"
+          }
+        }
+      }
+    },
+    "Moved to %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dipindahkan ke %@"
+          }
+        }
+      }
+    },
+    "Name": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nama"
+          }
+        }
+      }
+    },
+    "Name, as it appears in the menu": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nama, seperti yang muncul di menu"
+          }
+        }
+      }
+    },
+    "Nearest Edge": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tepi Terdekat"
+          }
+        }
+      }
+    },
+    "New Custom Action": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aksi Kustom Baru"
+          }
+        }
+      }
+    },
+    "New Shelf From Clipboard": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf Baru dari Clipboard"
+          }
+        }
+      }
+    },
+    "New Shelf from Clipboard": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf Baru dari Clipboard"
+          }
+        }
+      }
+    },
+    "New in %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baru di %@"
+          }
+        }
+      }
+    },
+    "No actions yet.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum ada aksi."
+          }
+        }
+      }
+    },
+    "No apps excluded.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum ada app yang dikecualikan."
+          }
+        }
+      }
+    },
+    "No colour": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tanpa warna"
+          }
+        }
+      }
+    },
+    "No folders yet.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum ada folder."
+          }
+        }
+      }
+    },
+    "Nothing on the clipboard to add": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak ada yang bisa ditambahkan dari clipboard"
+          }
+        }
+      }
+    },
+    "On Screen": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Di Layar"
+          }
+        }
+      }
+    },
+    "One shelf per drop. Tidy for separate errands, easy to lose track of.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Satu shelf per drop. Rapi untuk urusan terpisah, tapi mudah terlupa."
+          }
+        }
+      }
+    },
+    "Only joins a shelf you can actually see; otherwise starts one.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hanya masuk ke shelf yang terlihat; kalau tidak ada, buat yang baru."
+          }
+        }
+      }
+    },
+    "Open": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka"
+          }
+        }
+      }
+    },
+    "Open File": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka File"
+          }
+        }
+      }
+    },
+    "Open System Settings": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka Pengaturan Sistem"
+          }
+        }
+      }
+    },
+    "Open With": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka Dengan"
+          }
+        }
+      }
+    },
+    "Opens a shelf holding whatever is on the clipboard.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Membuka shelf berisi apa pun yang ada di clipboard."
+          }
+        }
+      }
+    },
+    "Option ⌥": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Option ⌥"
+          }
+        }
+      }
+    },
+    "Orange": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oranye"
+          }
+        }
+      }
+    },
+    "Paste Clipboard": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tempel Clipboard"
+          }
+        }
+      }
+    },
+    "Permissions": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izin"
+          }
+        }
+      }
+    },
+    "Pin Shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sematkan Shelf"
+          }
+        }
+      }
+    },
+    "Pink": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merah Muda"
+          }
+        }
+      }
+    },
+    "Pipeline": {
+      "comment": "Shake Diagnostics is a developer tool and stays in English.",
+      "shouldTranslate": false
+    },
+    "Press keys… (Esc to cancel)": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tekan tombol… (Esc untuk batal)"
+          }
+        }
+      }
+    },
+    "Purple": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ungu"
+          }
+        }
+      }
+    },
+    "Quick Look": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Look"
+          }
+        }
+      }
+    },
+    "Quit Dropsini": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keluar dari Dropsini"
+          }
+        }
+      }
+    },
+    "Recently Closed": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baru Ditutup"
+          }
+        }
+      }
+    },
+    "Record": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rekam"
+          }
+        }
+      }
+    },
+    "Record while shaking": {
+      "comment": "Shake Diagnostics is a developer tool and stays in English.",
+      "shouldTranslate": false
+    },
+    "Recording \"%@\"": {
+      "comment": "Shake Diagnostics is a developer tool and stays in English.",
+      "shouldTranslate": false
+    },
+    "Remove": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hapus"
+          }
+        }
+      }
+    },
+    "Remove from Shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hapus dari Shelf"
+          }
+        }
+      }
+    },
+    "Remove from shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hapus dari shelf"
+          }
+        }
+      }
+    },
+    "Rename": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ganti Nama"
+          }
+        }
+      }
+    },
+    "Rename %lld files": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ganti nama %lld file"
+          }
+        }
+      }
+    },
+    "Rename 1 file": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ganti nama 1 file"
+          }
+        }
+      }
+    },
+    "Rename Shelf…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ganti Nama Shelf…"
+          }
+        }
+      }
+    },
+    "Renamed %lld files": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld file diganti namanya"
+          }
+        }
+      }
+    },
+    "Renamed 1 file": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 file diganti namanya"
+          }
+        }
+      }
+    },
+    "Rename…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ganti Nama…"
+          }
+        }
+      }
+    },
+    "Reopen Last Closed Shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka Lagi Shelf Terakhir"
+          }
+        }
+      }
+    },
+    "Reopen Last Shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka Lagi Shelf Terakhir"
+          }
+        }
+      }
+    },
+    "Reset counters": {
+      "comment": "Shake Diagnostics is a developer tool and stays in English.",
+      "shouldTranslate": false
+    },
+    "Resize Image": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ubah Ukuran Gambar"
+          }
+        }
+      }
+    },
+    "Resized to %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ukuran diubah ke %@"
+          }
+        }
+      }
+    },
+    "Returns the files on the shelf you last used, so another action can take them.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mengembalikan file di shelf terakhir yang dipakai, supaya bisa diteruskan ke aksi lain."
+          }
+        }
+      }
+    },
+    "Reveal": {
+      "comment": "Shake Diagnostics is a developer tool and stays in English.",
+      "shouldTranslate": false
+    },
+    "Reveal in Finder": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilkan di Finder"
+          }
+        }
+      }
+    },
+    "Right Edge": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tepi Kanan"
+          }
+        }
+      }
+    },
+    "Right edge": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tepi kanan"
+          }
+        }
+      }
+    },
+    "Running “%@”…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menjalankan “%@”…"
+          }
+        }
+      }
+    },
+    "Runs on every mouse-drag event, so leave it off unless you're diagnosing something. Shake is a mid-drag gesture — hold a file while you shake, or nothing reaches the detector at all.": {
+      "comment": "Shake Diagnostics is a developer tool and stays in English.",
+      "shouldTranslate": false
+    },
+    "Save": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simpan"
+          }
+        }
+      }
+    },
+    "Selected: %lld %@ · %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dipilih: %lld %@ · %@"
+          }
+        }
+      }
+    },
+    "Sensitivity": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sensitivitas"
+          }
+        }
+      }
+    },
+    "Settings…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pengaturan…"
+          }
+        }
+      }
+    },
+    "Shake": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goyang"
+          }
+        }
+      }
+    },
+    "Shake Diagnostics…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnostik Goyang…"
+          }
+        }
+      }
+    },
+    "Shake Gesture": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerakan Goyang"
+          }
+        }
+      }
+    },
+    "Shake to Summon Shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goyang untuk Memanggil Shelf"
+          }
+        }
+      }
+    },
+    "Shake while you're dragging something. Waving the cursor on its own won't open a shelf.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goyangkan saat sedang menyeret sesuatu. Menggerakkan kursor saja tidak akan membuka shelf."
+          }
+        }
+      }
+    },
+    "Shaking and holding a key mid-drag do nothing while one of these apps is in front — handy in a design tool or a game, where the cursor moves fast on purpose. The hotkey, the menu bar icon and the notch still work everywhere.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Goyang dan tahan tombol saat menyeret tidak berpengaruh selama salah satu app ini ada di depan — berguna di app desain atau game, yang kursornya memang bergerak cepat. Hotkey, ikon menu bar, dan notch tetap berfungsi di mana saja."
+          }
+        }
+      }
+    },
+    "Share…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bagikan…"
+          }
+        }
+      }
+    },
+    "Shelf Activation": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memunculkan Shelf"
+          }
+        }
+      }
+    },
+    "Shelf actions": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aksi shelf"
+          }
+        }
+      }
+    },
+    "Shelf emptied": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf dikosongkan"
+          }
+        }
+      }
+    },
+    "Shelf name": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nama shelf"
+          }
+        }
+      }
+    },
+    "Shell commands of your own, in the ⌄ menu under Custom Actions. They run on the selection (or the whole shelf) in a login shell: \"$@\" is the files, and so is $DROPSINI_FILES, one per line. The first line a command prints is shown on the shelf.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perintah shell buatanmu sendiri, di menu ⌄ bagian Aksi Kustom. Dijalankan pada item terpilih (atau seluruh shelf) di login shell: \"$@\" berisi file-filenya, begitu juga $DROPSINI_FILES, satu per baris. Baris pertama yang dicetak perintah ditampilkan di shelf."
+          }
+        }
+      }
+    },
+    "Shelves": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf"
+          }
+        }
+      }
+    },
+    "Shelves appear": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf muncul di"
+          }
+        }
+      }
+    },
+    "Shift ⇧": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shift ⇧"
+          }
+        }
+      }
+    },
+    "Show every item": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilkan semua item"
+          }
+        }
+      }
+    },
+    "Show in Finder": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilkan di Finder"
+          }
+        }
+      }
+    },
+    "Show this file in Finder": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilkan file ini di Finder"
+          }
+        }
+      }
+    },
+    "Show/Hide Shelf (%@)": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilkan/Sembunyikan Shelf (%@)"
+          }
+        }
+      }
+    },
+    "Show/Hide Shelf — ⚠️ %@ is taken": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilkan/Sembunyikan Shelf — ⚠️ %@ sudah dipakai"
+          }
+        }
+      }
+    },
+    "Snippet": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuplikan"
+          }
+        }
+      }
+    },
+    "Snippets": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuplikan"
+          }
+        }
+      }
+    },
+    "Staging Location": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokasi Penyimpanan"
+          }
+        }
+      }
+    },
+    "Start recording": {
+      "comment": "Shake Diagnostics is a developer tool and stays in English.",
+      "shouldTranslate": false
+    },
+    "Still copying — try again in a moment": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masih menyalin — coba lagi sebentar"
+          }
+        }
+      }
+    },
+    "Stop and save": {
+      "comment": "Shake Diagnostics is a developer tool and stays in English.",
+      "shouldTranslate": false
+    },
+    "Text extracted & copied!": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teks diambil & disalin!"
+          }
+        }
+      }
+    },
+    "The shake gesture also needs Input Monitoring access — a separate permission from Accessibility — to actually receive mouse movement in the background.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerakan goyang juga butuh akses Pemantauan Input — izin yang terpisah dari Aksesibilitas — agar benar-benar menerima gerakan mouse di latar belakang."
+          }
+        }
+      }
+    },
+    "The shake gesture needs both — it's a CGEventTap, which stays silently inert while either is missing. The hotkey needs neither.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerakan goyang butuh keduanya — ia berupa CGEventTap, yang diam saja tanpa pesan selama salah satunya belum ada. Hotkey tidak butuh keduanya."
+          }
+        }
+      }
+    },
+    "This Shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf Ini"
+          }
+        }
+      }
+    },
+    "Thresholds a sample is measured against": {
+      "comment": "Shake Diagnostics is a developer tool and stays in English.",
+      "shouldTranslate": false
+    },
+    "Top left corner": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pojok kiri atas"
+          }
+        }
+      }
+    },
+    "Top right corner": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pojok kanan atas"
+          }
+        }
+      }
+    },
+    "Trace capture": {
+      "comment": "Shake Diagnostics is a developer tool and stays in English.",
+      "shouldTranslate": false
+    },
+    "Undock": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lepas dari Tepi"
+          }
+        }
+      }
+    },
+    "Unpin Shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lepas Sematan Shelf"
+          }
+        }
+      }
+    },
+    "Watched Folders": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder yang Dipantau"
+          }
+        }
+      }
+    },
+    "What is this gesture? e.g. brisk shake": {
+      "comment": "Shake Diagnostics is a developer tool and stays in English.",
+      "shouldTranslate": false
+    },
+    "Wherever I'm working": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Di mana pun saya sedang bekerja"
+          }
+        }
+      }
+    },
+    "While a shelf is focused: ⌘C copy · ⌘V paste · ⌘⌫ clear · Space preview · Esc close": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saat shelf aktif: ⌘C salin · ⌘V tempel · ⌘⌫ kosongkan · Spasi pratinjau · Esc tutup"
+          }
+        }
+      }
+    },
+    "Yellow": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuning"
+          }
+        }
+      }
+    },
+    "empty": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "kosong"
+          }
+        }
+      }
+    },
+    "“%@” failed (exit %d)": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” gagal (exit %d)"
+          }
+        }
+      }
+    },
+    "“%@” finished": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” selesai"
+          }
+        }
+      }
+    },
+    "“%@” took too long and was stopped": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” terlalu lama dan dihentikan"
+          }
+        }
+      }
+    },
+    "⚠️ Shake needs %@…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⚠️ Goyang butuh %@…"
+          }
+        }
+      }
+    },
+    "✓ Left Edge": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "✓ Tepi Kiri"
+          }
+        }
+      }
+    },
+    "✓ Right Edge": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "✓ Tepi Kanan"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

@@ -112,7 +112,7 @@ struct ShelfCollapsedView: View {
             // and since the stack centres its children on the *widest* one,
             // that shifted the icon sideways every time a drag arrived. The
             // box is constant now; only the letters inside it change.
-            Text(isDropTargeted ? "Drop it here" : "Drag & Drop")
+            Text(isDropTargeted ? LocalizedStringKey("Drop it here") : LocalizedStringKey("Drag & Drop"))
                 .font(.system(size: 12, weight: .medium))
                 .foregroundColor(isDropTargeted ? .accentColor : .secondary.opacity(0.8))
                 .lineLimit(1)

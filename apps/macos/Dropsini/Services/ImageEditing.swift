@@ -17,8 +17,8 @@ enum ImageResize: Hashable, Identifiable {
 
     var displayName: String {
         switch self {
-        case let .scale(factor): "\(Int((factor * 100).rounded()))%"
-        case let .longestSide(pixels): "\(pixels) px (longest side)"
+        case let .scale(factor): String(localized: "\(Int((factor * 100).rounded()))%")
+        case let .longestSide(pixels): String(localized: "\(pixels) px (longest side)")
         }
     }
 

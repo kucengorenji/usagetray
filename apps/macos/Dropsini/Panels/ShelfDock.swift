@@ -20,8 +20,8 @@ enum ShelfDock {
 
         var displayName: String {
             switch self {
-            case .left: "Left edge"
-            case .right: "Right edge"
+            case .left: String(localized: "Left edge")
+            case .right: String(localized: "Right edge")
             }
         }
     }

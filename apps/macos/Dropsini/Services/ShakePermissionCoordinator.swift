@@ -121,8 +121,8 @@ final class ShakePermissionCoordinator {
         alert.alertStyle = .informational
         alert.messageText = permission.onboardingTitle
         alert.informativeText = permission.onboardingMessage
-        alert.addButton(withTitle: "Open System Settings")
-        alert.addButton(withTitle: "Later")
+        alert.addButton(withTitle: String(localized: "Open System Settings"))
+        alert.addButton(withTitle: String(localized: "Later"))
 
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else {

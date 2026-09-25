@@ -168,7 +168,7 @@ struct ShelfItem: Identifiable, Hashable, Codable {
     var fileSizeDescription: String {
         guard let size = sizeInBytes else {
             if let text = textContent {
-                return "\(text.count) chars"
+                return String(localized: "\(text.count) chars")
             }
             return ""
         }

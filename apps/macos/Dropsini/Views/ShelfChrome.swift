@@ -201,7 +201,7 @@ struct ShelfControlStyle: ButtonStyle {
 /// One of the shelf's round chrome buttons.
 struct CircleGhostButton: View {
     let systemName: String
-    let help: String
+    let help: LocalizedStringKey
     let action: () -> Void
 
     @State private var isHovered = false

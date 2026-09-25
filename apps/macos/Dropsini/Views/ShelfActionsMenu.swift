@@ -60,7 +60,9 @@ struct ShelfActionTarget {
     }
 
     var noun: String {
-        areAllFiles ? (count == 1 ? "File" : "Files") : (count == 1 ? "Item" : "Items")
+        areAllFiles
+            ? (count == 1 ? String(localized: "File") : String(localized: "Files"))
+            : (count == 1 ? String(localized: "Item") : String(localized: "Items"))
     }
 }
 

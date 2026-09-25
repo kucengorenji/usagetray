@@ -27,13 +27,13 @@ enum ShelfColour: String, CaseIterable, Identifiable, Codable {
 
     var displayName: String {
         switch self {
-        case .graphite: "No colour"
-        case .blue: "Blue"
-        case .green: "Green"
-        case .yellow: "Yellow"
-        case .orange: "Orange"
-        case .pink: "Pink"
-        case .purple: "Purple"
+        case .graphite: String(localized: "No colour")
+        case .blue: String(localized: "Blue")
+        case .green: String(localized: "Green")
+        case .yellow: String(localized: "Yellow")
+        case .orange: String(localized: "Orange")
+        case .pink: String(localized: "Pink")
+        case .purple: String(localized: "Purple")
         }
     }
 

@@ -354,7 +354,7 @@ struct ShelfView: View {
         }
     }
 
-    func showStatus(_ message: String, kind: ShelfStatus.Kind = .success) {
+    func showStatus(_ message: LocalizedStringResource, kind: ShelfStatus.Kind = .success) {
         shelf.showStatus(message, kind: kind)
     }
 }

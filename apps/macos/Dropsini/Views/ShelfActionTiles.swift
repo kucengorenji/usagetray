@@ -8,9 +8,9 @@ import SwiftUI
 /// Three shapes of the same button, one per place it sits: a tile in the
 /// grid, a row in the list, and a pill in the empty collapsed card.
 struct ShelfTileAction {
-    let title: String
+    let title: LocalizedStringKey
     let systemImage: String
-    let help: String
+    let help: LocalizedStringKey
     /// Asked when the button appears and when the pointer arrives; false
     /// dims it. It stays clickable — clicking says why nothing happened.
     var isAvailable: () -> Bool = { true }

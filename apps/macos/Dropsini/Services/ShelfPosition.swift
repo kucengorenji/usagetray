@@ -21,12 +21,12 @@ enum ShelfPosition: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .nearCursor: "Wherever I'm working"
-        case .topLeft: "Top left corner"
-        case .topRight: "Top right corner"
-        case .bottomLeft: "Bottom left corner"
-        case .bottomRight: "Bottom right corner"
-        case .centre: "Middle of the screen"
+        case .nearCursor: String(localized: "Wherever I'm working")
+        case .topLeft: String(localized: "Top left corner")
+        case .topRight: String(localized: "Top right corner")
+        case .bottomLeft: String(localized: "Bottom left corner")
+        case .bottomRight: String(localized: "Bottom right corner")
+        case .centre: String(localized: "Middle of the screen")
         }
     }
 

@@ -8,7 +8,7 @@ import Foundation
 enum ShelfItemSummary {
     /// e.g. "11 Images", "1 Document", "4 Items", "Empty".
     static func title(for items: [ShelfItem]) -> String {
-        guard !items.isEmpty else { return "Empty" }
+        guard !items.isEmpty else { return String(localized: "Empty") }
         return "\(items.count) \(noun(for: items, plural: items.count != 1))"
     }
 
@@ -19,7 +19,7 @@ enum ShelfItemSummary {
         guard !selected.isEmpty else {
             return sizeDescription(of: items)
         }
-        return "Selected: \(selected.count) \(noun(for: selected, plural: selected.count != 1)) · \(sizeDescription(of: selected))"
+        return String(localized: "Selected: \(selected.count) \(noun(for: selected, plural: selected.count != 1)) · \(sizeDescription(of: selected))")
     }
 
     /// The noun for a homogeneous set of items, falling back to the generic
@@ -27,14 +27,20 @@ enum ShelfItemSummary {
     /// Documents" would be wrong.
     static func noun(for items: [ShelfItem], plural: Bool) -> String {
         let types = Set(items.map(\.type))
-        let singular = switch types.count == 1 ? types.first : nil {
-        case .image: "Image"
-        case .file: "Document"
-        case .url: "Link"
-        case .text: "Snippet"
-        case nil: "Item"
+        // Each form spelled out rather than built with a trailing "s", so a
+        // language that doesn't pluralise that way can still say it.
+        return switch (types.count == 1 ? types.first : nil, plural) {
+        case (.image, false): String(localized: "Image")
+        case (.image, true): String(localized: "Images")
+        case (.file, false): String(localized: "Document")
+        case (.file, true): String(localized: "Documents")
+        case (.url, false): String(localized: "Link")
+        case (.url, true): String(localized: "Links")
+        case (.text, false): String(localized: "Snippet")
+        case (.text, true): String(localized: "Snippets")
+        case (nil, false): String(localized: "Item")
+        case (nil, true): String(localized: "Items")
         }
-        return plural ? singular + "s" : singular
     }
 
     /// The line under a single item: its size, and for a picture its

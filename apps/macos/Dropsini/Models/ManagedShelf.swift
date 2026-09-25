@@ -273,7 +273,7 @@ extension ManagedShelf: ShelfKeyCommandHandling {
             case (false, 0):
                 showStatus("Already on this shelf", kind: .info)
             default:
-                showStatus("Added \(added) \(added == 1 ? "item" : "items")")
+                showStatus(added == 1 ? "Added 1 item" : "Added \(added) items")
             }
         }
     }

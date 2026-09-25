@@ -22,17 +22,17 @@ enum DropDestination: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .lastActive: "Add to the last shelf I used"
-        case .visible: "Add to a shelf that's on screen"
-        case .newEachTime: "Always start a new shelf"
+        case .lastActive: String(localized: "Add to the last shelf I used")
+        case .visible: String(localized: "Add to a shelf that's on screen")
+        case .newEachTime: String(localized: "Always start a new shelf")
         }
     }
 
     var explanation: String {
         switch self {
-        case .lastActive: "Keeps everything you're collecting together."
-        case .visible: "Only joins a shelf you can actually see; otherwise starts one."
-        case .newEachTime: "One shelf per drop. Tidy for separate errands, easy to lose track of."
+        case .lastActive: String(localized: "Keeps everything you're collecting together.")
+        case .visible: String(localized: "Only joins a shelf you can actually see; otherwise starts one.")
+        case .newEachTime: String(localized: "One shelf per drop. Tidy for separate errands, easy to lose track of.")
         }
     }
 }

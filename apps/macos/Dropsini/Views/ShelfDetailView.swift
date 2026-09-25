@@ -104,13 +104,13 @@ struct ShelfDetailView: View {
     /// macOS doesn't let an app choose the receiving device, so the last
     /// step — picking the phone — is always the system's AirDrop window.
     private var airDropButton: some View {
-        let help = target.isEmpty ? "AirDrop" : "AirDrop \(target.count) \(target.noun.lowercased())"
+        let help: LocalizedStringKey = target.isEmpty ? "AirDrop" : "AirDrop \(target.count) \(target.noun.lowercased())"
         return CircleGhostButton(systemName: "dot.radiowaves.up.forward", help: help, action: actions.onAirDrop)
             .disabled(target.isEmpty)
             .opacity(target.isEmpty ? 0.4 : 1)
     }
 
-    private func viewModeButton(_ mode: ShelfViewMode, systemName: String, help: String) -> some View {
+    private func viewModeButton(_ mode: ShelfViewMode, systemName: String, help: LocalizedStringKey) -> some View {
         Button { shelf.viewMode = mode } label: {
             // Same chrome as every other corner control, plus a lit ring
             // when it is the mode in use. Selected reads as *lit*, not as
