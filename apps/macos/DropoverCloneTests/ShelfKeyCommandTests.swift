@@ -53,6 +53,17 @@ final class ShelfKeyCommandTests: XCTestCase {
         XCTAssertEqual(shelf.store.items.first?.textContent, "pasted in")
     }
 
+    func testSelectAllSelectsEveryItem() {
+        let shelf = makeShelf()
+        shelf.store.clear()
+        shelf.store.add(ShelfItem(text: "one"))
+        shelf.store.add(ShelfItem(text: "two"))
+
+        shelf.selectAll()
+
+        XCTAssertEqual(shelf.selectedItemIDs, Set(shelf.store.items.map(\.id)))
+    }
+
     func testClearingEmptiesTheShelf() {
         let shelf = makeShelf()
         shelf.store.add(ShelfItem(text: "one"))

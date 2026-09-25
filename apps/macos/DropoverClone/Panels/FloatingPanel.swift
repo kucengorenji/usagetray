@@ -22,6 +22,8 @@ protocol ShelfKeyCommandHandling: AnyObject {
     func clearContents()
     /// ← and → step through what is on the shelf, the way they do in Finder.
     func moveSelection(by offset: Int)
+    /// ⌘A, as in every other list on the Mac.
+    func selectAll()
 }
 
 /// QLPreviewPanelDataSource/Delegate conformance and its @objc members have
@@ -374,6 +376,9 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
             return true
         case "v":
             handler.pasteIntoShelf()
+            return true
+        case "a":
+            handler.selectAll()
             return true
         default:
             return false
