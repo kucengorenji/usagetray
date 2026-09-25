@@ -664,3 +664,26 @@ by appending "s" can't be translated at all — so display names go through
 `String(localized:)`, toasts take a `LocalizedStringResource`, and each
 plural form is spelled out. A test holds every translation to its source's
 placeholders; a mismatch there is a crash, not a typo.
+
+### 11.5 Liquid Glass
+
+On macOS 26+ the shelf's backdrop is `NSGlassEffectView` instead of the HUD
+`NSVisualEffectView`. Three things came with it:
+
+- `ShelfGlass`'s sheen and lit edge are switched off — they were an
+  imitation of what Liquid Glass draws for real, and on top of it they
+  double into a visible border. A shelf's colour goes into the glass as its
+  `tintColor`, with a 1pt line of it kept for identification.
+- A faint scrim (`ShelfInk.recessed(0.22)`) sits between glass and content.
+  Liquid Glass is much clearer than the HUD material and the shelf's text is
+  light; over a white window it would wash out.
+- The glass sits inside a `PassThroughView` that declines every hit test.
+  It is a real subview of the hosting view, and interactive glass handles
+  the mouse — without that, a press on the card's empty space could stop
+  reaching SwiftUI, taking the rubber band and click-to-deselect with it.
+
+Settings → General → Appearance turns it off; the views rebuild on the
+switch (`.id`), since the two backdrops are different kinds of view.
+Offscreen snapshots can't show real glass (it samples the screen), so this
+look is judged on the running app.
+

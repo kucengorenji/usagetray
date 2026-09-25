@@ -130,7 +130,7 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 | Close a shelf | ✕ (also unpins it) |
 | Quit / Settings / manual toggle | Menu bar icon (left-click toggles the default shelf, right-click for the menu) |
 
-Settings (Menu bar icon → Settings…) has five tabs: **General** (Launch at Login, the hotkey, where items are staged), **Shelves** (hold-a-key, the menu bar and notch targets, where shelves appear and drops go, copy vs move), **Shake** (on/off, sensitivity, permissions, diagnostics), **Automation** (watched folders, custom actions) and **Excluded Apps**.
+Settings (Menu bar icon → Settings…) has five tabs: **General** (Launch at Login, Liquid Glass or classic, the hotkey, where items are staged), **Shelves** (hold-a-key, the menu bar and notch targets, where shelves appear and drops go, copy vs move), **Shake** (on/off, sensitivity, permissions, diagnostics), **Automation** (watched folders, custom actions) and **Excluded Apps**.
 
 Dropsini is in English and Indonesian. It follows the system language, or pick one for it alone in System Settings → General → Language & Region → Applications.
 
@@ -154,6 +154,8 @@ On the shelf:
 - Hover a grid tile for **Extract Text** and **Open**, as in the list.
 - Toasts say when something **failed**, and no longer vanish early.
 - The chrome holds up in **Light Mode**; **VoiceOver** can name every button.
+- **Liquid Glass** shelves on macOS 26 and later (Settings → General →
+  Appearance switches back to the classic look).
 
 Around it:
 - **Watched folders**: new files in, say, Downloads land on a shelf.

@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @State private var launchAtLoginEnabled = LaunchAtLogin.isEnabled
     @State private var launchAtLoginError: String?
+    @AppStorage(VisualEffectBackground.preferenceKey) private var prefersLiquidGlass = true
 
     @State private var shakeEnabled = AppPreferences.shakeEnabled
     @State private var modifierTriggerEnabled = AppPreferences.modifierTriggerEnabled
@@ -35,6 +36,18 @@ struct SettingsView: View {
                         Text(launchAtLoginError)
                             .font(.caption)
                             .foregroundColor(.red)
+                    }
+                }
+
+                // Only offered where it exists; earlier systems have the
+                // classic look and nothing to choose between.
+                if VisualEffectBackground.liquidGlassAvailable {
+                    Section("Appearance") {
+                        Toggle("Liquid Glass Shelves", isOn: $prefersLiquidGlass)
+                        Text("Shelves in the system's Liquid Glass. Turn it off for the darker, denser classic look.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
 

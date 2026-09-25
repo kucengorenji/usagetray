@@ -19,6 +19,12 @@ struct ShelfView: View {
     var onMoveToNewShelf: ([ShelfItem]) -> Void
 
     @State private var isEditingName = false
+    @AppStorage(VisualEffectBackground.preferenceKey) private var prefersLiquidGlass = true
+
+    /// Liquid Glass on a system that has it, unless Settings turned it off.
+    private var isLiquidGlass: Bool {
+        prefersLiquidGlass && VisualEffectBackground.liquidGlassAvailable
+    }
 
     init(
         shelf: ManagedShelf,
@@ -97,12 +103,33 @@ struct ShelfView: View {
         // systems animating the same dimension on different curves is what
         // made expanding look like the content sliding inside its frame.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(VisualEffectBackground(cornerRadius: cornerRadius))
+        .background(
+            ZStack {
+                VisualEffectBackground(
+                    cornerRadius: cornerRadius,
+                    tint: shelf.colour.isTinted ? NSColor(shelf.colour.tint) : nil,
+                    prefersLiquidGlass: isLiquidGlass
+                )
+                // Rebuilt, not updated, when the setting flips: the two
+                // looks are different kinds of view.
+                .id(isLiquidGlass)
+
+                // Liquid Glass is far clearer than the HUD material, and
+                // the shelf's text and controls are light — over a white
+                // window they would wash out. A faint scrim keeps them
+                // legible without hiding the glass.
+                if isLiquidGlass {
+                    ShelfInk.recessed(0.22)
+                        .allowsHitTesting(false)
+                }
+            }
+        )
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .modifier(ShelfGlass(
             cornerRadius: cornerRadius,
             tint: shelf.colour.isTinted ? shelf.colour.tint : nil,
-            isTargeted: shelf.isDropTargeted
+            isTargeted: shelf.isDropTargeted,
+            isLiquidGlass: isLiquidGlass
         ))
         .overlay(alignment: .bottom) {
             if let status = shelf.status {

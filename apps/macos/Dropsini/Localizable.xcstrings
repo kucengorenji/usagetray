@@ -292,6 +292,16 @@
         }
       }
     },
+    "Appearance": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilan"
+          }
+        }
+      }
+    },
     "Applies after restarting Dropsini.": {
       "localizations": {
         "id": {
@@ -1248,6 +1258,16 @@
         }
       }
     },
+    "Liquid Glass Shelves": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf Liquid Glass"
+          }
+        }
+      }
+    },
     "List view": {
       "localizations": {
         "id": {
@@ -2088,6 +2108,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Shelf muncul di"
+          }
+        }
+      }
+    },
+    "Shelves in the system's Liquid Glass. Turn it off for the darker, denser classic look.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf memakai Liquid Glass bawaan sistem. Matikan untuk tampilan klasik yang lebih gelap dan pekat."
           }
         }
       }

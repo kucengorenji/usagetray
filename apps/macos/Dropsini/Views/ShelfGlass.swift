@@ -14,19 +14,23 @@ struct ShelfGlass: ViewModifier {
     /// True while a drag is over the shelf — the one state that outlines it
     /// outright, because it has to be unmistakable.
     let isTargeted: Bool
+    /// Liquid Glass lights its own edge and refracts what's behind it; the
+    /// sheen and lit edge below are an imitation of exactly that, and drawn
+    /// on top of the real thing they double it into a visible border.
+    var isLiquidGlass = false
 
     func body(content: Content) -> some View {
         content
             // A faint sheen *through* the pane, brightest at the top. Glass
             // is lit, and light falls off; a flat fill reads as plastic.
-            .overlay(shape.fill(sheen).allowsHitTesting(false))
+            .overlay(shape.fill(sheen).opacity(isLiquidGlass ? 0 : 1).allowsHitTesting(false))
             // Light caught along the top edge and lost by the middle.
             //
             // This used to be a half-point stroke of near-white all the way
             // round, blended plusLighter — which is a drawn border on a dark
             // rectangle, and was the single clearest tell next to the real
             // thing. Real glass has no outline; it has a lit edge.
-            .overlay(shape.strokeBorder(edgeLight, lineWidth: 0.75).allowsHitTesting(false))
+            .overlay(shape.strokeBorder(edgeLight, lineWidth: 0.75).opacity(isLiquidGlass ? 0 : 1).allowsHitTesting(false))
             .overlay(shape.strokeBorder(outline, lineWidth: outlineWidth).allowsHitTesting(false))
             .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, y: shadowOffset)
     }
@@ -61,16 +65,22 @@ struct ShelfGlass: ViewModifier {
     /// is a drawn border, and this is a tenth of that.
     private var outline: Color {
         if isTargeted { return .accentColor }
+        // On Liquid Glass the colour is in the glass itself; a thin line of
+        // it keeps a pinned shelf identifiable against a busy desktop.
+        if isLiquidGlass { return tint?.opacity(0.7) ?? .clear }
         return tint ?? ShelfInk.raised(0.12)
     }
 
     private var outlineWidth: CGFloat {
         if isTargeted { return 2.5 }
+        if isLiquidGlass { return 1 }
         return tint == nil ? 0.5 : 2
     }
 
+    /// Lighter on Liquid Glass, which is brighter and carries its own depth.
     private var shadowOpacity: Double {
-        isTargeted ? 0.42 : 0.28
+        let base = isTargeted ? 0.42 : 0.28
+        return isLiquidGlass ? base * 0.7 : base
     }
 
     private var shadowRadius: CGFloat {
