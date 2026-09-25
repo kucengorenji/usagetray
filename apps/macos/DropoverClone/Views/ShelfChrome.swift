@@ -287,12 +287,17 @@ struct ShelfSummaryPill: View {
     let title: String
     let action: () -> Void
 
+    /// What fits in the collapsed card beside the chevron, with the card's
+    /// rounded corners still clear of the pill.
+    private static let maxTitleWidth: CGFloat = 96
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Text(title)
-                    .font(.system(size: 12, weight: .medium))
-                    .lineLimit(1)
+                // Scrolls when it doesn't fit, as Dropover's does — a
+                // shelf's name is easily longer than a 156pt card, and an
+                // ellipsis hid exactly the part that told shelves apart.
+                MarqueeText(text: title, font: .system(size: 12, weight: .medium), maxWidth: Self.maxTitleWidth)
                     // The label changes as items land ("2 Images" → "3
                     // Images"). It used to be given a new identity on every
                     // change, so SwiftUI replaced the whole pill and slid the

@@ -83,7 +83,7 @@ struct ShelfCollapsedView: View {
                 ShelfPastePill(action: actions.onAddFromClipboard)
                     .padding(.bottom, 11)
             } else {
-                ShelfSummaryPill(title: ShelfItemSummary.title(for: items)) {
+                ShelfSummaryPill(title: shelf.hasCustomName ? shelf.name : ShelfItemSummary.title(for: items)) {
                     shelf.isExpanded = true
                 }
                 .padding(.bottom, 11)
