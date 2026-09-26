@@ -18,21 +18,39 @@ struct ShelfGlass: ViewModifier {
     /// sheen and lit edge below are an imitation of exactly that, and drawn
     /// on top of the real thing they double it into a visible border.
     var isLiquidGlass = false
+    /// Where the card is inside the content this modifies, when that
+    /// content is larger than the card — `ShelfView` draws its card as a
+    /// mask moving over a still backdrop, and the lighting follows the mask.
+    var card: CGRect?
 
     func body(content: Content) -> some View {
         content
             // A faint sheen *through* the pane, brightest at the top. Glass
             // is lit, and light falls off; a flat fill reads as plastic.
-            .overlay(shape.fill(sheen).opacity(isLiquidGlass ? 0 : 1).allowsHitTesting(false))
+            .overlay(alignment: .topLeading) { placed(shape.fill(sheen).opacity(isLiquidGlass ? 0 : 1)) }
             // Light caught along the top edge and lost by the middle.
             //
             // This used to be a half-point stroke of near-white all the way
             // round, blended plusLighter — which is a drawn border on a dark
             // rectangle, and was the single clearest tell next to the real
             // thing. Real glass has no outline; it has a lit edge.
-            .overlay(shape.strokeBorder(edgeLight, lineWidth: 0.75).opacity(isLiquidGlass ? 0 : 1).allowsHitTesting(false))
-            .overlay(shape.strokeBorder(outline, lineWidth: outlineWidth).allowsHitTesting(false))
+            .overlay(alignment: .topLeading) { placed(shape.strokeBorder(edgeLight, lineWidth: 0.75).opacity(isLiquidGlass ? 0 : 1)) }
+            .overlay(alignment: .topLeading) { placed(shape.strokeBorder(outline, lineWidth: outlineWidth)) }
             .shadow(color: .black.opacity(shadowOpacity), radius: shadowRadius, y: shadowOffset)
+    }
+
+    /// A lighting layer at the card's place, or filling the content when no
+    /// place is given.
+    @ViewBuilder
+    private func placed(_ layer: some View) -> some View {
+        if let card {
+            layer
+                .frame(width: card.width, height: card.height)
+                .offset(x: card.minX, y: card.minY)
+                .allowsHitTesting(false)
+        } else {
+            layer.allowsHitTesting(false)
+        }
     }
 
     private var shape: RoundedRectangle {

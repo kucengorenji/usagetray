@@ -109,7 +109,7 @@ enum CustomActions {
     }
 
     private static func firstLine(_ data: Data) -> String {
-        String(decoding: data, as: UTF8.self)
+        (String(bytes: data, encoding: .utf8) ?? "")
             .split(whereSeparator: \.isNewline)
             .first
             .map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""

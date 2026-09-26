@@ -218,7 +218,7 @@ struct ShelfDetailView: View {
                 DragGesture(minimumDistance: 4, coordinateSpace: .global)
                     .onChanged { value in
                         // ⌘ or ⇧ adds to what was already selected.
-                        let base = bandBase ?? (NSEvent.modifierFlags.intersection([.command, .shift]).isEmpty ? [] : shelf.selectedItemIDs)
+                        let base = bandBase ?? (NSEvent.modifierFlags.isDisjoint(with: [.command, .shift]) ? [] : shelf.selectedItemIDs)
                         bandBase = base
                         let rect = CGRect(
                             x: min(value.startLocation.x, value.location.x),

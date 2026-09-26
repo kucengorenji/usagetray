@@ -64,21 +64,86 @@ struct ShelfView: View {
         "\(shelf.isExpanded)-\(shelf.colour.rawValue)-\(shelf.isDropTargeted)"
     }
 
-    /// Places the card in its window: inside the margin, normally, or
-    /// wherever `ManagedShelf.animateCard(to:)` has pinned it while it
-    /// changes size. Moved only by that spring, never by the window.
+    /// Arriving: the card grows the last few percent into place while the
+    /// window fades up. Here rather than as a window resize, which laid the
+    /// content out again at every size on the way.
+    @State private var isArriving = false
+
+    /// The card in its window.
+    ///
+    /// At rest the card fills the window inside its shadow margin. While it
+    /// changes size (`ManagedShelf.animateCard`), three layers each do one
+    /// thing and nothing that is an `NSView` changes size:
+    ///
+    /// - the **backdrop** is laid out once, at the canvas that holds the card
+    ///   before and after, and stays still;
+    /// - the **contents** are laid out once at their final size and only
+    ///   translate with the card's top edge;
+    /// - the **card** is a rounded mask whose frame the spring moves — it
+    ///   reveals or hides the still backdrop and contents.
     var body: some View {
         GeometryReader { window in
             let pad = ShelfMetrics.shadowPadding
-            let frame = shelf.cardFrameInWindow ?? CGRect(
+            let rest = CGRect(
                 x: pad, y: pad,
                 width: max(window.size.width - pad * 2, 0),
                 height: max(window.size.height - pad * 2, 0)
             )
-            card
-                .frame(width: frame.width, height: frame.height)
-                .position(x: frame.midX, y: frame.midY)
+            let card = shelf.cardFrameInWindow ?? rest
+            let canvas = shelf.cardCanvasInWindow ?? card
+
+            ZStack(alignment: .topLeading) {
+                backdrop
+                    .frame(width: canvas.width, height: canvas.height)
+                    .offset(x: canvas.minX, y: canvas.minY)
+
+                states(card: card)
+                    // Centred on the card and hung from its top edge; only
+                    // translated as the card moves, never laid out again.
+                    .frame(width: window.size.width, height: window.size.height, alignment: .top)
+                    .offset(x: card.midX - window.size.width / 2, y: card.minY)
+            }
+            .frame(width: window.size.width, height: window.size.height, alignment: .topLeading)
+            .mask(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .frame(width: card.width, height: card.height)
+                    .offset(x: card.minX, y: card.minY)
+            }
+            .modifier(ShelfGlass(
+                cornerRadius: cornerRadius,
+                tint: shelf.colour.isTinted ? shelf.colour.tint : nil,
+                isTargeted: shelf.isDropTargeted,
+                isLiquidGlass: isLiquidGlass,
+                card: card
+            ))
+            .overlay(alignment: .topLeading) {
+                toasts
+                    .frame(width: card.width, height: card.height, alignment: .bottom)
+                    .offset(x: card.minX, y: card.minY)
+            }
+            // The corners change on the same spring as the card's frame.
+            .animation(Motion.shelfResize, value: shelf.isExpanded)
+            .animation(Motion.smooth, value: shelf.isReceivingDrop)
+            .scaleEffect(
+                isArriving ? Motion.appearScale : 1,
+                anchor: UnitPoint(
+                    x: window.size.width > 0 ? card.midX / window.size.width : 0.5,
+                    y: window.size.height > 0 ? card.minY / window.size.height : 0
+                )
+            )
         }
+        .onChange(of: shelf.arrivals) { _ in
+            guard !Motion.isReduced else { return }
+            isArriving = true
+            DispatchQueue.main.async {
+                withAnimation(Motion.bouncy) { isArriving = false }
+            }
+        }
+        // The drop itself is handled in AppKit, on the panel's hosting view
+        // (see DragReportingHostingView): a drag out of a browser or Photos
+        // is a file promise, and the item providers SwiftUI's `.onDrop`
+        // hands over cannot claim one.
+        // Esc is handled by FloatingPanel.cancelOperation(_:).
     }
 
     /// Mid-transition, each state is laid out at its own final size and the
@@ -109,10 +174,35 @@ struct ShelfView: View {
         )
     }
 
-    private var card: some View {
-        Group {
+    /// The glass, laid out at the canvas — which at rest is the card.
+    private var backdrop: some View {
+        ZStack {
+            VisualEffectBackground(
+                cornerRadius: cornerRadius,
+                tint: shelf.colour.isTinted ? NSColor(shelf.colour.tint) : nil,
+                prefersLiquidGlass: isLiquidGlass
+            )
+            // Rebuilt, not updated, when the setting flips: the two
+            // looks are different kinds of view.
+            .id(isLiquidGlass)
+
+            // Liquid Glass is far clearer than the HUD material, and the
+            // shelf's text and controls are light — over a white window they
+            // would wash out. A faint scrim keeps them legible without
+            // hiding the glass.
+            if isLiquidGlass {
+                ShelfInk.recessed(0.22)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    /// The collapsed card or the detail view — at the card's size when at
+    /// rest, at their own final size mid-transition.
+    private func states(card: CGRect) -> some View {
+        ZStack(alignment: .top) {
             if shelf.isExpanded {
-                let size = ShelfMetrics.size(expanded: true, itemCount: items.count)
+                let size = isResizing ? ShelfMetrics.size(expanded: true, itemCount: items.count) : card.size
                 ShelfDetailView(
                     shelf: shelf,
                     items: items,
@@ -122,9 +212,10 @@ struct ShelfView: View {
                     isEditingName: $isEditingName,
                     callbacks: callbacks(for:)
                 )
-                .frame(width: isResizing ? size.width : nil, height: isResizing ? size.height : nil)
+                .frame(width: size.width, height: size.height)
                 .transition(Self.stateTransition(scale: 0.9, arrivingAfter: 0.06))
             } else {
+                let size = isResizing ? ShelfMetrics.collapsedSize : card.size
                 ShelfCollapsedView(
                     shelf: shelf,
                     items: items,
@@ -137,70 +228,25 @@ struct ShelfView: View {
                     // the shelf, which isn't what that gesture means.
                     onDragStarted: noteDragStarted
                 )
-                .frame(
-                    width: isResizing ? ShelfMetrics.collapsedSize.width : nil,
-                    height: isResizing ? ShelfMetrics.collapsedSize.height : nil
-                )
+                .frame(width: size.width, height: size.height)
                 // Later than the detail view arrives: collapsing, the card
                 // is still shrinking, and the pile should land into a card
                 // that has nearly reached its size.
                 .transition(Self.stateTransition(scale: 1.12, arrivingAfter: 0.1))
             }
         }
-        // Pinned to the top centre, where the card grows from: the content
-        // stays put while the card opens around and below it. The zero
-        // minimums matter — without them a frame whose content is larger
-        // than it takes the content's size, and the card jumped straight to
-        // full width instead of revealing what it holds.
-        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
-        .background(
-            ZStack {
-                VisualEffectBackground(
-                    cornerRadius: cornerRadius,
-                    tint: shelf.colour.isTinted ? NSColor(shelf.colour.tint) : nil,
-                    prefersLiquidGlass: isLiquidGlass
-                )
-                // Rebuilt, not updated, when the setting flips: the two
-                // looks are different kinds of view.
-                .id(isLiquidGlass)
+    }
 
-                // Liquid Glass is far clearer than the HUD material, and
-                // the shelf's text and controls are light — over a white
-                // window they would wash out. A faint scrim keeps them
-                // legible without hiding the glass.
-                if isLiquidGlass {
-                    ShelfInk.recessed(0.22)
-                        .allowsHitTesting(false)
-                }
-            }
-        )
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        .modifier(ShelfGlass(
-            cornerRadius: cornerRadius,
-            tint: shelf.colour.isTinted ? shelf.colour.tint : nil,
-            isTargeted: shelf.isDropTargeted,
-            isLiquidGlass: isLiquidGlass
-        ))
-        // The corners change on the same spring as the size, and the states
-        // cross over within it; the frame itself is animated by
-        // `animateCard`, outside this.
-        .animation(Motion.shelfResize, value: shelf.isExpanded)
-        .overlay(alignment: .bottom) {
-            if let status = shelf.status {
-                statusToast(status)
-                    // A new message replaces the old one rather than
-                    // rewriting it in place.
-                    .id(status.id)
-            } else if shelf.isReceivingDrop {
-                receivingIndicator
-            }
+    @ViewBuilder
+    private var toasts: some View {
+        if let status = shelf.status {
+            statusToast(status)
+                // A new message replaces the old one rather than
+                // rewriting it in place.
+                .id(status.id)
+        } else if shelf.isReceivingDrop {
+            receivingIndicator
         }
-        .animation(Motion.smooth, value: shelf.isReceivingDrop)
-        // The drop itself is handled in AppKit, on the panel's hosting view
-        // (see DragReportingHostingView): a drag out of a browser or Photos
-        // is a file promise, and the item providers SwiftUI's `.onDrop`
-        // hands over cannot claim one.
-        // Esc is handled by FloatingPanel.cancelOperation(_:).
     }
 
     /// Shown while a drop is still being read. Loading is asynchronous, and

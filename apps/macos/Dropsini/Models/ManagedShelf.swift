@@ -36,6 +36,12 @@ final class ManagedShelf: ObservableObject, Identifiable {
     /// inside its margin, which is always, except mid-transition. See
     /// `animateCard(to:)`.
     @Published var cardFrameInWindow: CGRect?
+    /// Where the backdrop is laid out mid-transition: the card before and
+    /// after, together. Still while the card's frame moves over it.
+    @Published var cardCanvasInWindow: CGRect?
+    /// Bumped each time the panel comes on screen, so the card can play its
+    /// arrival — in SwiftUI, rather than by resizing the window.
+    @Published var arrivals = 0
     /// The size change in flight, so a newer one can supersede it.
     var cardTransition: UUID?
 
@@ -164,6 +170,7 @@ final class ManagedShelf: ObservableObject, Identifiable {
         panel.onDragEnded = { [weak self] operation in
             self?.finishDragOut(operation: operation)
         }
+        panel.onArrive = { [weak self] in self?.arrivals += 1 }
         panel.reorderHandler = self
         panel.quickLookProvider = self
         panel.keyCommandHandler = self
