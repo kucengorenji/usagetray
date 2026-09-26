@@ -259,26 +259,23 @@ struct ShelfView: View {
             Text("Adding…")
                 .font(.system(size: 11))
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(Capsule().fill(.thickMaterial))
-        .padding(.bottom, 10)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .modifier(ToastChrome(isCollapsed: !shelf.isExpanded))
     }
 
     private func statusToast(_ status: ShelfStatus) -> some View {
-        HStack(spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: status.systemImage)
                 .foregroundColor(status.tint)
             Text(status.message)
                 .font(.system(size: 11))
-                .lineLimit(1)
+                // Two lines rather than an ellipsis: the collapsed card is
+                // narrow, and "Nothing on the clipboard to add" is the kind
+                // of message that matters in full.
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(Capsule().fill(.thickMaterial))
-        .padding(.bottom, 10)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .modifier(ToastChrome(isCollapsed: !shelf.isExpanded))
     }
 
     // MARK: - Wiring
@@ -473,5 +470,39 @@ struct ShelfView: View {
 
     func showStatus(_ message: LocalizedStringResource, kind: ShelfStatus.Kind = .success) {
         shelf.showStatus(message, kind: kind)
+    }
+}
+
+/// Where a toast sits and how it looks.
+///
+/// On the collapsed card it floats **above** the summary pill, not over it:
+/// sat at the bottom edge, a toast covered the very button that opens the
+/// shelf for three seconds after every paste — the moment you'd want to
+/// open it and see what arrived. On the open shelf there is no pill, and it
+/// keeps to the bottom edge.
+///
+/// It never takes a click: whatever is under it stays usable.
+private struct ToastChrome: ViewModifier {
+    let isCollapsed: Bool
+
+    /// Clears the collapsed card's pill: its 11pt bottom margin, its own
+    /// height, and a little air.
+    private static let aboveCollapsedPill: CGFloat = 48
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.thickMaterial))
+            .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+            .padding(.horizontal, 10)
+            .padding(.bottom, isCollapsed ? Self.aboveCollapsedPill : 10)
+            .allowsHitTesting(false)
+            .transition(
+                .asymmetric(
+                    insertion: .offset(y: 6).combined(with: .opacity).combined(with: .scale(scale: 0.96, anchor: .bottom)),
+                    removal: .opacity
+                )
+            )
     }
 }
