@@ -10,6 +10,9 @@ struct ShelfDetailView: View {
     let target: ShelfActionTarget
     @Binding var isEditingName: Bool
     @State private var hoveredMode: ShelfViewMode?
+    /// The items' own height, measured — so a scroller appears only when
+    /// they don't fit.
+    @State private var contentHeight: CGFloat = 0
     @FocusState private var nameFieldFocused: Bool
     /// The rubber band being drawn, in global coordinates.
     @State private var band: CGRect?
@@ -188,6 +191,13 @@ struct ShelfDetailView: View {
                     }
                 }
                 .padding(10)
+                // How tall the items actually are, before the minimum height
+                // below stretches them to fill the view.
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: ContentHeightKey.self, value: proxy.size.height)
+                    }
+                )
                 // Things dropped somewhere should look like they landed, and
                 // things removed shouldn't leave a hole that snaps shut.
                 .animation(Motion.items, value: items.map(\.id))
@@ -197,10 +207,23 @@ struct ShelfDetailView: View {
                 .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .top)
                 .background(selectionSurface)
             }
+            // A scroller only where there is something to scroll to, and
+            // never mid-resize. macOS flashes an overlay scroller whenever a
+            // scroll view's content or size changes, so every open, close,
+            // arrival and zip showed one for a moment over a shelf that
+            // didn't scroll at all. Nothing to scroll also means no elastic
+            // bounce under a trackpad swipe.
+            .scrollIndicators(showsScroller(in: viewport.size.height) ? .automatic : .never)
+            .scrollDisabled(contentHeight <= viewport.size.height + 0.5)
         }
+        .onPreferenceChange(ContentHeightKey.self) { contentHeight = $0 }
         .onPreferenceChange(ShelfItemFramesKey.self) { shelf.itemFrames = $0 }
         .overlay(rubberBand)
         .animation(Motion.snappy, value: shelf.reorderInsertionIndex)
+    }
+
+    private func showsScroller(in viewportHeight: CGFloat) -> Bool {
+        shelf.cardFrameInWindow == nil && contentHeight > viewportHeight + 0.5
     }
 
     // MARK: - Rubber-band selection
@@ -297,5 +320,13 @@ struct ShelfDetailView: View {
                 .padding(.top, 4)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// The height of the detail view's items, before they are stretched to fill.
+private struct ContentHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
