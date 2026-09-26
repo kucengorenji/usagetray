@@ -279,8 +279,40 @@ extension ManagedShelf: ShelfKeyCommandHandling {
         }
     }
 
+    /// Empties the shelf — every way of clearing one comes here.
+    ///
+    /// An open shelf is swept rather than wiped: items leave one after
+    /// another from the end back, each shrinking away, and the card closes
+    /// up behind them. Everything vanishing in one frame read as the shelf
+    /// failing to draw, not as it being emptied. Past the first few the
+    /// rest go together; they are mostly off screen anyway.
     func clearContents() {
-        store.clear()
+        let items = store.items
+        guard !items.isEmpty else { return }
+        selectedItemIDs.removeAll()
+        lastSelectedItemID = nil
+
+        guard isExpanded, items.count > 1, !Motion.isReduced else {
+            withAnimation(Motion.items) { store.clear() }
+            return
+        }
+
+        let swept = Array(items.reversed().prefix(Motion.maxStaggeredClears))
+        for (step, item) in swept.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(step) * Motion.clearStagger) { [weak self] in
+                withAnimation(Motion.items) { self?.store.remove(item) }
+            }
+        }
+        // Only what was here when the clear began: something dropped on
+        // the shelf while it was being swept stays.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Double(swept.count) * Motion.clearStagger) { [weak self] in
+            guard let self else { return }
+            withAnimation(Motion.items) {
+                for item in items where self.store.items.contains(where: { $0.id == item.id }) {
+                    self.store.remove(item)
+                }
+            }
+        }
     }
 
     func selectAll() {

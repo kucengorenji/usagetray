@@ -7,6 +7,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// Stored properties initialise in order, so this runs ahead of
     /// `shelfManager`, which is what loads them.
     private let legacyDataMigrated: Void = LegacyMigration.runOnce
+
+    /// The one instance, for the parts of the app that need it and have no
+    /// other way to reach it.
+    ///
+    /// Not `NSApp.delegate as? AppDelegate`: under SwiftUI's
+    /// `@NSApplicationDelegateAdaptor`, `NSApp.delegate` is SwiftUI's own
+    /// forwarding object, so that cast is always nil — which is how the
+    /// shelf's Settings… item and every Shortcuts action silently did
+    /// nothing.
+    private(set) weak static var shared: AppDelegate?
+
+    override init() {
+        super.init()
+        Self.shared = self
+    }
+
     var statusItem: NSStatusItem?
     let shelfManager = ShelfManager()
     private var shakeDetectorStarted = false
@@ -374,7 +390,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func clearShelfItems() {
-        shelfManager.shelfToReopen?.store.clear()
+        shelfManager.shelfToReopen?.clearContents()
     }
 
     /// Manages its own NSWindow rather than relying on SwiftUI's Settings

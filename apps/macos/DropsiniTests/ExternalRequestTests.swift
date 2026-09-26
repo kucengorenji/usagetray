@@ -36,3 +36,14 @@ final class ExternalRequestTests: XCTestCase {
         XCTAssertEqual(action("dropoverclone://clipboard"), .clipboard)
     }
 }
+
+/// The shelf's Settings… item and every Shortcuts action reach the app
+/// through `AppDelegate.shared`. `NSApp.delegate as? AppDelegate` — what
+/// they used — is always nil under SwiftUI's delegate adaptor.
+final class AppDelegateReachTests: XCTestCase {
+    @MainActor
+    func testTheAppDelegateCanBeReached() {
+        XCTAssertNotNil(AppDelegate.shared)
+        XCTAssertNotNil(ShelfIntentBridge.delegate)
+    }
+}

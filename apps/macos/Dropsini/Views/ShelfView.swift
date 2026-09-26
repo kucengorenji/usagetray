@@ -93,11 +93,19 @@ struct ShelfView: View {
     /// later, so the two are never both half-there over the middle of the
     /// resize — which read as a double exposure rather than as one shelf
     /// opening.
-    private static func stateTransition(arrivingAfter delay: Double) -> AnyTransition {
+    ///
+    /// And each state moves the way the card does. Opening, the small card's
+    /// contents grow on past their size as they go, and the detail view
+    /// grows into place; closing, the detail view shrinks away and the pile
+    /// settles down from slightly large. Both anchored at the top centre,
+    /// where the card grows from — so it reads as one shelf getting bigger
+    /// or smaller, not as one view being swapped for another.
+    private static func stateTransition(scale: CGFloat, arrivingAfter delay: Double) -> AnyTransition {
         guard !Motion.isReduced else { return .identity }
+        let movement = AnyTransition.scale(scale: scale, anchor: .top).combined(with: .opacity)
         return .asymmetric(
-            insertion: .opacity.animation(.easeOut(duration: 0.22).delay(delay)),
-            removal: .opacity.animation(.easeOut(duration: 0.1))
+            insertion: movement.animation(.spring(response: 0.34, dampingFraction: 0.86).delay(delay)),
+            removal: movement.animation(.easeOut(duration: 0.14))
         )
     }
 
@@ -115,7 +123,7 @@ struct ShelfView: View {
                     callbacks: callbacks(for:)
                 )
                 .frame(width: isResizing ? size.width : nil, height: isResizing ? size.height : nil)
-                .transition(Self.stateTransition(arrivingAfter: 0.08))
+                .transition(Self.stateTransition(scale: 0.9, arrivingAfter: 0.06))
             } else {
                 ShelfCollapsedView(
                     shelf: shelf,
@@ -136,7 +144,7 @@ struct ShelfView: View {
                 // Later than the detail view arrives: collapsing, the card
                 // is still shrinking, and the pile should land into a card
                 // that has nearly reached its size.
-                .transition(Self.stateTransition(arrivingAfter: 0.14))
+                .transition(Self.stateTransition(scale: 1.12, arrivingAfter: 0.1))
             }
         }
         // Pinned to the top centre, where the card grows from: the content
@@ -274,8 +282,8 @@ struct ShelfView: View {
                 shelf.hasCustomName = true
             },
             onSetColour: { shelf.colour = $0 },
-            onClear: { store.clear() },
-            onSettings: { (NSApp.delegate as? AppDelegate)?.openSettings() },
+            onClear: { shelf.clearContents() },
+            onSettings: { AppDelegate.shared?.openSettings() },
             onClose: onClose
         )
     }
@@ -337,7 +345,7 @@ struct ShelfView: View {
             onClose()
             return
         }
-        store.clear()
+        shelf.clearContents()
         showStatus("Shelf emptied")
     }
 

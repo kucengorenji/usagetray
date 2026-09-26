@@ -64,6 +64,26 @@ final class ShelfKeyCommandTests: XCTestCase {
         XCTAssertEqual(shelf.selectedItemIDs, Set(shelf.store.items.map(\.id)))
     }
 
+    /// An open shelf is swept rather than wiped — and something dropped on
+    /// it while that happens stays.
+    func testClearingAnOpenShelfSweepsItAndKeepsWhatArrivesMeanwhile() {
+        let shelf = makeShelf()
+        shelf.store.clear()
+        (0 ..< 14).forEach { shelf.store.add(ShelfItem(text: "item \($0)")) }
+        shelf.isExpanded = true
+
+        shelf.clearContents()
+        XCTAssertFalse(shelf.store.items.isEmpty, "swept over a few frames, not in one")
+        shelf.store.add(ShelfItem(text: "dropped mid-sweep"))
+
+        let swept = expectation(description: "the sweep finishes")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { swept.fulfill() }
+        wait(for: [swept], timeout: 2)
+
+        XCTAssertEqual(shelf.store.items.map(\.textContent), ["dropped mid-sweep"])
+        shelf.isExpanded = false
+    }
+
     func testClearingEmptiesTheShelf() {
         let shelf = makeShelf()
         shelf.store.add(ShelfItem(text: "one"))

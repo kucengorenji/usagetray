@@ -10,6 +10,7 @@ struct ShelfDetailView: View {
     let target: ShelfActionTarget
     @Binding var isEditingName: Bool
     @State private var hoveredMode: ShelfViewMode?
+    @FocusState private var nameFieldFocused: Bool
     /// The rubber band being drawn, in global coordinates.
     @State private var band: CGRect?
     /// What was selected when the band started, when ⌘ or ⇧ keeps it.
@@ -31,7 +32,9 @@ struct ShelfDetailView: View {
             insertion: .offset(y: 16)
                 .combined(with: .opacity)
                 .combined(with: .scale(scale: 0.94)),
-            removal: .offset(y: 8).combined(with: .opacity)
+            // Shrinking away rather than dropping: it reads as the item
+            // going, where a slide down read as it falling off.
+            removal: .scale(scale: 0.8).combined(with: .opacity)
         )
     }
 
@@ -87,6 +90,10 @@ struct ShelfDetailView: View {
             TextField("Shelf name", text: $shelf.name, onCommit: { isEditingName = false })
                 .textFieldStyle(.plain)
                 .font(.system(size: 14, weight: .semibold))
+                // Ready to type into: Rename Shelf… used to show the field
+                // and then need a second click before it took any keys.
+                .focused($nameFieldFocused)
+                .onAppear { nameFieldFocused = true }
         } else {
             Text(shelf.hasCustomName ? shelf.name : ShelfItemSummary.title(for: items))
                 .font(.system(size: 14, weight: .semibold))
