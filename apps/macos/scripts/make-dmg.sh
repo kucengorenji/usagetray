@@ -1,18 +1,22 @@
 #!/bin/bash
 set -euo pipefail
 
-# Packs build/Dropsini.app into a disk image: open it, drag Dropsini onto
-# Applications. Uses only what ships with macOS (hdiutil, codesign).
+# Packs build/Dropsini.app into a disk image that opens as an install
+# window: the app on the left, Applications on the right, an arrow between.
 #
 #   ./scripts/make-dmg.sh            # builds first if there's no app yet
 #   REBUILD=1 ./scripts/make-dmg.sh  # always builds first
 #
 # Output: build/Dropsini-<version>.dmg
 #
+# The window layout is written by dmgbuild (MIT, pip), installed on first
+# run into build/.dmg-tools — a throwaway virtualenv, nothing global. That
+# is what makes it work without scripting Finder, which needs an Automation
+# permission and a click nobody is there to give in a build.
+#
 # Signed with the same local certificate as the app, which is all this
-# machine needs. On another Mac, Gatekeeper still treats it as coming from
-# an unidentified developer: that takes a Developer ID and notarization,
-# which need a paid Apple Developer account (see README → Installing).
+# machine needs. Elsewhere Gatekeeper still treats it as coming from an
+# unidentified developer — see README → Installing.
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
@@ -22,30 +26,28 @@ if [ "${REBUILD:-0}" = "1" ] || [ ! -d "$APP" ]; then
   ./build.sh
 fi
 
+TOOLS="build/.dmg-tools"
+if [ ! -x "$TOOLS/bin/dmgbuild" ]; then
+  echo "🧰 Setting up dmgbuild in ${TOOLS}…"
+  python3 -m venv "$TOOLS"
+  "$TOOLS/bin/pip" install --quiet dmgbuild
+fi
+
 VERSION="$(defaults read "$REPO_ROOT/$APP/Contents/Info" CFBundleShortVersionString)"
 DMG="build/Dropsini-${VERSION}.dmg"
-STAGING="$(mktemp -d "${TMPDIR:-/tmp}/dropsini-dmg.XXXXXX")"
-trap 'rm -rf "$STAGING"' EXIT
+BACKGROUND="build/dmg"
 
-echo "📦 Staging Dropsini ${VERSION}…"
-# ditto keeps the signature, extended attributes and symlinks intact.
-ditto "$APP" "$STAGING/Dropsini.app"
-ln -s /Applications "$STAGING/Applications"
+echo "🎨 Drawing the install window…"
+swift scripts/dmg/render-background.swift "$BACKGROUND" "$VERSION"
 
-# The app's own icon on the mounted volume, so the disk reads as Dropsini
-# in the Finder sidebar and on the desktop.
-cp "$APP/Contents/Resources/AppIcon.icns" "$STAGING/.VolumeIcon.icns"
-SetFile -a C "$STAGING" 2>/dev/null || true
-
+echo "📦 Building Dropsini ${VERSION}.dmg…"
 rm -f "$DMG"
-hdiutil create \
-  -volname "Dropsini ${VERSION}" \
-  -srcfolder "$STAGING" \
-  -fs HFS+ \
-  -format UDZO \
-  -imagekey zlib-level=9 \
-  -ov \
-  "$DMG" >/dev/null 2> >(grep -v deprecated >&2)
+"$TOOLS/bin/dmgbuild" \
+  -s scripts/dmg/settings.py \
+  -D app="$REPO_ROOT/$APP" \
+  -D background_dir="$REPO_ROOT/$BACKGROUND" \
+  -D volume_name="Dropsini ${VERSION}" \
+  "Dropsini ${VERSION}" "$DMG" >/dev/null 2> >(grep -v deprecated >&2)
 
 # Same identity build.sh signs the app with, when there is one.
 IDENTITY="$(sed -n 's/^LOCAL_CODE_SIGN_IDENTITY *= *//p' Signing.xcconfig 2>/dev/null | tail -1)"
@@ -54,7 +56,6 @@ if [ -n "$IDENTITY" ] && [ "$IDENTITY" != "-" ]; then
   echo "🔏 Signed with '${IDENTITY}'."
 fi
 
-# hdiutil still works on macOS 27, which only warns that it's deprecated —
-# and it keeps working on the older systems Dropsini supports.
+# hdiutil still works on macOS 27, which only warns that it's deprecated.
 hdiutil verify "$DMG" >/dev/null 2> >(grep -v deprecated >&2)
 echo "✅ $(du -h "$DMG" | cut -f1) → $DMG"

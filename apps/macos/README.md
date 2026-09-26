@@ -58,9 +58,13 @@ swiftformat --lint .   # add --lint to preview, drop it to apply
 ## Installing
 
 `./scripts/make-dmg.sh` packs `build/Dropsini.app` into
-`build/Dropsini-<version>.dmg` (building first if needed): open it and drag
-Dropsini onto Applications. It uses only `hdiutil` and `codesign`, which
-ship with macOS.
+`build/Dropsini-<version>.dmg` (building first if needed). It opens as an
+install window — Dropsini on the left, Applications on the right, an arrow
+between — and on first launch from there Dropsini offers to move itself
+into Applications and then walks through setup. The window is laid out by
+[dmgbuild](https://github.com/dmgbuild/dmgbuild), installed on first run
+into a throwaway virtualenv under `build/`; the background is drawn by
+`scripts/dmg/render-background.swift`.
 
 On this Mac that's all there is to it. On another Mac, Gatekeeper treats
 the app as coming from an unidentified developer, because it is signed with
