@@ -56,6 +56,11 @@ if [ -n "$IDENTITY" ] && [ "$IDENTITY" != "-" ]; then
   echo "🔏 Signed with '${IDENTITY}'."
 fi
 
+# The .dmg file's own icon, after signing: it lives in extended
+# attributes, which the signature doesn't cover.
+swift scripts/dmg/set-file-icon.swift "$REPO_ROOT/$APP" "$REPO_ROOT/$DMG"
+echo "🖼  Gave the disk image Dropsini's icon."
+
 # hdiutil still works on macOS 27, which only warns that it's deprecated.
 hdiutil verify "$DMG" >/dev/null 2> >(grep -v deprecated >&2)
 echo "✅ $(du -h "$DMG" | cut -f1) → $DMG"

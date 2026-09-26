@@ -44,6 +44,9 @@
         }
       }
     },
+    "%lld": {
+      "shouldTranslate": false
+    },
     "%lld chars": {
       "localizations": {
         "id": {
@@ -91,6 +94,16 @@
     "A shake oscillates in place — short arms, packed tightly in time. A drag travels — long arms, spread out. Nothing here is measured per event, so the same gesture works whatever rate the device reports at.": {
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
+    },
+    "A shelf for whatever you're dragging. It lives in your menu bar.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shelf untuk apa pun yang sedang kamu seret. Tinggal di menu bar."
+          }
+        }
+      }
     },
     "Accessibility": {
       "localizations": {
@@ -258,6 +271,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Semua Aksi"
+          }
+        }
+      }
+    },
+    "Allow the shake gesture": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izinkan gerakan goyang"
+          }
+        }
+      }
+    },
+    "Allowed": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diizinkan"
+          }
+        }
+      }
+    },
+    "Allow…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izinkan…"
           }
         }
       }
@@ -666,6 +709,16 @@
         }
       }
     },
+    "Couldn't move Dropsini": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dropsini tidak bisa dipindahkan"
+          }
+        }
+      }
+    },
     "Couldn't move those to the Trash": {
       "localizations": {
         "id": {
@@ -780,6 +833,16 @@
         }
       }
     },
+    "Done": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selesai"
+          }
+        }
+      }
+    },
     "Double-click to rename": {
       "localizations": {
         "id": {
@@ -796,6 +859,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seret & Lepas"
+          }
+        }
+      }
+    },
+    "Drag it onto Applications in the disk image window instead. (%@)": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seret saja ke Applications di jendela disk image. (%@)"
           }
         }
       }
@@ -1074,6 +1147,16 @@
         }
       }
     },
+    "Getting Started…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memulai…"
+          }
+        }
+      }
+    },
     "Grant it in System Settings — no relaunch needed.": {
       "localizations": {
         "id": {
@@ -1178,6 +1261,16 @@
         }
       }
     },
+    "It's running from the disk image. In Applications it keeps working after you eject the disk, and starts at login like your other apps.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dropsini sedang berjalan dari disk image. Di Applications, Dropsini tetap jalan setelah disk di-eject dan bisa dibuka saat login seperti app lain."
+          }
+        }
+      }
+    },
     "Item": {
       "localizations": {
         "id": {
@@ -1194,6 +1287,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Item"
+          }
+        }
+      }
+    },
+    "Keep it around": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selalu siap"
           }
         }
       }
@@ -1348,6 +1451,16 @@
         }
       }
     },
+    "Move Dropsini to Applications?": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pindahkan Dropsini ke Applications?"
+          }
+        }
+      }
+    },
     "Move failed: %@": {
       "localizations": {
         "id": {
@@ -1364,6 +1477,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pindahkan shelf"
+          }
+        }
+      }
+    },
+    "Move to Applications": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pindahkan ke Applications"
           }
         }
       }
@@ -1548,6 +1671,16 @@
         }
       }
     },
+    "Not Now": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nanti Saja"
+          }
+        }
+      }
+    },
     "Notch": {
       "localizations": {
         "id": {
@@ -1598,12 +1731,32 @@
         }
       }
     },
+    "Only shake needs these. The shortcut and the menu bar icon work without them.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hanya goyang yang butuh izin ini. Pintasan dan ikon menu bar tetap jalan tanpanya."
+          }
+        }
+      }
+    },
     "Open": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
             "value": "Buka"
+          }
+        }
+      }
+    },
+    "Open Dropsini at login": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka Dropsini saat login"
           }
         }
       }
@@ -1648,6 +1801,26 @@
         }
       }
     },
+    "Open a Shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka Shelf"
+          }
+        }
+      }
+    },
+    "Open a shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka shelf"
+          }
+        }
+      }
+    },
     "Opening a Shelf": {
       "localizations": {
         "id": {
@@ -1674,6 +1847,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Option ⌥"
+          }
+        }
+      }
+    },
+    "Or drag a file and give the cursor a shake, or drop it on the menu bar icon.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atau seret file lalu goyangkan kursor, atau lepaskan di ikon menu bar."
           }
         }
       }
@@ -1738,6 +1921,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Penempatan"
+          }
+        }
+      }
+    },
+    "Press": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tekan"
           }
         }
       }
@@ -2018,6 +2211,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sensitivitas"
+          }
+        }
+      }
+    },
+    "Settings live in the menu bar icon's menu.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pengaturan ada di menu ikon menu bar."
           }
         }
       }
@@ -2428,6 +2631,16 @@
         }
       }
     },
+    "Welcome to Dropsini": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selamat datang di Dropsini"
+          }
+        }
+      }
+    },
     "What is this gesture? e.g. brisk shake": {
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
@@ -2468,6 +2681,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kuning"
+          }
+        }
+      }
+    },
+    "anywhere.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "di mana saja."
           }
         }
       }

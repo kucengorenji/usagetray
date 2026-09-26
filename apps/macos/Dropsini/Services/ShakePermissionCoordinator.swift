@@ -25,9 +25,15 @@ final class ShakePermissionCoordinator {
     private var wasReady = false
 
     /// Checks now, prompts for the first missing one, and starts watching.
-    func start() {
+    ///
+    /// `prompting: false` on the first launch, when the welcome page shows
+    /// both permissions together; an alert for each on top of it would be
+    /// the same question asked twice.
+    func start(prompting: Bool = true) {
         guard !refresh() else { return }
-        promptForFirstMissing()
+        if prompting {
+            promptForFirstMissing()
+        }
         startPolling()
     }
 

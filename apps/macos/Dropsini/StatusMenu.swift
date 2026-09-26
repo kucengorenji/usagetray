@@ -70,6 +70,9 @@ extension AppDelegate {
         menu.addItem(shortcuts)
         menu.addItem(NSMenuItem.separator())
 
+        let welcome = NSMenuItem(title: String(localized: "Getting Started…"), action: #selector(showWelcome), keyEquivalent: "")
+        welcome.target = self
+        menu.addItem(welcome)
         menu.addItem(NSMenuItem(title: String(localized: "Settings…"), action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: String(localized: "Quit Dropsini"), action: #selector(quitApp), keyEquivalent: "q"))

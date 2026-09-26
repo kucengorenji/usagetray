@@ -64,7 +64,12 @@ between — and on first launch from there Dropsini offers to move itself
 into Applications and then walks through setup. The window is laid out by
 [dmgbuild](https://github.com/dmgbuild/dmgbuild), installed on first run
 into a throwaway virtualenv under `build/`; the background is drawn by
-`scripts/dmg/render-background.swift`.
+`scripts/dmg/render-background.swift`, and the `.dmg` file gets Dropsini's
+icon too (`scripts/dmg/set-file-icon.swift`).
+
+The first launch shows a welcome page: how to open a shelf, the two
+permissions shake needs (with live status), and Launch at Login. The menu
+bar's Getting Started… brings it back.
 
 On this Mac that's all there is to it. On another Mac, Gatekeeper treats
 the app as coming from an unidentified developer, because it is signed with
