@@ -55,6 +55,21 @@ swiftlint lint
 swiftformat --lint .   # add --lint to preview, drop it to apply
 ```
 
+## Installing
+
+`./scripts/make-dmg.sh` packs `build/Dropsini.app` into
+`build/Dropsini-<version>.dmg` (building first if needed): open it and drag
+Dropsini onto Applications. It uses only `hdiutil` and `codesign`, which
+ship with macOS.
+
+On this Mac that's all there is to it. On another Mac, Gatekeeper treats
+the app as coming from an unidentified developer, because it is signed with
+a local certificate rather than a Developer ID: open it with right-click →
+Open (or allow it under System Settings → Privacy & Security), then grant
+Accessibility and Input Monitoring there too. Opening cleanly anywhere
+takes a Developer ID and notarization, which need a paid Apple Developer
+account.
+
 ## Permissions
 
 The **shake gesture** needs **two separate** permissions — it's implemented as a `CGEventTap`, which needs both, and is silently inert (no crash, no error) with either one missing:
