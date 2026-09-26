@@ -708,6 +708,22 @@ later. A frame whose content is bigger than it must say `minWidth: 0` /
 `minHeight: 0`, or it takes the content's size — which is how the first
 attempt jumped straight to full width.
 
+**Then: a mask over a still card.** Animating the card's frame still
+resized the glass `NSView` behind it on every frame, and Liquid Glass
+renders asynchronously — its edge trailed the card by a frame, which read
+as shaking and flicker — while a drop of several files restarted the
+transition once per file. Now nothing that is an `NSView` changes size
+while anything moves: the backdrop is laid out once at a *canvas* holding
+the card before and after, the contents are laid out once and only
+translate, and the spring moves a rounded mask. Size changes are one
+Combine stream with `removeDuplicates`, so only a real change animates;
+the settle step doesn't touch a window that's already the right size; and
+the arrival's grow-in is a SwiftUI scale rather than a window resize. The
+hosting view sits in a plain container view — as a window's content view
+it resized the window itself on every animated change
+(`NSHostingView.updateAnimatedWindowSize`), which a swept clear turned
+into a runaway layout loop and a crash.
+
 Doing this found that the card had filled its whole window since v3.9,
 when `.padding(shadowPadding)` went missing: the shadow was clipped and the
 card was 44pt bigger than `ShelfMetrics` said. The metrics are now the

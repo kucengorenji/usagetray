@@ -1,54 +1,73 @@
 import AppKit
 import SwiftUI
 
-/// Collapsing and expanding a shelf, animated as the card rather than as
-/// its window.
+/// Collapsing and expanding a shelf — and an open shelf growing a row —
+/// animated as a mask over a still card, not as a window or a view being
+/// resized.
 ///
-/// It used to animate the **window's frame**, with the SwiftUI content
-/// filling whatever the window was on each frame. That made the detail
-/// grid — adaptive columns — reflow as the window widened, so tiles jumped
-/// from one column to two to three mid-animation; the window ran on a
-/// bezier while the crossfade ran on a spring, so the two never quite
-/// agreed; and the bezier overshot, reflowing everything twice.
+/// Two earlier versions each fixed one thing and left another:
 ///
-/// Now the window changes size only when nothing on screen can see it:
+/// - Animating the **window's frame** reflowed the detail grid on every
+///   frame (columns jumping from one to three as it widened), on a bezier
+///   that disagreed with the crossfade's spring.
+/// - Animating the **card's frame** in SwiftUI stopped the reflow, but
+///   resized the glass `NSView` behind it on every frame. Liquid Glass
+///   renders asynchronously, so its edge trailed the card by a frame —
+///   the shake and flicker — and a burst of added files restarted the
+///   transition once per file.
 ///
-/// 1. It grows at once to hold both the card as it is and the card as it
-///    will be. The extra is transparent, and the card is pinned where it was.
-/// 2. The card animates to its new frame on one SwiftUI spring — size,
-///    position and corners together, drawn by the GPU. Its contents are
-///    laid out at their final size from the start and are revealed by the
-///    card rather than reflowed by it.
-/// 3. Once the spring has settled, the window shrinks to fit the card,
-///    in the same screen update that stops pinning it.
+/// Now nothing that is an `NSView` changes size while anything moves:
+///
+/// 1. The window grows at once (and invisibly) to hold the card both as it
+///    is and as it will be. The backdrop is laid out once at that combined
+///    size — the *canvas* — and stays still.
+/// 2. One spring moves the card's *frame*, which is only a mask and a
+///    translation: a rounded rectangle revealing or hiding the still
+///    backdrop, and the contents, laid out once at their final size,
+///    sliding with its top edge. Both are GPU work.
+/// 3. Once it has settled, the window and canvas shrink to the card in a
+///    single screen update, and only if they are actually larger.
 extension ManagedShelf {
     func animateCard(to size: CGSize) {
         guard let panel else { return }
         let transition = UUID()
         cardTransition = transition
 
-        guard panel.isVisible else {
+        guard panel.isVisible, !Motion.isReduced else {
             // Nothing to watch: land at the end state directly.
             let card = panel.cardRect(ofSize: size, growingFrom: currentCardOnScreen(in: panel))
-            cardFrameInWindow = nil
-            panel.setFrame(FloatingPanel<ShelfView>.windowFrame(holdingCard: card), display: false)
+            withTransaction(Transaction(animation: nil)) {
+                cardFrameInWindow = nil
+                cardCanvasInWindow = nil
+            }
+            panel.setFrame(FloatingPanel<ShelfView>.windowFrame(holdingCard: card), display: panel.isVisible)
             return
         }
 
         let from = currentCardOnScreen(in: panel)
         let to = panel.cardRect(ofSize: size, growingFrom: from)
-        let window = panel.frame.union(FloatingPanel<ShelfView>.windowFrame(holdingCard: to))
+        let canvas = (cardCanvasInWindow.map { Self.screenRect($0, in: panel.frame) } ?? from).union(from).union(to)
+        let window = panel.frame.union(FloatingPanel<ShelfView>.windowFrame(holdingCard: canvas))
 
-        // 1. Room for both, with the card pinned exactly where it is.
-        if window != panel.frame {
-            panel.setFrameInvisibly(window) {
-                withTransaction(Transaction(animation: nil)) {
-                    cardFrameInWindow = Self.rect(from, in: window)
-                }
-            }
-        } else if cardFrameInWindow == nil {
+        // 1. Room for both, with the card pinned exactly where it is and the
+        // backdrop laid out at its full extent.
+        let pin = {
             withTransaction(Transaction(animation: nil)) {
-                cardFrameInWindow = Self.rect(from, in: window)
+                self.cardFrameInWindow = Self.rect(from, in: window)
+                self.cardCanvasInWindow = Self.rect(canvas, in: window)
+            }
+        }
+        if window != panel.frame {
+            panel.setFrameInvisibly(window, relayout: pin)
+        } else if cardFrameInWindow == nil || cardCanvasInWindow != Self.rect(canvas, in: window) {
+            // Only the canvas grows; the pinned card, mid-spring or not,
+            // is left alone so a burst of arrivals never restarts it.
+            if cardFrameInWindow == nil {
+                pin()
+            } else {
+                withTransaction(Transaction(animation: nil)) {
+                    cardCanvasInWindow = Self.rect(canvas, in: window)
+                }
             }
         }
 
@@ -61,17 +80,30 @@ extension ManagedShelf {
             }
         }
 
-        // 3. Settled: the window fits the card again. Worked out from where
-        // the window is *then*, in case it was moved or re-shown meanwhile.
+        // 3. Settled: window and canvas fit the card again.
         DispatchQueue.main.asyncAfter(deadline: .now() + Motion.shelfResizeSettle) { [weak self] in
-            guard let self, cardTransition == transition, let panel = self.panel else { return }
-            cardTransition = nil
-            guard let card = cardFrameInWindow.map({ Self.screenRect($0, in: panel.frame) }) else { return }
-            panel.setFrameInvisibly(FloatingPanel<ShelfView>.windowFrame(holdingCard: card)) {
-                withTransaction(Transaction(animation: nil)) {
-                    self.cardFrameInWindow = nil
-                }
+            self?.settleCard(after: transition)
+        }
+    }
+
+    /// Worked out from where the window is *then*, in case it was moved or
+    /// re-shown meanwhile, and a no-op for a transition since superseded.
+    private func settleCard(after transition: UUID) {
+        guard cardTransition == transition, let panel else { return }
+        cardTransition = nil
+        guard let card = cardFrameInWindow.map({ Self.screenRect($0, in: panel.frame) }) else { return }
+        let fitted = FloatingPanel<ShelfView>.windowFrame(holdingCard: card)
+        let unpin = {
+            withTransaction(Transaction(animation: nil)) {
+                self.cardFrameInWindow = nil
+                self.cardCanvasInWindow = nil
             }
+        }
+        if fitted == panel.frame {
+            // Already the right size: nothing on screen changes size.
+            unpin()
+        } else {
+            panel.setFrameInvisibly(fitted, relayout: unpin)
         }
     }
 

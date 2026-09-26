@@ -198,26 +198,24 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
     /// mid-dismissal comes back instead of finishing its disappearance.
     private var isFadingOut = false
 
-    /// Brings the panel on screen: fades up from slightly small, so it reads
-    /// as arriving rather than as having always been there.
+    /// Told when the panel comes on screen, so the content can play its
+    /// arrival.
+    var onArrive: (() -> Void)?
+
+    /// Brings the panel on screen: fades up while the card grows from
+    /// slightly small, so it reads as arriving rather than as having always
+    /// been there.
+    ///
+    /// The growth is the SwiftUI card's (see `ShelfView`), not this
+    /// window's: shrinking and regrowing the window made the content lay
+    /// itself out again at every size on the way up.
     private func fadeIn() {
         cancelFade()
         alphaValue = 0
-        let settled = frame
-
-        if !Motion.isReduced {
-            // Grown from the centre, so it doesn't appear to slide.
-            let inset = NSSize(
-                width: settled.width * (1 - Motion.appearScale) / 2,
-                height: settled.height * (1 - Motion.appearScale) / 2
-            )
-            setFrame(settled.insetBy(dx: inset.width, dy: inset.height), display: false)
-        }
-
+        onArrive?()
         orderFrontRegardless()
         Motion.animate(Motion.appear) { _ in
             animator().alphaValue = 1
-            animator().setFrame(settled, display: true)
         }
     }
 

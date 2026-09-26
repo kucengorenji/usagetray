@@ -381,23 +381,18 @@ final class ShelfManager {
         // The expanded shelf is as tall as what it holds, so its size follows
         // the item count as well as the expand state — adding a fifth item to
         // an open shelf grows it by a row.
-        managed.$isExpanded
+        // One stream of "how big should the card be", animated only when
+        // that actually changes. A drop of several files adds them one at a
+        // time; each used to start a transition of its own — interrupting
+        // the last — even when the shelf didn't change size at all.
+        Publishers.CombineLatest(managed.$isExpanded, managed.store.$items.map(\.count))
+            .map { expanded, count in
+                ShelfMetrics.size(expanded: expanded, itemCount: count)
+            }
             .removeDuplicates()
             .dropFirst()
-            .map { [weak managed] expanded in
-                ShelfMetrics.size(expanded: expanded, itemCount: managed?.store.items.count ?? 0)
-            }
             .sink { [weak managed] size in
                 managed?.animateCard(to: size)
-            }
-            .store(in: &managed.cancellables)
-
-        managed.store.$items
-            .map(\.count)
-            .removeDuplicates()
-            .sink { [weak managed] count in
-                guard let managed, managed.isExpanded else { return }
-                managed.animateCard(to: ShelfMetrics.size(expanded: true, itemCount: count))
             }
             .store(in: &managed.cancellables)
     }
