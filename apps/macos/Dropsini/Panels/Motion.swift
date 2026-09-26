@@ -64,8 +64,12 @@ enum Motion {
     /// The card changing size: collapsed ⇄ expanded, and the open shelf
     /// growing a row. One spring for size, position and corners together,
     /// just under critical — it lands with weight and doesn't wobble.
+    ///
+    /// A touch of overshoot, on purpose: critically damped, the change read
+    /// as the view being swapped; with a little give it reads as the shelf
+    /// itself growing and shrinking.
     static var shelfResize: Animation? {
-        isReduced ? nil : .spring(response: 0.42, dampingFraction: 0.86)
+        isReduced ? nil : .spring(response: 0.44, dampingFraction: 0.8)
     }
 
     /// When the spring above has visibly settled, and the window can shrink
@@ -133,6 +137,11 @@ enum Motion {
     /// seconds to finish landing would be a worse problem than the one the
     /// stagger solves.
     static let maxStaggeredArrivals = 8
+
+    /// Clearing an open shelf sweeps its items away one after another this
+    /// far apart, the first `maxStaggeredClears` of them.
+    static let clearStagger: TimeInterval = 0.028
+    static let maxStaggeredClears = 10
 
     /// How far the shelf gives when something lands on it.
     static let catchSquash: CGFloat = 0.972

@@ -231,16 +231,17 @@ extension ShelfView {
         let alert = NSAlert()
         alert.messageText = target.count == 1 ? String(localized: "Rename 1 file") : String(localized: "Rename \(target.count) files")
         alert.informativeText = target.count == 1
-            ? "The file keeps its extension."
-            : "They are numbered in the order they sit on the shelf, and keep their extensions."
+            ? String(localized: "The file keeps its extension.")
+            : String(localized: "They are numbered in the order they sit on the shelf, and keep their extensions.")
         alert.addButton(withTitle: String(localized: "Rename"))
         alert.addButton(withTitle: String(localized: "Cancel"))
 
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-        field.placeholderString = "Name"
+        field.placeholderString = String(localized: "Name")
         field.stringValue = (target.first?.name as NSString?)?.deletingPathExtension ?? ""
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
+        ShelfActionsService.present(alert.window)
 
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 

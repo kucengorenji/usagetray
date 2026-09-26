@@ -134,8 +134,22 @@ enum ShelfActionsService {
     // MARK: - Asking for a folder
 
     /// The folder picker both "Copy to…" and "Move to…" put up.
+    /// Level for a dialog a shelf opens: above the shelves themselves, which
+    /// float at `.statusBar` — at its default level a folder picker or an
+    /// alert could open underneath the very shelf that asked for it.
+    static let dialogLevel = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+
+    /// Brings the app forward for a dialog and lifts the dialog above the
+    /// shelves. An agent app's dialog otherwise opens behind whatever app
+    /// is in front, where it looks like the action did nothing.
+    static func present(_ window: NSWindow) {
+        NSApp.activate(ignoringOtherApps: true)
+        window.level = dialogLevel
+    }
+
     static func chooseFolder(prompt: String, message: String, completion: @escaping (URL?) -> Void) {
         let panel = NSOpenPanel()
+        present(panel)
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false

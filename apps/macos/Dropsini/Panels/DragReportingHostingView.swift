@@ -49,6 +49,13 @@ final class DragReportingHostingView<Content: View>: NSHostingView<Content>, Dra
     required init(rootView: Content) {
         reportsDragEnd = DragEndReporting.install(on: Self.self)
         super.init(rootView: rootView)
+        // The shelf's window is sized by hand — `ManagedShelf.animateCard`
+        // resizes it only where nothing can see it. Left to its default,
+        // the hosting view also sizes the window from the content's ideal
+        // size, and the two fought: a shelf changing size while open could
+        // run AppKit out of layout passes ("more Layout Window passes than
+        // there are views in the window").
+        sizingOptions = []
         registerForDraggedTypes(Self.acceptedTypes)
     }
 

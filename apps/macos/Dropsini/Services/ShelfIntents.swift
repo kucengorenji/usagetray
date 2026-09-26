@@ -16,7 +16,8 @@ import AppKit
 enum ShelfIntentBridge {
     @MainActor
     static var delegate: AppDelegate? {
-        NSApp.delegate as? AppDelegate
+        // Not NSApp.delegate — see AppDelegate.shared.
+        AppDelegate.shared
     }
 }
 

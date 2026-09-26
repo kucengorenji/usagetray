@@ -115,7 +115,18 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         hidesOnDeactivate = false
 
-        self.contentView = hosting
+        // Inside a plain container, not as the window's content view itself.
+        // A hosting view that *is* a window's content view resizes the window
+        // to its content whenever an animated transaction changes it
+        // (`NSHostingView.updateAnimatedWindowSize`) — so a shelf being
+        // swept clear stretched its window 1600pt down, ran AppKit out of
+        // layout passes and crashed, and every animated change fought the
+        // window sizes `ManagedShelf.animateCard` sets by hand.
+        let container = NSView(frame: NSRect(origin: .zero, size: size))
+        hosting.frame = container.bounds
+        hosting.autoresizingMask = [.width, .height]
+        container.addSubview(hosting)
+        self.contentView = container
     }
 
     /// Releases this panel's SwiftUI content — breaking the retain cycle

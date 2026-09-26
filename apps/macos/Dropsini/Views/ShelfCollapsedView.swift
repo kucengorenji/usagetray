@@ -41,7 +41,7 @@ struct ShelfCollapsedView: View {
                 .combined(with: .scale(scale: 0.9)),
             // Leaving is quieter than arriving, and goes back the way it
             // came rather than inventing a second direction.
-            removal: .offset(y: 10).combined(with: .opacity)
+            removal: .scale(scale: 0.7).combined(with: .opacity)
         )
     }
 

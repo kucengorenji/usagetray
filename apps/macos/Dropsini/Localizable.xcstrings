@@ -2310,6 +2310,16 @@
         }
       }
     },
+    "The file keeps its extension.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ekstensi file tetap dipertahankan."
+          }
+        }
+      }
+    },
     "The item leaves the shelf once it has been dropped somewhere.": {
       "localizations": {
         "id": {
@@ -2336,6 +2346,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gerakan goyang juga butuh akses Pemantauan Input — izin yang terpisah dari Aksesibilitas — agar benar-benar menerima gerakan mouse di latar belakang."
+          }
+        }
+      }
+    },
+    "They are numbered in the order they sit on the shelf, and keep their extensions.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File diberi nomor sesuai urutannya di shelf, dan ekstensinya tetap dipertahankan."
           }
         }
       }
