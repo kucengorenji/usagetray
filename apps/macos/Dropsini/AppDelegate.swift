@@ -35,6 +35,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuBarDropView: DropTargetView?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Opened from the disk image or Downloads: offer to move into
+        // Applications first, before anything is set up in a copy that is
+        // about to quit. The moved copy ejects the disk image it came from.
+        if InstallLocation.offerMoveIfNeeded() {
+            return
+        }
+        InstallLocation.ejectInstallerVolumeIfAsked()
+
         // Registers this app as the handler for the Services menu entry
         // declared in Info.plist.
         NSApp.servicesProvider = self
@@ -111,7 +119,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 CursorShakeDetector.shared.stopMonitoring()
             }
         }
-        shakePermissions.start()
+        // First launch: the welcome page asks for both permissions with
+        // context, instead of two alerts arriving back to back.
+        // Not under XCTest: the test host is this app with the user's own
+        // defaults, and showing the page there marked it seen for real.
+        let underTest = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        let welcoming = !WelcomeWindow.hasBeenSeen && !underTest
+        shakePermissions.start(prompting: !welcoming)
+        if welcoming {
+            showWelcome()
+        }
+    }
+
+    @objc func showWelcome() {
+        WelcomeWindow.shared.show { [weak self] in
+            self?.showSummonedShelf()
+        }
     }
 
     private func setupStatusBar() {
