@@ -13,6 +13,9 @@ struct ShelfDetailView: View {
     /// The items' own height, measured — so a scroller appears only when
     /// they don't fit.
     @State private var contentHeight: CGFloat = 0
+    /// Room kept for a scroller that takes up space, whether it is showing
+    /// or not — `scrollbar-gutter: stable`, in CSS terms.
+    @State private var scrollerGutter = Self.gutterForCurrentScrollerStyle()
     @FocusState private var nameFieldFocused: Bool
     /// The rubber band being drawn, in global coordinates.
     @State private var band: CGRect?
@@ -206,6 +209,14 @@ struct ShelfDetailView: View {
                 // a short shelf still takes a rubber band or a click.
                 .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .top)
                 .background(selectionSurface)
+                // With legacy scrollers — "Show scroll bars: Always", or
+                // Automatic with a mouse attached — the scroller takes its
+                // width out of the content. It comes and goes (only while
+                // the items overflow, never mid-resize), so the grid was
+                // narrowed and widened by 17pt as it did, and the tiles
+                // jumped sideways. The space is kept for it throughout, so
+                // the content is always the same width.
+                .padding(.trailing, showsScroller(in: viewport.size.height) ? 0 : scrollerGutter)
             }
             // A scroller only where there is something to scroll to, and
             // never mid-resize. macOS flashes an overlay scroller whenever a
@@ -217,9 +228,20 @@ struct ShelfDetailView: View {
             .scrollDisabled(contentHeight <= viewport.size.height + 0.5)
         }
         .onPreferenceChange(ContentHeightKey.self) { contentHeight = $0 }
+        // Plugging in a mouse or changing the setting switches styles live.
+        .onReceive(NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)) { _ in
+            scrollerGutter = Self.gutterForCurrentScrollerStyle()
+        }
         .onPreferenceChange(ShelfItemFramesKey.self) { shelf.itemFrames = $0 }
         .overlay(rubberBand)
         .animation(Motion.snappy, value: shelf.reorderInsertionIndex)
+    }
+
+    /// The width a scroller takes from the content: none for overlay
+    /// scrollers, which float over it; the legacy scroller's width otherwise.
+    static func gutterForCurrentScrollerStyle() -> CGFloat {
+        guard NSScroller.preferredScrollerStyle == .legacy else { return 0 }
+        return NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
     }
 
     private func showsScroller(in viewportHeight: CGFloat) -> Bool {
