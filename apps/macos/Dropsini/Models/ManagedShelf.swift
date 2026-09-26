@@ -31,6 +31,14 @@ final class ManagedShelf: ObservableObject, Identifiable {
     /// A drag is hovering over this shelf, so the card can say it will land
     /// here. Set from AppKit, since that is where the drop is handled.
     @Published var isDropTargeted = false
+    /// Where the card sits inside its window while it changes size, in the
+    /// window's top-left coordinates; nil when it simply fills the window
+    /// inside its margin, which is always, except mid-transition. See
+    /// `animateCard(to:)`.
+    @Published var cardFrameInWindow: CGRect?
+    /// The size change in flight, so a newer one can supersede it.
+    var cardTransition: UUID?
+
     /// When this shelf was last closed, for the menu bar's Recently Closed
     /// list. Session-only: a relaunch brings every shelf back hidden anyway.
     var closedAt: Date?

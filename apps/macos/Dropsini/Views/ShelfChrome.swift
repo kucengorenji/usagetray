@@ -16,11 +16,17 @@ enum ShelfMetrics {
     /// stranded in the middle of a large empty pane.
     /// A little taller than wide, as Dropover's is: the pile in the middle
     /// needs room to be seen at the size of a real thumbnail, not a token.
-    static let collapsedSize = CGSize(width: 164, height: 176)
+    ///
+    /// These are the sizes of the *card*, which is what's seen. From v3.9
+    /// until 5.0 the card accidentally filled its whole window, margin and
+    /// all, so it was drawn 44pt larger than these numbers said — and those
+    /// larger sizes are the ones that were tuned by eye, so they are what
+    /// these are now. The window adds `shadowPadding` all round.
+    static let collapsedSize = CGSize(width: 208, height: 220)
 
-    static let expandedWidth: CGFloat = 400
+    static let expandedWidth: CGFloat = 444
     /// The header, and the padding under the last row.
-    private static let expandedChrome: CGFloat = 68
+    private static let expandedChrome: CGFloat = 112
     /// One row of the grid, including its label and the gap below it.
     /// Follows the tile: a 74pt thumbnail, two lines of label, and padding.
     private static let gridRowHeight: CGFloat = 128
@@ -32,8 +38,8 @@ enum ShelfMetrics {
     /// (Reveal in Finder joins it only beside a single item, which still
     /// fits on the first row.)
     static let trailingTiles = 1
-    private static let minimumExpandedHeight: CGFloat = 180
-    private static let maximumExpandedHeight: CGFloat = 480
+    private static let minimumExpandedHeight: CGFloat = 224
+    private static let maximumExpandedHeight: CGFloat = 524
 
     /// The expanded shelf is as tall as what it holds.
     ///

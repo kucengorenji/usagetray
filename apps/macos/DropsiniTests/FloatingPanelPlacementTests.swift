@@ -273,3 +273,25 @@ final class PilePoseTests: XCTestCase {
         XCTAssertGreaterThan(PilePose(depth: 2, count: 3).angle, 0)
     }
 }
+
+/// Collapsing and expanding move the card inside a window that is resized
+/// only when nothing can see it — which works only if a card's place on
+/// screen survives the trip into window coordinates and back.
+final class CardTransitionGeometryTests: XCTestCase {
+    func testACardKeepsItsPlaceOnScreenAcrossWindowCoordinates() {
+        let window = NSRect(x: 300, y: 200, width: 488, height: 400)
+        let card = NSRect(x: 440, y: 358, width: 208, height: 220)
+
+        let inWindow = ManagedShelf.rect(card, in: window)
+        XCTAssertEqual(inWindow.minY, window.maxY - card.maxY, "top-left origin: measured down from the window's top")
+        XCTAssertEqual(ManagedShelf.screenRect(inWindow, in: window), card)
+    }
+
+    func testTheWindowAddsTheShadowMarginAllRound() {
+        let card = NSRect(x: 100, y: 100, width: 208, height: 220)
+        let window = FloatingPanel<ShelfView>.windowFrame(holdingCard: card)
+        XCTAssertEqual(window.width, card.width + ShelfMetrics.shadowPadding * 2)
+        XCTAssertEqual(window.midX, card.midX)
+        XCTAssertEqual(window.midY, card.midY)
+    }
+}
