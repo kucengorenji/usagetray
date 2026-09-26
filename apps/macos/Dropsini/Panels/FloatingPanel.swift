@@ -256,48 +256,37 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
         return NSPoint(x: cardOrigin.x - padding, y: cardOrigin.y - padding)
     }
 
-    /// Animates between the collapsed card and the expanded detail view.
-    ///
-    /// Anchored at its **top centre**: the shelf widens evenly to left and
-    /// right and grows downward, staying where it is.
-    ///
-    /// It used to anchor the top-left corner, so expanding pushed the whole
-    /// card rightward and the shelf appeared to walk across the screen
-    /// rather than open. Growing about the centre is what makes it read as
-    /// the same shelf getting bigger.
-    ///
-    /// Re-clamped afterwards so expanding near an edge doesn't push it off
-    /// screen.
-    func animateResize(to contentSize: NSSize) {
-        guard isVisible else {
-            setContentSize(contentSize)
-            return
+    /// Where a card of `size` goes when the shelf changes size: anchored at
+    /// the current card's **top centre**, so it widens evenly and grows
+    /// downward rather than walking across the screen, then pulled back on
+    /// screen if that would push it off an edge.
+    func cardRect(ofSize size: NSSize, growingFrom card: NSRect) -> NSRect {
+        var target = NSRect(x: card.midX - size.width / 2, y: card.maxY - size.height, width: size.width, height: size.height)
+        if let visible = screen?.visibleFrame {
+            let margin = PanelPlacement.screenMargin
+            target.origin.x = min(target.origin.x, visible.maxX - size.width - margin)
+            target.origin.x = max(target.origin.x, visible.minX + margin)
+            target.origin.y = max(target.origin.y, visible.minY + margin)
+            target.origin.y = min(target.origin.y, visible.maxY - size.height - margin)
         }
+        return target
+    }
 
-        let currentFrame = frame
-        var target = NSRect(
-            x: currentFrame.midX - contentSize.width / 2,
-            y: currentFrame.maxY - contentSize.height,
-            width: contentSize.width,
-            height: contentSize.height
-        )
+    /// The window that holds a card at `card` (screen coordinates), margin
+    /// included.
+    static func windowFrame(holdingCard card: NSRect) -> NSRect {
+        card.insetBy(dx: -ShelfMetrics.shadowPadding, dy: -ShelfMetrics.shadowPadding)
+    }
 
-        if let visibleFrame = screen?.visibleFrame {
-            // Clamped so the *card* stays on screen; the transparent margin
-            // is allowed to hang off the edge, and keeping it out would push
-            // every shelf 22pt further in than it should sit.
-            let padding = ShelfMetrics.shadowPadding
-            let cardWidth = contentSize.width - padding * 2
-            let cardHeight = contentSize.height - padding * 2
-            target.origin.x = min(target.origin.x, visibleFrame.maxX - cardWidth - PanelPlacement.screenMargin - padding)
-            target.origin.x = max(target.origin.x, visibleFrame.minX + PanelPlacement.screenMargin - padding)
-            target.origin.y = max(target.origin.y, visibleFrame.minY + PanelPlacement.screenMargin - padding)
-            target.origin.y = min(target.origin.y, visibleFrame.maxY - cardHeight - PanelPlacement.screenMargin - padding)
-        }
-
-        Motion.animate(Motion.resize) { _ in
-            animator().setFrame(target, display: true)
-        }
+    /// Moves the window without anything on screen appearing to move: the
+    /// frame change and whatever `relayout` does to the SwiftUI content land
+    /// in the same screen update, so the card is never drawn for one frame
+    /// at its old place in the new window.
+    func setFrameInvisibly(_ frame: NSRect, relayout: () -> Void) {
+        disableScreenUpdatesUntilFlush()
+        relayout()
+        setFrame(frame, display: true)
+        hostingView?.layoutSubtreeIfNeeded()
     }
 
     func toggleNearMouse() {

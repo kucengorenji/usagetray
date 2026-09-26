@@ -687,3 +687,28 @@ switch (`.id`), since the two backdrops are different kinds of view.
 Offscreen snapshots can't show real glass (it samples the screen), so this
 look is judged on the running app.
 
+
+### 11.6 Collapse and expand: animate the card, not the window
+
+The window's frame used to be the animation — a bezier on
+`NSWindow.animator().setFrame` — with the SwiftUI content filling it. Three
+things came of that: the detail grid's adaptive columns reflowed on every
+frame (one column, two, three, as the shelf widened); the window's curve
+and the content crossfade's spring never agreed; and the bezier overshot,
+reflowing everything twice.
+
+Now `ManagedShelf.animateCard(to:)` resizes the window only where it can't
+be seen: at once to hold the card both before and after (the extra is
+transparent, and the card is pinned in place in the same screen update),
+then the card moves on one SwiftUI spring — size, position, corners — and
+once that has settled the window shrinks to fit, again atomically. Each
+state's content is laid out at its final size throughout and revealed by
+the card; the leaving state fades fast and the arriving one follows a beat
+later. A frame whose content is bigger than it must say `minWidth: 0` /
+`minHeight: 0`, or it takes the content's size — which is how the first
+attempt jumped straight to full width.
+
+Doing this found that the card had filled its whole window since v3.9,
+when `.padding(shadowPadding)` went missing: the shadow was clipped and the
+card was 44pt bigger than `ShelfMetrics` said. The metrics are now the
+sizes that were actually on screen, and the margin is back.

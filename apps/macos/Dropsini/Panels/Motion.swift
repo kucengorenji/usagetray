@@ -61,6 +61,19 @@ enum Motion {
     /// Growing between the collapsed card and the detail view.
     static let resize: TimeInterval = 0.3
 
+    /// The card changing size: collapsed ⇄ expanded, and the open shelf
+    /// growing a row. One spring for size, position and corners together,
+    /// just under critical — it lands with weight and doesn't wobble.
+    static var shelfResize: Animation? {
+        isReduced ? nil : .spring(response: 0.42, dampingFraction: 0.86)
+    }
+
+    /// When the spring above has visibly settled, and the window can shrink
+    /// back to fit the card.
+    static var shelfResizeSettle: TimeInterval {
+        isReduced ? 0 : 0.55
+    }
+
     /// How small a shelf starts before it settles into place.
     static let appearScale: CGFloat = 0.94
 

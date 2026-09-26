@@ -64,9 +64,47 @@ struct ShelfView: View {
         "\(shelf.isExpanded)-\(shelf.colour.rawValue)-\(shelf.isDropTargeted)"
     }
 
+    /// Places the card in its window: inside the margin, normally, or
+    /// wherever `ManagedShelf.animateCard(to:)` has pinned it while it
+    /// changes size. Moved only by that spring, never by the window.
     var body: some View {
+        GeometryReader { window in
+            let pad = ShelfMetrics.shadowPadding
+            let frame = shelf.cardFrameInWindow ?? CGRect(
+                x: pad, y: pad,
+                width: max(window.size.width - pad * 2, 0),
+                height: max(window.size.height - pad * 2, 0)
+            )
+            card
+                .frame(width: frame.width, height: frame.height)
+                .position(x: frame.midX, y: frame.midY)
+        }
+    }
+
+    /// Mid-transition, each state is laid out at its own final size and the
+    /// card reveals it, rather than reflowing it on every frame of the
+    /// resize — the grid's columns used to jump from one to three as the
+    /// shelf widened.
+    private var isResizing: Bool {
+        shelf.cardFrameInWindow != nil
+    }
+
+    /// The leaving state goes quickly and the arriving one follows a beat
+    /// later, so the two are never both half-there over the middle of the
+    /// resize — which read as a double exposure rather than as one shelf
+    /// opening.
+    private static func stateTransition(arrivingAfter delay: Double) -> AnyTransition {
+        guard !Motion.isReduced else { return .identity }
+        return .asymmetric(
+            insertion: .opacity.animation(.easeOut(duration: 0.22).delay(delay)),
+            removal: .opacity.animation(.easeOut(duration: 0.1))
+        )
+    }
+
+    private var card: some View {
         Group {
             if shelf.isExpanded {
+                let size = ShelfMetrics.size(expanded: true, itemCount: items.count)
                 ShelfDetailView(
                     shelf: shelf,
                     items: items,
@@ -76,7 +114,8 @@ struct ShelfView: View {
                     isEditingName: $isEditingName,
                     callbacks: callbacks(for:)
                 )
-                .transition(.opacity)
+                .frame(width: isResizing ? size.width : nil, height: isResizing ? size.height : nil)
+                .transition(Self.stateTransition(arrivingAfter: 0.08))
             } else {
                 ShelfCollapsedView(
                     shelf: shelf,
@@ -90,19 +129,22 @@ struct ShelfView: View {
                     // the shelf, which isn't what that gesture means.
                     onDragStarted: noteDragStarted
                 )
-                .transition(.opacity)
+                .frame(
+                    width: isResizing ? ShelfMetrics.collapsedSize.width : nil,
+                    height: isResizing ? ShelfMetrics.collapsedSize.height : nil
+                )
+                // Later than the detail view arrives: collapsing, the card
+                // is still shrinking, and the pile should land into a card
+                // that has nearly reached its size.
+                .transition(Self.stateTransition(arrivingAfter: 0.14))
             }
         }
-        // The two states are different layouts of the same shelf, so they
-        // dissolve into each other while the card resizes around them. A cut
-        // makes it read as one shelf being replaced by another.
-        .animation(Motion.smooth, value: shelf.isExpanded)
-        // Fills whatever the window gives it, rather than declaring its own
-        // size. The window is the single thing that animates between the
-        // collapsed and expanded sizes; the card follows it exactly. Two
-        // systems animating the same dimension on different curves is what
-        // made expanding look like the content sliding inside its frame.
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Pinned to the top centre, where the card grows from: the content
+        // stays put while the card opens around and below it. The zero
+        // minimums matter — without them a frame whose content is larger
+        // than it takes the content's size, and the card jumped straight to
+        // full width instead of revealing what it holds.
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
         .background(
             ZStack {
                 VisualEffectBackground(
@@ -131,6 +173,10 @@ struct ShelfView: View {
             isTargeted: shelf.isDropTargeted,
             isLiquidGlass: isLiquidGlass
         ))
+        // The corners change on the same spring as the size, and the states
+        // cross over within it; the frame itself is animated by
+        // `animateCard`, outside this.
+        .animation(Motion.shelfResize, value: shelf.isExpanded)
         .overlay(alignment: .bottom) {
             if let status = shelf.status {
                 statusToast(status)
@@ -146,11 +192,7 @@ struct ShelfView: View {
         // (see DragReportingHostingView): a drag out of a browser or Photos
         // is a file promise, and the item providers SwiftUI's `.onDrop`
         // hands over cannot claim one.
-        // No animation on `isExpanded` here on purpose: the window animates
-        // its own frame and the card fills it, so animating the same change
-        // a second time in SwiftUI just adds a competing curve.
-        // Esc is handled by FloatingPanel.cancelOperation(_:); clicking
-        // outside the panel is handled by AppDelegate's click-outside monitor.
+        // Esc is handled by FloatingPanel.cancelOperation(_:).
     }
 
     /// Shown while a drop is still being read. Loading is asynchronous, and

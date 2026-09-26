@@ -383,11 +383,12 @@ final class ShelfManager {
         // an open shelf grows it by a row.
         managed.$isExpanded
             .removeDuplicates()
+            .dropFirst()
             .map { [weak managed] expanded in
-                ShelfMetrics.windowSize(expanded: expanded, itemCount: managed?.store.items.count ?? 0)
+                ShelfMetrics.size(expanded: expanded, itemCount: managed?.store.items.count ?? 0)
             }
             .sink { [weak managed] size in
-                managed?.panel.animateResize(to: size)
+                managed?.animateCard(to: size)
             }
             .store(in: &managed.cancellables)
 
@@ -396,7 +397,7 @@ final class ShelfManager {
             .removeDuplicates()
             .sink { [weak managed] count in
                 guard let managed, managed.isExpanded else { return }
-                managed.panel.animateResize(to: ShelfMetrics.windowSize(expanded: true, itemCount: count))
+                managed.animateCard(to: ShelfMetrics.size(expanded: true, itemCount: count))
             }
             .store(in: &managed.cancellables)
     }
