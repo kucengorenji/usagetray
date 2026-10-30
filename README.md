@@ -9,46 +9,19 @@ Both are pure Rust and share one core (`crates/core`) and one local database.
 
 ## Install
 
-macOS, Linux, WSL (terminal app):
+Needs [Rust](https://rustup.rs) (stable 1.87+) and the CLIs you already use (`claude`, `codex`, `agy`).
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/kucengorenji/usagetray/main/install.sh | sh
+git clone https://github.com/kucengorenji/usagetray.git
+cd usagetray
+./install.sh          # terminal app → ~/.local/bin/usagetray
+./install.sh --app    # macOS: also the menu bar app → /Applications/UsageTray.app
 ```
 
-macOS, menu bar app plus terminal app:
+Update: `git pull && ./install.sh` (add `--app` on macOS).
+Uninstall: `./install.sh --uninstall` (keeps your data; add `--purge` to delete it).
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/kucengorenji/usagetray/main/install.sh | sh -s -- --app
-```
-
-Windows (PowerShell):
-
-```powershell
-irm https://raw.githubusercontent.com/kucengorenji/usagetray/main/install.ps1 | iex
-```
-
-From source (any platform with Rust):
-
-```sh
-cargo install --git https://github.com/kucengorenji/usagetray usagetray-tui --locked
-```
-
-The installers download only from this repository's GitHub Releases and check every file against `SHA256SUMS` before installing anything. The terminal app goes to `~/.local/bin` (Windows: `%LOCALAPPDATA%\Programs\usagetray`), without sudo. The app goes to `/Applications`, or `~/Applications` when `/Applications` is not writable.
-
-Installer options: `--version v0.1.0`, `--bin-dir DIR` (or `USAGETRAY_BIN_DIR`), `--app`. On Windows, set `USAGETRAY_VERSION` or `USAGETRAY_BIN_DIR` before running.
-
-**Update:** run the same install command again.
-
-**Uninstall:**
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/kucengorenji/usagetray/main/install.sh | sh -s -- --uninstall          # keeps your data
-curl -fsSL https://raw.githubusercontent.com/kucengorenji/usagetray/main/install.sh | sh -s -- --uninstall --purge  # also deletes it
-```
-
-On Windows: `$env:USAGETRAY_UNINSTALL=1; irm https://raw.githubusercontent.com/kucengorenji/usagetray/main/install.ps1 | iex`.
-
-> **macOS signing.** Release builds are notarized when the repository has Apple Developer secrets. Otherwise the app is ad-hoc signed. `install.sh` does not set the quarantine flag, so the app opens normally. If you download the zip in a browser instead, right-click the app and choose **Open** the first time.
+On Windows, from the clone: `cargo install --path crates/tui --locked`.
 
 ## Use
 
@@ -66,6 +39,10 @@ The exit code is non-zero when no account could be read.
 Keys: `Tab` / `1-3` switch tabs, `↑↓` / `jk` select, `r` refresh, `s` start the selected account's stopped instance, `c` cost mode, `t` / `g` change the usage range and grouping, `?` help, `q` quit. You can also click tabs, cards and **[Start]** with the mouse. Colors use the 16 ANSI colors of your terminal theme, and `NO_COLOR` turns them off.
 
 The menu bar app accepts `--demo`, plus `--window` to open the full window at launch.
+
+**Fast by design.** Both apps open on the last snapshot from the local database, so there is no wait. Fresh numbers load in the background: each probe runs in parallel, a spinner (`⟳ syncing` in the terminal) marks the accounts being updated, and each card changes as soon as its own probe returns.
+
+**Reading a bar.** The fill is how much of the limit is used. The vertical line marks how far through the 5-hour or weekly window you are. If the fill is left of the line, the limit will last until it resets. The pill on the right shows the time until reset.
 
 ## What it reads, and from where
 
@@ -111,11 +88,10 @@ Requires stable Rust 1.87 or newer.
 ```sh
 cargo build --release -p usagetray-tui                 # target/release/usagetray
 cargo xtask bundle-macos                               # dist/UsageTray.app (macOS)
-cargo xtask bundle-macos --target aarch64-apple-darwin --target x86_64-apple-darwin   # universal
 cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --check
 ```
 
-Linux release builds use static musl (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`), so one binary works on any distro and in WSL. TLS uses rustls with `ring`, which needs no C crypto toolchain.
+For a single static Linux binary that runs on any distro and in WSL, build with `--target x86_64-unknown-linux-musl`. TLS uses rustls with `ring`, which needs no C crypto toolchain.
 
 Workspace layout:
 
@@ -125,8 +101,6 @@ crates/tui     the `usagetray` binary (ratatui + crossterm)
 crates/macos   the menu bar app (objc2 + AppKit)
 xtask          app bundling and signing
 ```
-
-Releases are built by `.github/workflows/release.yml` when a `v*` tag is pushed. It publishes six terminal builds, the universal macOS app and `SHA256SUMS`. To have the app notarized, add the `APPLE_CERT_P12`, `APPLE_CERT_PASSWORD`, `APPLE_ID`, `APPLE_APP_PASSWORD` and `APPLE_TEAM_ID` secrets.
 
 ## Next steps
 

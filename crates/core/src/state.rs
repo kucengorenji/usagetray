@@ -67,6 +67,9 @@ pub struct WindowDto {
     pub left_percent: f64,
     pub resets_at: Option<DateTime<Utc>>,
     pub reset_since_check: bool,
+    /// How far through the window we are, in percent of its length. Using less than this
+    /// means the limit lasts; the bars draw it as a marker line.
+    pub elapsed_percent: Option<f64>,
     pub pace: Option<PaceDto>,
     /// Used-percent history for the sparkline, oldest first.
     pub history: Vec<f64>,
@@ -98,6 +101,8 @@ pub struct AccountDto {
     pub extras: Vec<Extra>,
     pub note: Option<String>,
     pub hint: Option<String>,
+    /// A probe for one of this account's instances is running right now.
+    pub syncing: bool,
     /// Lowest percent left over the 5-hour and weekly windows (or all windows).
     pub left_percent: Option<f64>,
 }
@@ -302,6 +307,16 @@ fn window_dto(
         left_percent: 100.0 - used,
         resets_at: if reset_since_check { None } else { w.resets_at },
         reset_since_check,
+        elapsed_percent: match (w.resets_at, w.window_mins) {
+            (Some(r), Some(m)) if !reset_since_check && m > 0 => {
+                let opened = r - Duration::minutes(m);
+                Some(
+                    ((now - opened).num_seconds() as f64 / (m as f64 * 60.0) * 100.0)
+                        .clamp(0.0, 100.0),
+                )
+            }
+            _ => None,
+        },
         pace,
         history,
     }
@@ -408,6 +423,7 @@ pub fn build_with(
             extras: best.extras.clone(),
             note: best.note.clone(),
             hint,
+            syncing: false,
         });
     }
     accounts.sort_by(|a, b| (a.provider, &a.title).cmp(&(b.provider, &b.title)));
@@ -636,6 +652,10 @@ mod tests {
         assert!(a.windows[0].reset_since_check);
         assert_eq!(a.windows[0].left_percent, 100.0);
         assert_eq!(a.left_percent, Some(30.0));
+        // Weekly resets in 2 days: 5 of 7 days have passed.
+        let e = a.windows[1].elapsed_percent.unwrap();
+        assert!((e - 500.0 / 7.0).abs() < 0.1, "{e}");
+        assert_eq!(a.windows[0].elapsed_percent, None);
         let l = s.lowest.unwrap();
         assert_eq!(
             (l.percent_left, l.window.as_str(), l.account.as_str()),

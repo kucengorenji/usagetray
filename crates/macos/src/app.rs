@@ -25,8 +25,8 @@ use usagetray_core::state::{short_title, AccountDto, Freshness};
 use usagetray_core::{Core, CoreOptions, StateDto};
 
 use crate::appkit::{
-    button, checkbox, fixed_width, insets, label, level, mono, ns, separator, stack, tone_for_left,
-    FlippedView, Tone,
+    button, checkbox, fixed_width, insets, label, mono, ns, separator, spinner, stack,
+    tone_for_left, FlippedView, Tone, UsageBar,
 };
 
 const POPOVER_W: f64 = 420.0;
@@ -52,6 +52,8 @@ pub struct Ivars {
     start_ids: RefCell<Vec<String>>,
     range: Cell<usize>,
     group: Cell<usize>,
+    popover_dirty: Cell<bool>,
+    rendered_at: Cell<std::time::Instant>,
 }
 
 define_class!(
@@ -70,13 +72,25 @@ define_class!(
                 pop.close();
                 return;
             }
-            self.render_popover();
+            let clicked = std::time::Instant::now();
+            // Show the last snapshot right away; a stale one is refreshed in the background
+            // and each card updates (with a spinner) as its probe returns.
+            if self.ivars().popover_dirty.get() || self.ivars().rendered_at.get().elapsed().as_secs() >= 60 {
+                self.render_popover();
+            }
+            {
+                let _rt = self.ivars().rt.enter();
+                self.ivars().core.refresh_if_stale(chrono::Duration::seconds(60));
+            }
             let item = self.ivars().item.get().expect("item");
             if let Some(button) = item.button(self.mtm()) {
                 pop.showRelativeToRect_ofView_preferredEdge(button.bounds(), &button, NSRectEdge::MinY);
             }
             activate(self.mtm());
             self.ivars().core.set_focused(true);
+            if std::env::var_os("USAGETRAY_TRACE").is_some() {
+                eprintln!("popover shown after {:?}", clicked.elapsed());
+            }
         }
 
         #[unsafe(method(tick:))]
@@ -88,9 +102,20 @@ define_class!(
                 return;
             }
             let s = self.ivars().rx.borrow_mut().borrow_and_update().clone();
+            let meaningful = {
+                let old = self.ivars().state.borrow();
+                old.accounts != s.accounts
+                    || old.refreshing != s.refreshing
+                    || old.status != s.status
+                    || old.found != s.found
+                    || old.lowest != s.lowest
+            };
             *self.ivars().state.borrow_mut() = s;
             self.update_status_item();
-            if self.popover_shown() {
+            // Rebuild on real changes, or once a minute for the "2m ago" labels. A hidden
+            // popover is rebuilt too, so a click only has to show a finished view.
+            let stale_labels = self.ivars().rendered_at.get().elapsed().as_secs() >= 60;
+            if meaningful || stale_labels {
                 self.render_popover();
             }
             if self.window_visible() {
@@ -231,6 +256,8 @@ impl Controller {
         pop.setAnimates(false);
         let _ = self.ivars().popover.set(pop);
         self.update_status_item();
+        // Build the popover from the cached snapshot now, so the first click is instant.
+        self.render_popover();
 
         // SAFETY: selector exists on self; the timer retains its target.
         unsafe {
@@ -263,6 +290,9 @@ impl Controller {
         let card = stack(mtm, true, 3.0);
         let head = stack(mtm, false, 8.0);
         head.addArrangedSubview(&label(mtm, &a.title, 13.0, true, Tone::Primary));
+        if a.syncing {
+            head.addArrangedSubview(&spinner(mtm));
+        }
         let (fresh, tone) = match a.freshness {
             Freshness::Fresh => ("Fresh", Tone::Secondary),
             Freshness::Aging => ("Aging", Tone::Yellow),
@@ -336,7 +366,25 @@ impl Controller {
             );
             fixed_width(&l, label_w);
             row.addArrangedSubview(&l);
-            row.addArrangedSubview(&level(mtm, w.used_percent, bar_w));
+            let pill = match w.resets_at {
+                _ if w.reset_since_check => "↻ reset".to_string(),
+                Some(t) => format!("↻ {}", format::until(t, now)),
+                None => String::new(),
+            };
+            let bar = UsageBar::new(
+                mtm,
+                w.used_percent,
+                w.elapsed_percent,
+                w.left_percent,
+                &pill,
+                bar_w,
+            );
+            if w.elapsed_percent.is_some() {
+                bar.setToolTip(Some(&ns(
+                    "The line marks how far through this window you are. Fill left of it: the limit lasts.",
+                )));
+            }
+            row.addArrangedSubview(&bar);
             let pct = label(
                 mtm,
                 &format!("{:.0}% used", w.used_percent),
@@ -347,20 +395,22 @@ impl Controller {
             fixed_width(&pct, PCT_W);
             row.addArrangedSubview(&pct);
             card.addArrangedSubview(&row);
-            let mut detail = match (compact, w.resets_at) {
-                (true, Some(t)) if !w.reset_since_check => {
-                    format!("↻ {} ({})", format::clock(t), format::until(t, now))
-                }
-                _ => format::reset_text(w, now),
-            };
+            // The pill inside the bar already shows time to reset.
+            let mut parts: Vec<String> = Vec::new();
+            match (compact, w.resets_at) {
+                (_, _) if w.reset_since_check => parts.push("reset since last check".into()),
+                (true, Some(t)) => parts.push(format!("resets {}", format::clock(t))),
+                (false, _) => parts.push(format::reset_text(w, now)),
+                _ => {}
+            }
             if let Some(p) = &w.pace {
-                detail.push_str(" · ");
-                detail.push_str(&if compact {
+                parts.push(if compact {
                     short_pace(p)
                 } else {
                     format::pace_text(p)
                 });
             }
+            let mut detail = parts.join(" · ");
             if !compact && !w.history.is_empty() {
                 detail.push_str("   ");
                 detail.push_str(&format::sparkline(&w.history, 24));
@@ -458,7 +508,12 @@ impl Controller {
         let mtm = self.mtm();
         let root = stack(mtm, true, 10.0);
         insets(&root, 14.0, 14.0);
-        root.addArrangedSubview(&label(mtm, &self.status_line(), 12.0, true, Tone::Primary));
+        let head = stack(mtm, false, 6.0);
+        head.addArrangedSubview(&label(mtm, &self.status_line(), 12.0, true, Tone::Primary));
+        if self.ivars().state.borrow().refreshing {
+            head.addArrangedSubview(&spinner(mtm));
+        }
+        root.addArrangedSubview(&head);
         root.addArrangedSubview(&separator(mtm, POPOVER_W - 28.0));
         root.addArrangedSubview(&self.limits_stack(true, POPOVER_W - 28.0));
         root.addArrangedSubview(&separator(mtm, POPOVER_W - 28.0));
@@ -479,6 +534,9 @@ impl Controller {
 
     fn render_popover(&self) {
         let mtm = self.mtm();
+        let started = std::time::Instant::now();
+        self.ivars().popover_dirty.set(false);
+        self.ivars().rendered_at.set(started);
         let root = self.popover_root();
         let max_h = 640.0;
         let fit = root.fittingSize();
@@ -494,6 +552,9 @@ impl Controller {
         let pop = self.ivars().popover.get().expect("popover");
         pop.setContentViewController(Some(&vc));
         pop.setContentSize(NSSize::new(POPOVER_W, fit.height.min(max_h)));
+        if std::env::var_os("USAGETRAY_TRACE").is_some() {
+            eprintln!("popover render: {:?}", started.elapsed());
+        }
     }
 
     fn window(&self) -> Retained<NSWindow> {
@@ -956,6 +1017,8 @@ pub fn main() {
             start_ids: RefCell::new(Vec::new()),
             range: Cell::new(1),
             group: Cell::new(1),
+            popover_dirty: Cell::new(true),
+            rendered_at: Cell::new(std::time::Instant::now()),
         },
     );
     if let Some(dir) = snapshot {

@@ -68,17 +68,18 @@ sqlite3 "file:$HOME/.gemini/antigravity/conversations/<id>.db?mode=ro&immutable=
 - `NSStatusItem` with a template SF Symbol (`gauge.with.needle`) and a text title works.
 - `NSPopover` (transient) anchors to the status button.
 - The app is `LSUIElement` with `Accessory` activation, so it has no Dock icon.
+- Opening the popover shows a view built in advance from the last snapshot. Measured from click to shown: about 85 ms in a release build. A refresh starts in the background when the data is older than 60 s, and each account shows a spinner until its probe returns.
+- Bars mark how far through the 5-hour or weekly window you are with a vertical line, T3 style, and show the time to reset in a pill.
 - The CLI inside the bundle lives in `Contents/Helpers/usagetray`, because on a case-insensitive APFS volume `MacOS/usagetray` would overwrite `MacOS/UsageTray`.
 - Notifications use `osascript` (`display notification`) from both frontends; `UNUserNotificationCenter` needs a notarized bundle to be reliable.
 - **Not checked:** popover placement on several monitors and under the notch. This session had no screen-recording permission. Layout was reviewed instead through `UsageTray --snapshot <dir>`, which renders the popover and every window tab in light and dark mode to PNG.
 
-## 6. Release builds
+## 6. Builds
 
-- Linux targets use musl. TLS was switched from aws-lc-rs to `ring`, so musl and Windows ARM need no CMake or C crypto toolchain.
-- **Not checked:** the musl and Windows builds ran only in CI, not on this Mac.
+TLS uses `ring` instead of aws-lc-rs, so static musl and Windows ARM builds need no CMake or C crypto toolchain.
+CI runs `fmt`, `clippy -D warnings` and the tests on Linux, macOS and Windows, all green.
 
 ## Not tested on this machine
 
 - Linux, WSL and Windows native.
 - WSL discovery from Windows (`wsl.exe -l --running`, `\\wsl.localhost\...`) and the `wsl.exe -d <distro> -- bash -lc` probe wrapper.
-- `install.ps1`.
