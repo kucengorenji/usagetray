@@ -6,6 +6,9 @@ use serde_json::Value;
 use crate::model::{Extra, Identity, LimitWindow, Provider, Reading, WindowKind};
 use crate::util::{num, parse_time, str_of, title_case};
 
+/// Note for a response whose `rate_limits` is missing; transient, so callers may retry.
+pub const NO_LIMITS_RETURNED: &str = "Claude did not return limits";
+
 /// Identity fields from `.claude.json` (`oauthAccount`), never from credentials.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ClaudeAccount {
@@ -96,7 +99,7 @@ pub fn parse_usage(
     }
     let rl = resp.get("rate_limits").filter(|v| v.is_object());
     let Some(rl) = rl else {
-        reading.note = Some("Claude did not return limits".into());
+        reading.note = Some(NO_LIMITS_RETURNED.into());
         return Some(reading);
     };
     // Fields can live either inside `rate_limits` or next to it, depending on CLI version.

@@ -168,6 +168,24 @@ impl UsageBar {
     }
 }
 
+/// Determinate bar for "n of total" progress.
+pub fn progress(
+    mtm: MainThreadMarker,
+    done: f64,
+    total: f64,
+    width: f64,
+) -> Retained<NSProgressIndicator> {
+    let p = NSProgressIndicator::new(mtm);
+    p.setStyle(NSProgressIndicatorStyle::Bar);
+    p.setIndeterminate(false);
+    p.setControlSize(objc2_app_kit::NSControlSize::Small);
+    p.setMinValue(0.0);
+    p.setMaxValue(total.max(1.0));
+    p.setDoubleValue(done);
+    fixed_width(&p, width);
+    p
+}
+
 /// Small spinning indicator shown while an account is syncing.
 pub fn spinner(mtm: MainThreadMarker) -> Retained<NSProgressIndicator> {
     let p = NSProgressIndicator::new(mtm);
@@ -193,6 +211,7 @@ pub enum Tone {
     Green,
     Yellow,
     Red,
+    Accent,
 }
 
 pub fn label(
@@ -215,6 +234,7 @@ pub fn label(
         Tone::Green => NSColor::systemGreenColor(),
         Tone::Yellow => NSColor::systemOrangeColor(),
         Tone::Red => NSColor::systemRedColor(),
+        Tone::Accent => NSColor::controlAccentColor(),
     };
     l.setTextColor(Some(&color));
     l.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);

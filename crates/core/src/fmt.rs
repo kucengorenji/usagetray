@@ -34,8 +34,10 @@ pub fn until(t: DateTime<Utc>, now: DateTime<Utc>) -> String {
         format!("{d}d {h}h")
     } else if h > 0 {
         format!("{h}h {m}m")
-    } else {
+    } else if m > 0 {
         format!("{m}m")
+    } else {
+        format!("{}s", (t - now).num_seconds().max(0))
     }
 }
 
@@ -152,5 +154,6 @@ mod tests {
         assert_eq!((a.chars().count(), b.chars().count()), (2, 6));
         let now = Utc::now();
         assert_eq!(until(now + chrono::Duration::minutes(130), now), "2h 10m");
+        assert_eq!(until(now + chrono::Duration::seconds(45), now), "45s");
     }
 }

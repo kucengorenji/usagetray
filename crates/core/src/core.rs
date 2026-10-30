@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration as StdDuration, Instant};
 
@@ -21,8 +21,6 @@ use crate::store::Store;
 
 pub type Notifier = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
-pub const REFRESH_BACKGROUND: StdDuration = StdDuration::from_secs(5 * 60);
-pub const REFRESH_FOCUSED: StdDuration = StdDuration::from_secs(60);
 pub const SCAN_EVERY: StdDuration = StdDuration::from_secs(15 * 60);
 pub const INVENTORY_EVERY: StdDuration = StdDuration::from_secs(30 * 60);
 pub const PRICES_EVERY: StdDuration = StdDuration::from_secs(24 * 3600);
@@ -53,6 +51,8 @@ pub struct Core {
     refreshing: AtomicBool,
     /// Instances with a probe in flight; their cards show a sync indicator.
     syncing: Mutex<HashSet<String>>,
+    sync_done: AtomicUsize,
+    sync_total: AtomicUsize,
     focused: AtomicBool,
     last_refresh: Mutex<Option<DateTime<Utc>>>,
     last_scan: Mutex<Option<DateTime<Utc>>>,
@@ -139,6 +139,8 @@ impl Core {
             tx: watch::channel(StateDto::empty()).0,
             refreshing: AtomicBool::new(false),
             syncing: Mutex::new(HashSet::new()),
+            sync_done: AtomicUsize::new(0),
+            sync_total: AtomicUsize::new(0),
             focused: AtomicBool::new(false),
             last_refresh: Mutex::new(None),
             last_scan: Mutex::new(None),
@@ -207,6 +209,9 @@ impl Core {
         let inv = self.inventory.read().unwrap_or_else(|e| e.into_inner());
         let mut s = state::build_with(&self.store, &inv.0, inv.1.is_some(), &settings, Utc::now());
         s.refreshing = self.refreshing.load(Ordering::Relaxed);
+        s.sync_done = self.sync_done.load(Ordering::Relaxed);
+        s.sync_total = self.sync_total.load(Ordering::Relaxed);
+        s.refresh_every_secs = self.refresh_every().as_secs();
         {
             let syncing = self.syncing.lock().unwrap_or_else(|e| e.into_inner());
             for a in s.accounts.iter_mut() {
@@ -215,6 +220,9 @@ impl Core {
         }
         s.last_refresh = *self.last_refresh.lock().unwrap_or_else(|e| e.into_inner());
         s.last_scan = *self.last_scan.lock().unwrap_or_else(|e| e.into_inner());
+        s.next_refresh = s
+            .last_refresh
+            .map(|t| t + Duration::seconds(s.refresh_every_secs as i64));
         s.status = self
             .status
             .lock()
@@ -301,6 +309,8 @@ impl Core {
                 (inst, res)
             });
         }
+        self.sync_done.store(0, Ordering::Relaxed);
+        self.sync_total.store(set.len(), Ordering::Relaxed);
         // Cards keep showing the last snapshot; each one updates as soon as its probe returns.
         self.publish();
         let mut failures = 0;
@@ -313,6 +323,7 @@ impl Core {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .remove(&inst.id);
+            self.sync_done.fetch_add(1, Ordering::Relaxed);
             match res {
                 InstanceRead::Readings(rs) => {
                     for mut r in rs {
@@ -334,6 +345,8 @@ impl Core {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clear();
+        self.sync_done.store(0, Ordering::Relaxed);
+        self.sync_total.store(0, Ordering::Relaxed);
         let now = Utc::now();
         *self.last_refresh.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
         let _ = self.store.kv_set("last_refresh", &now.to_rfc3339());
@@ -344,6 +357,17 @@ impl Core {
         } else {
             format!("{failures} source(s) failed, see log")
         });
+    }
+
+    /// Auto-refresh interval in effect now: the "open" one while a UI is focused.
+    pub fn refresh_every(&self) -> StdDuration {
+        let s = self.settings.read().unwrap_or_else(|e| e.into_inner());
+        let secs = if self.focused.load(Ordering::Relaxed) {
+            s.refresh_open_secs
+        } else {
+            s.refresh_background_secs
+        };
+        StdDuration::from_secs(secs.max(15))
     }
 
     /// Start a background refresh when the last one is older than `max_age`. Never blocks:
@@ -637,19 +661,19 @@ impl Core {
         let core = self.clone();
         tokio::spawn(async move {
             core.refresh().await;
-            let mut last = Instant::now();
+            let mut ticks = 0u32;
             loop {
-                tokio::time::sleep(StdDuration::from_secs(15)).await;
-                let every = if core.focused.load(Ordering::Relaxed) {
-                    REFRESH_FOCUSED
-                } else {
-                    REFRESH_BACKGROUND
-                };
-                if last.elapsed() >= every {
+                tokio::time::sleep(StdDuration::from_secs(5)).await;
+                ticks += 1;
+                // Measured from the last refresh of any kind, so a manual one resets the timer.
+                let last = *core.last_refresh.lock().unwrap_or_else(|e| e.into_inner());
+                let due = last.is_none_or(|t| {
+                    (Utc::now() - t).to_std().unwrap_or_default() >= core.refresh_every()
+                });
+                if due {
                     core.refresh().await;
-                    last = Instant::now();
-                } else {
-                    // Keeps freshness labels and "reset since last check" current.
+                } else if ticks.is_multiple_of(3) {
+                    // Keeps "2m ago", "next in 3m" and reset flags current.
                     core.publish();
                 }
             }

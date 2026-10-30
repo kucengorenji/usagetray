@@ -13,6 +13,7 @@ use crossterm::terminal::SetTitle;
 use ratatui::layout::Rect;
 use tokio::sync::mpsc;
 use usagetray_core::pricing::CostMode;
+use usagetray_core::state::{interval_label, BACKGROUND_CHOICES, OPEN_CHOICES};
 use usagetray_core::{Core, StateDto, UsageReport};
 
 use crate::ui;
@@ -206,6 +207,25 @@ impl App {
                 self.group = (self.group + 1) % GROUPS.len();
                 self.report = None;
             }
+            KeyCode::Char('b') if self.tab == Tab::Settings => {
+                let mut s = self.core.settings();
+                s.refresh_background_secs =
+                    next_choice(&BACKGROUND_CHOICES, s.refresh_background_secs);
+                self.message = Some(format!(
+                    "Background refresh every {}",
+                    interval_label(s.refresh_background_secs)
+                ));
+                self.core.set_settings(s);
+            }
+            KeyCode::Char('o') if self.tab == Tab::Settings => {
+                let mut s = self.core.settings();
+                s.refresh_open_secs = next_choice(&OPEN_CHOICES, s.refresh_open_secs);
+                self.message = Some(format!(
+                    "Refresh every {} while open",
+                    interval_label(s.refresh_open_secs)
+                ));
+                self.core.set_settings(s);
+            }
             KeyCode::Char('n') if self.tab == Tab::Settings => {
                 let mut s = self.core.settings();
                 s.notifications = !s.notifications;
@@ -254,6 +274,15 @@ impl App {
             None => {}
         }
     }
+}
+
+fn next_choice(choices: &[u64], current: u64) -> u64 {
+    let i = choices
+        .iter()
+        .position(|c| *c == current)
+        .map(|i| i + 1)
+        .unwrap_or(0);
+    choices[i % choices.len()]
 }
 
 pub async fn run(core: Arc<Core>) -> anyhow::Result<()> {
