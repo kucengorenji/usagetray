@@ -16,7 +16,7 @@ Measured on 2026-10-30, Apple Silicon Mac, release build (`lto = "fat"`, `codege
 | `UsageTray.app` | < 20 MB universal | 12 MB arm64-only (app + bundled CLI); a universal build is roughly double | `du -sh dist/UsageTray.app` |
 | First token scan | < 5 s for 1 GB | 1.5 s for 4.2 GB (3.1 B tokens) | first `usagetray --usage` |
 | Incremental token scan | < 200 ms | 36 ms | second `usagetray --usage` |
-| Popover click → shown | < 50 ms | ~85 ms (view pre-rendered from snapshot; render itself 35–80 ms) | `USAGETRAY_TRACE=1 UsageTray --popover` |
+| Popover click → shown | < 50 ms | 32 ms on repeat clicks; 110–160 ms for the first open after launch (700 pt two-column popover, pre-rendered from snapshot) | `USAGETRAY_TRACE=1 UsageTray --popover` |
 | Refresh all accounts | about the slowest probe | 6.5–7.9 s total; `agy /usage` alone takes 4.0 s and Claude about 3–5 s | `time usagetray --once` |
 
 ## Misses
