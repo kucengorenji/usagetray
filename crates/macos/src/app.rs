@@ -10,6 +10,9 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
+    NSAnimatablePropertyContainer, NSAnimationContext, NSLayoutAttribute, NSStackViewGravity,
+};
+use objc2_app_kit::{
     NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
     NSApplicationActivationPolicy, NSBackingStoreType, NSBitmapImageFileType, NSBox, NSBoxType,
     NSButton, NSCellImagePosition, NSColor, NSEventMask, NSImage, NSLayoutConstraint, NSPopover,
@@ -17,7 +20,6 @@ use objc2_app_kit::{
     NSStatusBar, NSStatusItem, NSTabView, NSTabViewItem, NSTextField, NSTitlePosition, NSView,
     NSViewController, NSWindow, NSWindowStyleMask,
 };
-use objc2_app_kit::{NSLayoutAttribute, NSStackViewGravity};
 use objc2_foundation::{NSArray, NSDictionary, NSPoint, NSRect, NSRectEdge, NSSize, NSTimer};
 use tokio::sync::watch;
 use usagetray_core::fmt as format;
@@ -50,6 +52,12 @@ pub struct Ivars {
     state: RefCell<StateDto>,
     item: OnceCell<Retained<NSStatusItem>>,
     popover: OnceCell<Retained<NSPopover>>,
+    /// The popover's fixed content: a scroll view whose document view gets each render.
+    pop_view: OnceCell<(
+        Retained<NSViewController>,
+        Retained<NSScrollView>,
+        Retained<FlippedView>,
+    )>,
     window: OnceCell<Retained<NSWindow>>,
     tab_docs: OnceCell<[Retained<FlippedView>; 3]>,
     tabs: OnceCell<Retained<NSTabView>>,
@@ -58,6 +66,8 @@ pub struct Ivars {
     group: Cell<usize>,
     popover_dirty: Cell<bool>,
     rendered_at: Cell<std::time::Instant>,
+    /// Whether the status icon currently shows the "refreshing" symbol.
+    icon: Cell<Option<bool>>,
 }
 
 define_class!(
@@ -94,7 +104,13 @@ define_class!(
             activate(self.mtm());
             self.ivars().core.set_focused(true);
             if std::env::var_os("USAGETRAY_TRACE").is_some() {
-                eprintln!("popover shown after {:?}", clicked.elapsed());
+                let size = pop.contentSize();
+                eprintln!(
+                    "popover shown after {:?} at {:.0}x{:.0}",
+                    clicked.elapsed(),
+                    size.width,
+                    size.height
+                );
             }
         }
 
@@ -133,6 +149,13 @@ define_class!(
 
         #[unsafe(method(refresh:))]
         fn refresh(&self, _sender: Option<&AnyObject>) {
+            // Show the loading state at once instead of waiting for the first update.
+            self.ivars().state.borrow_mut().refreshing = true;
+            self.update_status_item();
+            self.render_popover();
+            if self.window_visible() {
+                self.render_window();
+            }
             let core = self.ivars().core.clone();
             self.ivars().rt.spawn(async move {
                 core.refresh().await;
@@ -167,13 +190,13 @@ define_class!(
         #[unsafe(method(usageRange:))]
         fn usage_range(&self, sender: &NSSegmentedControl) {
             self.ivars().range.set(sender.selectedSegment().max(0) as usize);
-            self.render_window();
+            self.render_window_with(true);
         }
 
         #[unsafe(method(usageGroup:))]
         fn usage_group(&self, sender: &NSSegmentedControl) {
             self.ivars().group.set(sender.selectedSegment().max(0) as usize);
-            self.render_window();
+            self.render_window_with(true);
         }
 
         #[unsafe(method(usageMode:))]
@@ -241,7 +264,7 @@ impl Controller {
             p.close();
         }
         let w = self.window();
-        self.render_window();
+        self.render_window_with(true);
         w.makeKeyAndOrderFront(None);
         activate(self.mtm());
     }
@@ -277,7 +300,14 @@ impl Controller {
 
         let pop = NSPopover::new(mtm);
         pop.setBehavior(NSPopoverBehavior::Transient);
-        pop.setAnimates(false);
+        // Native open/close and resize animation.
+        pop.setAnimates(true);
+        let (scroll, doc) = scroll_container(mtm);
+        scroll.setFrameSize(NSSize::new(POPOVER_W, 200.0));
+        let vc = NSViewController::new(mtm);
+        vc.setView(&scroll);
+        pop.setContentViewController(Some(&vc));
+        let _ = self.ivars().pop_view.set((vc, scroll, doc));
         let _ = self.ivars().popover.set(pop);
         self.update_status_item();
         // Build the popover from the cached snapshot now, so the first click is instant.
@@ -286,7 +316,7 @@ impl Controller {
         // SAFETY: selector exists on self; the timer retains its target.
         unsafe {
             NSTimer::scheduledTimerWithTimeInterval_target_selector_userInfo_repeats(
-                1.0,
+                0.25,
                 self.target(),
                 sel!(tick:),
                 None,
@@ -303,7 +333,28 @@ impl Controller {
         };
         if let Some(button) = self.ivars().item.get().and_then(|i| i.button(self.mtm())) {
             button.setTitle(&ns(&title));
-            button.setToolTip(Some(&ns(&s.title())));
+            let tip = if s.refreshing {
+                format!("{} · updating…", s.title())
+            } else {
+                s.title()
+            };
+            button.setToolTip(Some(&ns(&tip)));
+            // The menu bar icon turns into a sync arrow while a refresh runs.
+            let symbol = if s.refreshing {
+                "arrow.triangle.2.circlepath"
+            } else {
+                "gauge.with.needle"
+            };
+            if self.ivars().icon.get() != Some(s.refreshing) {
+                if let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                    &ns(symbol),
+                    Some(&ns("UsageTray")),
+                ) {
+                    img.setTemplate(true);
+                    button.setImage(Some(&img));
+                }
+                self.ivars().icon.set(Some(s.refreshing));
+            }
         }
     }
 
@@ -694,25 +745,23 @@ impl Controller {
     }
 
     fn render_popover(&self) {
-        let mtm = self.mtm();
         let started = std::time::Instant::now();
         self.ivars().popover_dirty.set(false);
         self.ivars().rendered_at.set(started);
-        let root = self.popover_root();
-        let max_h = 720.0;
-        let fit = root.fittingSize();
-        let content: Retained<NSView> = if fit.height > max_h {
-            let (scroll, doc) = scroll_container(mtm);
-            pin_top(&doc, &root);
-            Retained::into_super(scroll)
-        } else {
-            Retained::into_super(root)
+        let Some((vc, scroll, doc)) = self.ivars().pop_view.get() else {
+            return;
         };
-        let vc = NSViewController::new(mtm);
-        vc.setView(&content);
         let pop = self.ivars().popover.get().expect("popover");
-        pop.setContentViewController(Some(&vc));
-        pop.setContentSize(NSSize::new(POPOVER_W, fit.height.min(max_h)));
+        let root = self.popover_root();
+        let fit = root.fittingSize();
+        // Live updates swap in place (no flicker); a fresh open fades the content in.
+        swap_content(doc, &root, !pop.isShown());
+        // Size everything explicitly: a hidden popover ignores setContentSize, and a
+        // zero-sized view is what made it open as an empty strip.
+        let size = NSSize::new(POPOVER_W, fit.height.clamp(120.0, 720.0));
+        scroll.setFrameSize(size);
+        vc.setPreferredContentSize(size);
+        pop.setContentSize(size);
         if std::env::var_os("USAGETRAY_TRACE").is_some() {
             eprintln!("popover render: {:?}", started.elapsed());
         }
@@ -753,6 +802,9 @@ impl Controller {
         }
         w.setContentView(Some(&filled(mtm, &tabs)));
         w.center();
+        // Zoom-in on open like a document window, and remember size and position.
+        w.setAnimationBehavior(objc2_app_kit::NSWindowAnimationBehavior::DocumentWindow);
+        w.setFrameAutosaveName(&ns("UsageTrayDashboard"));
         let _ = self.ivars().tabs.set(tabs);
         let docs: [Retained<FlippedView>; 3] = docs.try_into().unwrap_or_else(|_| unreachable!());
         let _ = self.ivars().tab_docs.set(docs);
@@ -770,7 +822,12 @@ impl Controller {
             .max(560.0)
     }
 
+    /// Live data update: swap in place.
     fn render_window(&self) {
+        self.render_window_with(false);
+    }
+
+    fn render_window_with(&self, fade: bool) {
         let Some(docs) = self.ivars().tab_docs.get() else {
             return;
         };
@@ -791,10 +848,10 @@ impl Controller {
         limits.addArrangedSubview(&self.provider_tiles(width));
         let cols = (((width + 12.0) / 372.0).floor() as usize).clamp(1, 4);
         limits.addArrangedSubview(&self.limits_sections(true, width, cols));
-        pin_top(&docs[0], &limits);
+        swap_content(&docs[0], &limits, fade);
 
-        pin_top(&docs[1], &self.usage_stack(width));
-        pin_top(&docs[2], &self.settings_stack(width));
+        swap_content(&docs[1], &self.usage_stack(width), fade);
+        swap_content(&docs[2], &self.settings_stack(width), fade);
     }
 
     /// One tile per provider: the account with the most room left.
@@ -1334,6 +1391,19 @@ fn scroll_container(mtm: MainThreadMarker) -> (Retained<NSScrollView>, Retained<
     (scroll, doc)
 }
 
+/// Replace a document view's content, fading the new one in when `fade` is set.
+fn swap_content(doc: &NSView, v: &NSView, fade: bool) {
+    pin_top(doc, v);
+    if fade {
+        v.setAlphaValue(0.0);
+        NSAnimationContext::beginGrouping();
+        let ctx = NSAnimationContext::currentContext();
+        ctx.setDuration(0.18);
+        v.animator().setAlphaValue(1.0);
+        NSAnimationContext::endGrouping();
+    }
+}
+
 /// Replace a document view's content with `v`, pinned to the top edge.
 fn pin_top(doc: &NSView, v: &NSView) {
     for sub in doc.subviews().iter() {
@@ -1388,6 +1458,7 @@ pub fn main() {
             state: RefCell::new(state),
             item: OnceCell::new(),
             popover: OnceCell::new(),
+            pop_view: OnceCell::new(),
             window: OnceCell::new(),
             tab_docs: OnceCell::new(),
             tabs: OnceCell::new(),
@@ -1396,6 +1467,7 @@ pub fn main() {
             group: Cell::new(1),
             popover_dirty: Cell::new(true),
             rendered_at: Cell::new(std::time::Instant::now()),
+            icon: Cell::new(None),
         },
     );
     if let Some(dir) = snapshot {
