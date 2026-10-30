@@ -408,6 +408,11 @@ impl Panel {
                 p.widthAnchor().constraintEqualToConstant(width),
             ]),
         );
+        // Prefer the shortest height the content allows; beats the stack row's weak
+        // equal-height pull so a short card beside a tall one keeps its own height.
+        let shortest = p.heightAnchor().constraintEqualToConstant(0.0);
+        shortest.setPriority(500.0);
+        shortest.setActive(true);
         p
     }
 }
