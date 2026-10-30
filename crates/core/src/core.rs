@@ -1,6 +1,7 @@
 //! `Core`: owns the store and inventory, runs refreshes and scans, publishes `StateDto`.
 //! Frontends render the state and call `refresh`, `start_instance` and `set_settings`.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -50,6 +51,8 @@ pub struct Core {
     pricing: RwLock<Pricing>,
     tx: watch::Sender<StateDto>,
     refreshing: AtomicBool,
+    /// Instances with a probe in flight; their cards show a sync indicator.
+    syncing: Mutex<HashSet<String>>,
     focused: AtomicBool,
     last_refresh: Mutex<Option<DateTime<Utc>>>,
     last_scan: Mutex<Option<DateTime<Utc>>>,
@@ -135,6 +138,7 @@ impl Core {
             pricing: RwLock::new(pricing),
             tx: watch::channel(StateDto::empty()).0,
             refreshing: AtomicBool::new(false),
+            syncing: Mutex::new(HashSet::new()),
             focused: AtomicBool::new(false),
             last_refresh: Mutex::new(None),
             last_scan: Mutex::new(None),
@@ -203,6 +207,12 @@ impl Core {
         let inv = self.inventory.read().unwrap_or_else(|e| e.into_inner());
         let mut s = state::build_with(&self.store, &inv.0, inv.1.is_some(), &settings, Utc::now());
         s.refreshing = self.refreshing.load(Ordering::Relaxed);
+        {
+            let syncing = self.syncing.lock().unwrap_or_else(|e| e.into_inner());
+            for a in s.accounts.iter_mut() {
+                a.syncing = a.instances.iter().any(|c| syncing.contains(&c.id));
+            }
+        }
         s.last_refresh = *self.last_refresh.lock().unwrap_or_else(|e| e.into_inner());
         s.last_scan = *self.last_scan.lock().unwrap_or_else(|e| e.into_inner());
         s.status = self
@@ -278,6 +288,10 @@ impl Core {
             {
                 continue;
             }
+            self.syncing
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(inst.id.clone());
             let sem = sem.clone();
             let core = self.clone();
             set.spawn(async move {
@@ -287,12 +301,18 @@ impl Core {
                 (inst, res)
             });
         }
+        // Cards keep showing the last snapshot; each one updates as soon as its probe returns.
+        self.publish();
         let mut failures = 0;
         while let Some(joined) = set.join_next().await {
             let Ok((inst, res)) = joined else {
                 failures += 1;
                 continue;
             };
+            self.syncing
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&inst.id);
             match res {
                 InstanceRead::Readings(rs) => {
                     for mut r in rs {
@@ -308,7 +328,12 @@ impl Core {
                     self.log(&format!("{}: {e}", inst.id));
                 }
             }
+            self.publish();
         }
+        self.syncing
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
         let now = Utc::now();
         *self.last_refresh.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
         let _ = self.store.kv_set("last_refresh", &now.to_rfc3339());
@@ -319,6 +344,18 @@ impl Core {
         } else {
             format!("{failures} source(s) failed, see log")
         });
+    }
+
+    /// Start a background refresh when the last one is older than `max_age`. Never blocks:
+    /// the caller keeps showing the last snapshot meanwhile.
+    pub fn refresh_if_stale(self: &Arc<Self>, max_age: Duration) {
+        let last = *self.last_refresh.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|t| Utc::now() - t < max_age) || self.refreshing.load(Ordering::Relaxed)
+        {
+            return;
+        }
+        let core = self.clone();
+        tokio::spawn(async move { core.refresh().await });
     }
 
     /// Passive readings carry a placeholder key until a live read ties the instance to an account.

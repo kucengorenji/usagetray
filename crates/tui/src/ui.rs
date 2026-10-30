@@ -214,14 +214,20 @@ fn window_lines(w: &WindowDto, width: usize, t: &Theme) -> Vec<Line<'static>> {
         };
     let bw = width.saturating_sub(fixed).clamp(8, 32);
     let label: String = w.label.chars().take(lw).collect();
-    let (full, empty) = format::bar(w.used_percent, bw);
     let style = t.level(w.left_percent);
-    let mut first = vec![
-        Span::raw(format!("    {label:<lw$} ")),
-        Span::styled(full, style),
-        Span::styled(empty, t.dim()),
-        Span::styled(format!(" {:>3.0}% used", w.used_percent), style),
-    ];
+    // `│` marks how far through the window we are; fill past it means burning too fast.
+    let mut first = vec![Span::raw(format!("    {label:<lw$} "))];
+    for (text, cell) in format::bar_cells(w.used_percent, w.elapsed_percent, bw) {
+        first.push(match cell {
+            format::Cell::Filled => Span::styled(text, style),
+            format::Cell::Empty => Span::styled(text, t.dim()),
+            format::Cell::Marker => Span::styled(text, t.bold()),
+        });
+    }
+    first.push(Span::styled(
+        format!(" {:>3.0}% used", w.used_percent),
+        style,
+    ));
     let reset = format::reset_text(w, now);
     let pace = w.pace.as_ref().map(format::pace_text);
     let spark = format::sparkline(&w.history, 12);
@@ -321,6 +327,9 @@ fn draw_limits(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
                 title.push(Span::styled(format!("  {sub}"), t.dim()));
             }
             title.push(Span::raw("  "));
+            if a.syncing {
+                title.push(Span::styled("⟳ syncing  ", t.fg(Color::Cyan)));
+            }
             title.push(freshness_span(a, t));
             lines.push(Line::from(title));
             let mut chips = vec![Span::raw("    ")];

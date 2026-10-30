@@ -86,6 +86,36 @@ pub fn bar(used: f64, width: usize) -> (String, String) {
     ("█".repeat(filled), "░".repeat(width - filled))
 }
 
+/// Bar cells with a pace marker: `(text, Cell)` runs, so a UI can style each part.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cell {
+    Filled,
+    Empty,
+    Marker,
+}
+
+pub fn bar_cells(used: f64, elapsed: Option<f64>, width: usize) -> Vec<(String, Cell)> {
+    let filled = ((used.clamp(0.0, 100.0) / 100.0) * width as f64).round() as usize;
+    let marker = elapsed.map(|e| {
+        (((e.clamp(0.0, 100.0) / 100.0) * width as f64) as usize).min(width.saturating_sub(1))
+    });
+    let mut out: Vec<(String, Cell)> = Vec::new();
+    for i in 0..width {
+        let (ch, kind) = if Some(i) == marker {
+            ('│', Cell::Marker)
+        } else if i < filled {
+            ('█', Cell::Filled)
+        } else {
+            ('░', Cell::Empty)
+        };
+        match out.last_mut() {
+            Some((s, k)) if *k == kind => s.push(ch),
+            _ => out.push((ch.to_string(), kind)),
+        }
+    }
+    out
+}
+
 pub fn instance_chips(a: &AccountDto) -> String {
     a.instances
         .iter()
@@ -108,6 +138,16 @@ mod tests {
         assert_eq!(tokens(999), "999");
         assert_eq!(tokens(45_600), "46k");
         assert_eq!(sparkline(&[0.0, 50.0, 100.0], 10), "▁▅█");
+        let cells = bar_cells(50.0, Some(75.0), 8);
+        assert_eq!(
+            cells,
+            vec![
+                ("████".into(), Cell::Filled),
+                ("░░".into(), Cell::Empty),
+                ("│".into(), Cell::Marker),
+                ("░".into(), Cell::Empty)
+            ]
+        );
         let (a, b) = bar(25.0, 8);
         assert_eq!((a.chars().count(), b.chars().count()), (2, 6));
         let now = Utc::now();
