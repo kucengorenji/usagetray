@@ -683,3 +683,69 @@ impl Sparkline {
         v
     }
 }
+
+thread_local! {
+    static LOGOS: RefCell<std::collections::HashMap<&'static str, Option<Retained<objc2_app_kit::NSImage>>>> =
+        RefCell::new(std::collections::HashMap::new());
+}
+
+/// App bundles whose icon stands for each provider, in order of preference. Icons are read
+/// from the installed apps at runtime, so no brand artwork ships with UsageTray.
+fn logo_candidates(provider: &str) -> &'static [&'static str] {
+    match provider {
+        "claude" => &["Claude.app"],
+        "codex" => &["Codex.app", "ChatGPT.app"],
+        "antigravity" => &["Antigravity.app", "Antigravity IDE.app"],
+        _ => &[],
+    }
+}
+
+fn logo_image(provider: &'static str) -> Option<Retained<objc2_app_kit::NSImage>> {
+    LOGOS.with(|cache| {
+        cache
+            .borrow_mut()
+            .entry(provider)
+            .or_insert_with(|| {
+                let home = std::env::var("HOME").unwrap_or_default();
+                logo_candidates(provider).iter().find_map(|app| {
+                    [
+                        format!("/Applications/{app}"),
+                        format!("{home}/Applications/{app}"),
+                    ]
+                    .into_iter()
+                    .find(|p| std::path::Path::new(p).exists())
+                    .map(|p| objc2_app_kit::NSWorkspace::sharedWorkspace().iconForFile(&ns(&p)))
+                })
+            })
+            .clone()
+    })
+}
+
+/// The provider's app icon at `size` points, or a colored dot when the app is not installed.
+pub fn provider_mark(
+    mtm: MainThreadMarker,
+    provider: &'static str,
+    size: f64,
+    dot: &NSColor,
+) -> Retained<NSView> {
+    match logo_image(provider) {
+        Some(img) => {
+            let v = objc2_app_kit::NSImageView::imageViewWithImage(&img, mtm);
+            v.setImageScaling(objc2_app_kit::NSImageScaling::ScaleProportionallyUpOrDown);
+            v.widthAnchor()
+                .constraintEqualToConstant(size)
+                .setActive(true);
+            v.heightAnchor()
+                .constraintEqualToConstant(size)
+                .setActive(true);
+            Retained::into_super(Retained::into_super(v))
+        }
+        None => Retained::into_super(Retained::into_super(colored(
+            mtm,
+            "●",
+            size * 0.6,
+            false,
+            dot,
+        ))),
+    }
+}

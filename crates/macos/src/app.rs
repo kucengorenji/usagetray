@@ -30,9 +30,9 @@ use usagetray_core::state::{
 use usagetray_core::{Core, CoreOptions, StateDto};
 
 use crate::appkit::{
-    button, checkbox, colored, fixed_width, grid, icon_button, insets, label, mono, ns, progress,
-    separator, spinner, stack, tone_for_left, DayChart, FlippedView, Panel, Sparkline, Tone,
-    UsageBar,
+    button, checkbox, fixed_width, grid, icon_button, insets, label, mono, ns, progress,
+    provider_mark, separator, spinner, stack, tone_for_left, DayChart, FlippedView, Panel,
+    Sparkline, Tone, UsageBar,
 };
 
 const POPOVER_W: f64 = 700.0;
@@ -608,7 +608,12 @@ impl Controller {
         for p in &s.providers {
             let section = stack(mtm, true, 8.0);
             let head = stack(mtm, false, 6.0);
-            head.addArrangedSubview(&colored(mtm, "●", 11.0, false, &provider_color(p.provider)));
+            head.addArrangedSubview(&provider_mark(
+                mtm,
+                p.provider.id(),
+                20.0,
+                &provider_color(p.provider),
+            ));
             head.addArrangedSubview(&label(mtm, p.provider.name(), 14.0, true, Tone::Primary));
             let mut summary = format!(
                 "{} account{}",
@@ -645,6 +650,14 @@ impl Controller {
             ),
             None => ("—".into(), Tone::Secondary, "No limits read yet".into()),
         };
+        if let Some(l) = &s.lowest {
+            head.addArrangedSubview(&provider_mark(
+                mtm,
+                l.provider.id(),
+                26.0,
+                &provider_color(l.provider),
+            ));
+        }
         head.addArrangedSubview(&label(mtm, &big, 26.0, true, tone));
         let text = stack(mtm, true, 2.0);
         text.addArrangedSubview(&label(mtm, &line1, 12.5, true, Tone::Primary));
@@ -865,7 +878,12 @@ impl Controller {
         for p in &s.providers {
             let body = stack(mtm, true, 4.0);
             let head = stack(mtm, false, 6.0);
-            head.addArrangedSubview(&colored(mtm, "●", 11.0, false, &provider_color(p.provider)));
+            head.addArrangedSubview(&provider_mark(
+                mtm,
+                p.provider.id(),
+                22.0,
+                &provider_color(p.provider),
+            ));
             head.addArrangedSubview(&label(mtm, p.provider.name(), 13.0, true, Tone::Primary));
             body.addArrangedSubview(&head);
             let (big, tone) = match p.best_left {
@@ -1097,7 +1115,12 @@ impl Controller {
         let found = stack(mtm, true, 6.0);
         for d in &s.found {
             let row = stack(mtm, false, 10.0);
-            row.addArrangedSubview(&colored(mtm, "●", 9.0, false, &provider_color(d.provider)));
+            row.addArrangedSubview(&provider_mark(
+                mtm,
+                d.provider.id(),
+                16.0,
+                &provider_color(d.provider),
+            ));
             let name = label(
                 mtm,
                 &format!("{} · {}", d.provider.name(), d.label),
