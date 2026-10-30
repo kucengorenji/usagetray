@@ -115,6 +115,12 @@ pub async fn read_claude_cli(inst: &Instance) -> InstanceRead {
     let empty = Value::Null;
     let body = usage.get("response").unwrap_or(&empty);
     match claude::parse_usage(body, &account, &inst.id, Utc::now()) {
+        // `rate_limits: null` happens now and then; keep the last good snapshot instead.
+        Some(r)
+            if r.windows.is_empty() && r.note.as_deref() == Some(claude::NO_LIMITS_RETURNED) =>
+        {
+            InstanceRead::Failed("claude: get_usage returned no limits this time".into())
+        }
         Some(r) => InstanceRead::Readings(vec![r]),
         None => InstanceRead::Note("Claude account has no id".into()),
     }

@@ -9,7 +9,9 @@ use ratatui::widgets::{
 };
 use ratatui::Frame;
 use usagetray_core::pricing::{format_cost, CostMode, ESTIMATE_LABEL};
-use usagetray_core::state::{AccountDto, Freshness, WindowDto};
+use usagetray_core::state::{
+    interval_label, AccountDto, Freshness, WindowDto, BACKGROUND_CHOICES, OPEN_CHOICES,
+};
 
 use crate::app::{App, Hit, Tab, GROUPS, RANGES};
 use usagetray_core::fmt as format;
@@ -88,10 +90,24 @@ fn draw_header(f: &mut Frame, app: &App, t: &Theme, area: Rect) {
         Some(r) => format!("refreshed {} ", format::clock(r)),
         None => String::new(),
     };
-    let status = if s.refreshing {
-        "refreshing…".to_string()
+    let status = if s.refreshing && s.sync_total > 0 {
+        let done = s.sync_done.min(s.sync_total);
+        let filled = done * 8 / s.sync_total;
+        format!(
+            "⟳ updating {}/{} {}{}",
+            (done + 1).min(s.sync_total),
+            s.sync_total,
+            "■".repeat(filled),
+            "□".repeat(8 - filled)
+        )
+    } else if s.refreshing {
+        "⟳ updating…".to_string()
     } else {
-        s.status.clone()
+        let next = match s.next_refresh {
+            Some(n) if n > Utc::now() => format!("next in {}", format::until(n, Utc::now())),
+            _ => "next now".to_string(),
+        };
+        format!("{} · {next}", s.status)
     };
     let mut right = format!("{refreshed}· {status} ");
     let used: usize = left.iter().map(|s| s.width()).sum();
@@ -168,7 +184,9 @@ fn draw_footer(f: &mut Frame, app: &App, t: &Theme, area: Rect) {
         (_, Tab::Usage) => {
             "t range · g group · c cost mode · ↑↓ scroll · r refresh · ? help · q quit"
         }
-        (_, Tab::Settings) => "n notifications · e edit IDR rate · r refresh · ? help · q quit",
+        (_, Tab::Settings) => {
+            "b/o refresh interval · n notifications · e IDR rate · r refresh · q quit"
+        }
     };
     let line = match &app.message {
         Some(m) => Line::from(vec![
@@ -602,6 +620,36 @@ fn draw_settings(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
         if let Some(p) = &d.problem {
             lines.push(Line::styled(format!("      {p}"), t.fg(Color::Yellow)));
         }
+    }
+    lines.push(Line::raw(""));
+    lines.push(Line::styled(" Auto-refresh", t.bold()));
+    lines.push(Line::raw(format!(
+        "   in the background    every {:<8} (b to change: {})",
+        interval_label(s.settings.refresh_background_secs),
+        BACKGROUND_CHOICES
+            .iter()
+            .map(|c| interval_label(*c))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )));
+    lines.push(Line::raw(format!(
+        "   while this is open   every {:<8} (o to change: {})",
+        interval_label(s.settings.refresh_open_secs),
+        OPEN_CHOICES
+            .iter()
+            .map(|c| interval_label(*c))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )));
+    if let Some(n) = s.next_refresh.filter(|n| *n > Utc::now()) {
+        lines.push(Line::styled(
+            format!(
+                "   next automatic refresh at {} (in {}); r refreshes now",
+                format::clock(n),
+                format::until(n, Utc::now())
+            ),
+            t.dim(),
+        ));
     }
     lines.push(Line::raw(""));
     lines.push(Line::styled(" Notifications", t.bold()));

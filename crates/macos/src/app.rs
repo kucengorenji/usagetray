@@ -22,12 +22,15 @@ use objc2_foundation::{NSArray, NSDictionary, NSPoint, NSRect, NSRectEdge, NSSiz
 use tokio::sync::watch;
 use usagetray_core::fmt as format;
 use usagetray_core::pricing::{format_cost, CostMode, ESTIMATE_LABEL};
-use usagetray_core::state::{short_title, AccountDto, Freshness};
+use usagetray_core::state::{
+    interval_label, short_title, AccountDto, Freshness, BACKGROUND_CHOICES, OPEN_CHOICES,
+};
 use usagetray_core::{Core, CoreOptions, StateDto};
 
 use crate::appkit::{
-    button, checkbox, colored, fixed_width, grid, icon_button, insets, label, mono, ns, separator,
-    spinner, stack, tone_for_left, DayChart, FlippedView, Panel, Sparkline, Tone, UsageBar,
+    button, checkbox, colored, fixed_width, grid, icon_button, insets, label, mono, ns, progress,
+    separator, spinner, stack, tone_for_left, DayChart, FlippedView, Panel, Sparkline, Tone,
+    UsageBar,
 };
 
 const POPOVER_W: f64 = 700.0;
@@ -81,7 +84,8 @@ define_class!(
             }
             {
                 let _rt = self.ivars().rt.enter();
-                self.ivars().core.refresh_if_stale(chrono::Duration::seconds(60));
+                let open = self.ivars().core.settings().refresh_open_secs as i64;
+                self.ivars().core.refresh_if_stale(chrono::Duration::seconds(open));
             }
             let item = self.ivars().item.get().expect("item");
             if let Some(button) = item.button(self.mtm()) {
@@ -110,6 +114,9 @@ define_class!(
                     || old.status != s.status
                     || old.found != s.found
                     || old.lowest != s.lowest
+                    || old.sync_done != s.sync_done
+                    || old.sync_total != s.sync_total
+                    || old.refresh_every_secs != s.refresh_every_secs
             };
             *self.ivars().state.borrow_mut() = s;
             self.update_status_item();
@@ -181,6 +188,22 @@ define_class!(
         fn toggle_notifications(&self, sender: &NSButton) {
             let mut s = self.ivars().core.settings();
             s.notifications = sender.state() != 0;
+            self.ivars().core.set_settings(s);
+        }
+
+        #[unsafe(method(setBackgroundInterval:))]
+        fn set_background_interval(&self, sender: &NSSegmentedControl) {
+            let i = (sender.selectedSegment().max(0) as usize).min(BACKGROUND_CHOICES.len() - 1);
+            let mut s = self.ivars().core.settings();
+            s.refresh_background_secs = BACKGROUND_CHOICES[i];
+            self.ivars().core.set_settings(s);
+        }
+
+        #[unsafe(method(setOpenInterval:))]
+        fn set_open_interval(&self, sender: &NSSegmentedControl) {
+            let i = (sender.selectedSegment().max(0) as usize).min(OPEN_CHOICES.len() - 1);
+            let mut s = self.ivars().core.settings();
+            s.refresh_open_secs = OPEN_CHOICES[i];
             self.ivars().core.set_settings(s);
         }
 
@@ -304,6 +327,7 @@ impl Controller {
             head.addArrangedSubview(&spinner(mtm));
         }
         let (fresh, tone) = match a.freshness {
+            _ if a.syncing => ("Updating…".to_string(), Tone::Accent),
             Freshness::Fresh => (format::ago(a.observed_at, now), Tone::Secondary),
             Freshness::Aging => (
                 format!("Aging · {}", format::ago(a.observed_at, now)),
@@ -497,12 +521,36 @@ impl Controller {
             root.addArrangedSubview(&label(mtm, "Demo data", 12.0, true, Tone::Yellow));
         }
         if s.accounts.is_empty() {
-            let msg = if s.last_refresh.is_none() || s.refreshing {
-                "Looking for signed-in Claude, Codex and Antigravity instances…"
-            } else {
-                "No signed-in Claude, Codex or Antigravity instance was found."
-            };
-            root.addArrangedSubview(&label(mtm, msg, 12.0, false, Tone::Secondary));
+            let loading = s.last_refresh.is_none() || s.refreshing;
+            let body = stack(mtm, false, 10.0);
+            if loading {
+                body.addArrangedSubview(&spinner(mtm));
+            }
+            let text = stack(mtm, true, 3.0);
+            text.addArrangedSubview(&label(
+                mtm,
+                if loading {
+                    "Reading your accounts…"
+                } else {
+                    "No signed-in Claude, Codex or Antigravity instance was found."
+                },
+                13.0,
+                true,
+                Tone::Primary,
+            ));
+            text.addArrangedSubview(&label(
+                mtm,
+                if loading {
+                    "The first load asks each CLI for its limits and can take about 10 seconds."
+                } else {
+                    "Sign in with claude, codex or agy, then press Refresh."
+                },
+                11.0,
+                false,
+                Tone::Secondary,
+            ));
+            body.addArrangedSubview(&text);
+            root.addArrangedSubview(&Panel::wrap(mtm, &body, width, 16.0));
         }
         const GAP: f64 = 10.0;
         let card_w = ((width - GAP * (cols as f64 - 1.0)) / cols as f64).floor();
@@ -549,29 +597,64 @@ impl Controller {
         head.addArrangedSubview(&label(mtm, &big, 26.0, true, tone));
         let text = stack(mtm, true, 2.0);
         text.addArrangedSubview(&label(mtm, &line1, 12.5, true, Tone::Primary));
-        let when = s
-            .last_refresh
-            .map(|t| format!("refreshed {} · ", format::clock(t)))
-            .unwrap_or_default();
-        let status = if s.refreshing {
-            "updating in the background…".to_string()
-        } else {
-            s.status.clone()
-        };
         let line2 = stack(mtm, false, 6.0);
-        line2.addArrangedSubview(&label(
-            mtm,
-            &format!("{when}{status}"),
-            11.0,
-            false,
-            Tone::Secondary,
-        ));
         if s.refreshing {
+            // Loading: spinner, "Updating 3 of 7 sources", and a progress bar.
             line2.addArrangedSubview(&spinner(mtm));
+            let msg = if s.sync_total > 0 {
+                format!(
+                    "Updating {} of {} sources…",
+                    (s.sync_done + 1).min(s.sync_total),
+                    s.sync_total
+                )
+            } else {
+                "Checking which apps are running…".to_string()
+            };
+            line2.addArrangedSubview(&label(mtm, &msg, 11.0, true, Tone::Accent));
+            if s.sync_total > 0 {
+                line2.addArrangedSubview(&progress(
+                    mtm,
+                    s.sync_done as f64,
+                    s.sync_total as f64,
+                    110.0,
+                ));
+            }
+        } else {
+            let now = Utc::now();
+            let mut parts = Vec::new();
+            if let Some(t) = s.last_refresh {
+                parts.push(format!("refreshed {}", format::clock(t)));
+            }
+            if let Some(n) = s.next_refresh {
+                parts.push(if n <= now {
+                    "next refresh now".into()
+                } else {
+                    format!("next in {}", format::until(n, now))
+                });
+            }
+            parts.push(format!(
+                "auto every {}",
+                interval_label(s.refresh_every_secs)
+            ));
+            if s.status != "Up to date" && !s.status.is_empty() {
+                parts.push(s.status.clone());
+            }
+            line2.addArrangedSubview(&label(
+                mtm,
+                &parts.join(" · "),
+                11.0,
+                false,
+                Tone::Secondary,
+            ));
         }
         text.addArrangedSubview(&line2);
         head.addArrangedSubview(&text);
         for b in actions {
+            // Refresh is pointless while one is running; say so on the button.
+            if s.refreshing && b.action() == Some(sel!(refresh:)) {
+                b.setEnabled(false);
+                b.setTitle(&ns("Updating…"));
+            }
             head.addView_inGravity(b, NSStackViewGravity::Trailing);
         }
         fixed_width(&head, width);
@@ -1013,6 +1096,43 @@ impl Controller {
         ));
         root.addArrangedSubview(&section("Notifications", &notif));
 
+        let refresh = stack(mtm, true, 8.0);
+        let pick =
+            |choices: &[u64], current: u64| choices.iter().position(|c| *c == current).unwrap_or(0);
+        for (title, choices, current, action) in [
+            (
+                "In the background",
+                &BACKGROUND_CHOICES[..],
+                s.settings.refresh_background_secs,
+                sel!(setBackgroundInterval:),
+            ),
+            (
+                "While the menu or dashboard is open",
+                &OPEN_CHOICES[..],
+                s.settings.refresh_open_secs,
+                sel!(setOpenInterval:),
+            ),
+        ] {
+            let row = stack(mtm, false, 10.0);
+            let l = label(mtm, title, 12.0, false, Tone::Primary);
+            fixed_width(&l, 260.0);
+            row.addArrangedSubview(&l);
+            let names: Vec<String> = choices.iter().map(|c| interval_label(*c)).collect();
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            row.addArrangedSubview(&self.segmented(&names, pick(choices, current), action));
+            refresh.addArrangedSubview(&row);
+        }
+        let next = match s.next_refresh {
+            Some(n) if n > Utc::now() => format!(
+                "Next automatic refresh at {} (in {}). Refresh in the menu updates right away.",
+                format::clock(n),
+                format::until(n, Utc::now())
+            ),
+            _ => "Refresh in the menu updates right away.".to_string(),
+        };
+        refresh.addArrangedSubview(&label(mtm, &next, 11.0, false, Tone::Secondary));
+        root.addArrangedSubview(&section("Refresh", &refresh));
+
         let fx = stack(mtm, true, 6.0);
         let field_row = stack(mtm, false, 8.0);
         field_row.addArrangedSubview(&label(
@@ -1078,6 +1198,29 @@ fn provider_color(p: usagetray_core::model::Provider) -> Retained<objc2_app_kit:
 impl Controller {
     /// Render the popover and every window tab to PNG in light and dark mode, then exit.
     /// Used for layout review without screen-recording permission.
+    fn snapshot_popover(&self, dir: &str, tag: &str) {
+        let mtm = self.mtm();
+        let app = NSApplication::sharedApplication(mtm);
+        let _ = std::fs::create_dir_all(dir);
+        // SAFETY: reading AppKit's appearance name constants.
+        let looks = unsafe {
+            [
+                ("light", NSAppearanceNameAqua),
+                ("dark", NSAppearanceNameDarkAqua),
+            ]
+        };
+        for (name, look) in looks {
+            app.setAppearance(NSAppearance::appearanceNamed(look).as_deref());
+            let root = self.popover_root();
+            let fit = root.fittingSize();
+            let boxed = filled(mtm, &root);
+            boxed.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), fit));
+            let holder = offscreen(mtm, fit);
+            holder.setContentView(Some(&boxed));
+            write_png(&boxed, &format!("{dir}/popover-{tag}-{name}.png"));
+        }
+    }
+
     fn snapshots(&self, dir: &str) {
         let mtm = self.mtm();
         let app = NSApplication::sharedApplication(mtm);
@@ -1256,11 +1399,17 @@ pub fn main() {
         },
     );
     if let Some(dir) = snapshot {
-        controller
-            .ivars()
-            .rt
-            .block_on(controller.ivars().core.refresh());
-        *controller.ivars().state.borrow_mut() = controller.ivars().core.state();
+        let core = controller.ivars().core.clone();
+        // Capture the loading state mid-refresh, then everything once it is done.
+        let job = controller.ivars().rt.spawn({
+            let core = core.clone();
+            async move { core.refresh().await }
+        });
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        *controller.ivars().state.borrow_mut() = core.state();
+        controller.snapshot_popover(&dir, "loading");
+        let _ = controller.ivars().rt.block_on(job);
+        *controller.ivars().state.borrow_mut() = core.state();
         controller.snapshots(&dir);
         return;
     }

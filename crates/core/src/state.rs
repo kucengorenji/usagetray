@@ -40,6 +40,33 @@ pub struct Settings {
     /// Manual override for "Rupiah per US dollar"; `None` uses the fetched rate.
     pub idr_per_usd: Option<f64>,
     pub cost_mode: CostMode,
+    /// Auto-refresh interval while nothing is open, in seconds.
+    #[serde(default = "default_background_secs")]
+    pub refresh_background_secs: u64,
+    /// Auto-refresh interval while the popover, dashboard or terminal UI is open.
+    #[serde(default = "default_open_secs")]
+    pub refresh_open_secs: u64,
+}
+
+fn default_background_secs() -> u64 {
+    5 * 60
+}
+
+fn default_open_secs() -> u64 {
+    60
+}
+
+/// Choices offered in Settings, in seconds.
+pub const BACKGROUND_CHOICES: [u64; 6] = [60, 120, 300, 600, 900, 1800];
+pub const OPEN_CHOICES: [u64; 4] = [30, 60, 120, 300];
+
+/// `30s`, `1 min`, `15 min`.
+pub fn interval_label(secs: u64) -> String {
+    if secs < 60 {
+        format!("{secs}s")
+    } else {
+        format!("{} min", secs / 60)
+    }
 }
 
 impl Default for Settings {
@@ -48,6 +75,8 @@ impl Default for Settings {
             notifications: true,
             idr_per_usd: None,
             cost_mode: CostMode::Usd,
+            refresh_background_secs: default_background_secs(),
+            refresh_open_secs: default_open_secs(),
         }
     }
 }
@@ -140,6 +169,13 @@ pub struct StateDto {
     pub last_scan: Option<DateTime<Utc>>,
     pub refreshing: bool,
     pub status: String,
+    /// Probes finished / started in the current refresh (both 0 when idle).
+    pub sync_done: usize,
+    pub sync_total: usize,
+    /// When the next automatic refresh is due, at the current (open or background) interval.
+    pub next_refresh: Option<DateTime<Utc>>,
+    /// The interval in effect right now, in seconds.
+    pub refresh_every_secs: u64,
     pub demo: bool,
     pub os: String,
     pub data_dir: String,
@@ -159,6 +195,10 @@ impl StateDto {
             last_scan: None,
             refreshing: false,
             status: "Starting".into(),
+            sync_done: 0,
+            sync_total: 0,
+            next_refresh: None,
+            refresh_every_secs: default_background_secs(),
             demo: false,
             os: crate::platform::os_label().into(),
             data_dir: String::new(),
@@ -533,6 +573,15 @@ pub fn short_title(t: &str) -> String {
 mod tests {
     use super::*;
     use crate::model::Identity;
+
+    #[test]
+    fn settings_from_older_versions_get_default_intervals() {
+        let old = r#"{"notifications":true,"idr_per_usd":null,"cost_mode":"usd"}"#;
+        let s: Settings = serde_json::from_str(old).unwrap();
+        assert_eq!((s.refresh_background_secs, s.refresh_open_secs), (300, 60));
+        assert_eq!(interval_label(30), "30s");
+        assert_eq!(interval_label(900), "15 min");
+    }
 
     #[test]
     fn offline_labels() {

@@ -79,7 +79,7 @@ Costs are estimates, not what your plan bills. Modes: USD at API prices (LiteLLM
 
 The directory holds `usage-tray.db` (SQLite in WAL mode, shared safely by the app and the terminal app), `litellm-prices.json` and `usage-tray.log`. Snapshots are kept for 60 days. Override the location with `USAGETRAY_DATA_DIR`.
 
-Refresh runs every 5 minutes in the background, and every minute while the popover, window or terminal UI is focused. Token scans run every 15 minutes. Notifications fire at 80% and 95% used (once per window cycle) and when an exhausted limit resets.
+Auto-refresh defaults to every 5 minutes in the background and every minute while the popover, dashboard or terminal UI is open. Both are adjustable in Settings: in the app pick from 1–30 min (background) and 30 s–5 min (open); in the terminal press `b` / `o` on the Settings tab. The header always shows when the last refresh ran and when the next one is due, and while a refresh runs it shows "Updating 3 of 7 sources" with a progress bar. Token scans run every 15 minutes. Notifications fire at 80% and 95% used (once per window cycle) and when an exhausted limit resets.
 
 ## Build
 
