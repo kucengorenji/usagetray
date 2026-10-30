@@ -42,6 +42,8 @@ The menu bar app accepts `--demo`, plus `--window` to open the full window at la
 
 **Fast by design.** Both apps open on the last snapshot from the local database, so there is no wait. Fresh numbers load in the background: each probe runs in parallel, a spinner (`⟳ syncing` in the terminal) marks the accounts being updated, and each card changes as soon as its own probe returns.
 
+**Provider logos.** The app shows each provider's logo using the icon of the matching app on your Mac: `Claude.app`, `Codex.app` or `ChatGPT.app`, and `Antigravity.app`. It reads them at runtime, so the repository ships no brand artwork. If an app is not installed, a colored dot is shown instead.
+
 **Reading a bar.** The fill is how much of the limit is used. The vertical line marks how far through the 5-hour or weekly window you are. If the fill is left of the line, the limit will last until it resets. The pill on the right shows the time until reset.
 
 ## What it reads, and from where
