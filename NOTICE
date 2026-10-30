@@ -1,0 +1,16 @@
+UsageTray
+Copyright (c) 2026 kucengorenji
+
+The approach for reading plan limits through the signed-in CLIs (Claude Code's
+`get_usage` control request over stream-json, and `codex app-server`
+`account/rateLimits/read`) follows T3 Code:
+
+  T3 Code — https://github.com/pingdotgg/t3code
+  Licensed under the MIT License.
+
+Model prices come from the LiteLLM model catalog
+(https://github.com/BerriAI/litellm, MIT). A filtered snapshot is bundled in
+crates/core/data/litellm-prices.json.
+
+Codex credit rates in crates/core/data/codex-credit-rates.json are taken from
+https://learn.chatgpt.com/docs/pricing (retrieved 2026-10-30).
