@@ -1,6 +1,5 @@
 //! Find every Claude, Codex and Antigravity instance on this machine without configuration.
 
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -98,7 +97,7 @@ fn login_shell_path() -> &'static Vec<PathBuf> {
             if let Ok(o) = out {
                 let s = String::from_utf8_lossy(&o.stdout);
                 if let Some(p) = s.split("__UT__").nth(1) {
-                    return std::env::split_paths(&OsString::from(p)).collect();
+                    return std::env::split_paths(&std::ffi::OsString::from(p)).collect();
                 }
             }
         }
