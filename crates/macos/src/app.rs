@@ -17,6 +17,7 @@ use objc2_app_kit::{
     NSStatusBar, NSStatusItem, NSTabView, NSTabViewItem, NSTextField, NSTitlePosition, NSView,
     NSViewController, NSWindow, NSWindowStyleMask,
 };
+use objc2_app_kit::{NSLayoutAttribute, NSStackViewGravity};
 use objc2_foundation::{NSArray, NSDictionary, NSPoint, NSRect, NSRectEdge, NSSize, NSTimer};
 use tokio::sync::watch;
 use usagetray_core::fmt as format;
@@ -25,11 +26,11 @@ use usagetray_core::state::{short_title, AccountDto, Freshness};
 use usagetray_core::{Core, CoreOptions, StateDto};
 
 use crate::appkit::{
-    button, checkbox, fixed_width, insets, label, mono, ns, separator, spinner, stack,
-    tone_for_left, FlippedView, Tone, UsageBar,
+    button, checkbox, colored, fixed_width, grid, icon_button, insets, label, mono, ns, separator,
+    spinner, stack, tone_for_left, DayChart, FlippedView, Panel, Sparkline, Tone, UsageBar,
 };
 
-const POPOVER_W: f64 = 420.0;
+const POPOVER_W: f64 = 700.0;
 const RANGES: [&str; 4] = ["24h", "7d", "30d", "90d"];
 const GROUPS: [&str; 3] = ["provider", "model", "agent"];
 const MODES: [CostMode; 4] = [
@@ -284,49 +285,63 @@ impl Controller {
     }
 
     /// Account card. `compact` keeps only the 5-hour and weekly windows.
-    fn card(&self, a: &AccountDto, compact: bool, width: f64) -> Retained<NSStackView> {
+    /// One account as a rounded card. `full` adds every window, extras and history.
+    fn card(&self, a: &AccountDto, full: bool, width: f64) -> Retained<Panel> {
         let mtm = self.mtm();
         let now = Utc::now();
-        let card = stack(mtm, true, 3.0);
-        let head = stack(mtm, false, 8.0);
-        head.addArrangedSubview(&label(mtm, &a.title, 13.0, true, Tone::Primary));
+        const PAD: f64 = 12.0;
+        let inner = width - 2.0 * PAD;
+        let body = stack(mtm, true, 6.0);
+
+        let head = stack(mtm, false, 6.0);
+        let title = label(mtm, &a.title, 13.0, true, Tone::Primary);
+        title.setContentCompressionResistancePriority_forOrientation(
+            250.0,
+            objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
+        );
+        head.addArrangedSubview(&title);
         if a.syncing {
             head.addArrangedSubview(&spinner(mtm));
         }
         let (fresh, tone) = match a.freshness {
-            Freshness::Fresh => ("Fresh", Tone::Secondary),
-            Freshness::Aging => ("Aging", Tone::Yellow),
-            Freshness::Stale => ("Stale", Tone::Red),
+            Freshness::Fresh => (format::ago(a.observed_at, now), Tone::Secondary),
+            Freshness::Aging => (
+                format!("Aging · {}", format::ago(a.observed_at, now)),
+                Tone::Yellow,
+            ),
+            Freshness::Stale => (
+                format!("Stale · {}", format::ago(a.observed_at, now)),
+                Tone::Red,
+            ),
         };
-        head.addArrangedSubview(&label(
-            mtm,
-            &format!("{fresh} · {}", format::ago(a.observed_at, now)),
-            11.0,
-            false,
-            tone,
-        ));
-        card.addArrangedSubview(&head);
+        head.addView_inGravity(
+            &label(mtm, &fresh, 10.5, false, tone),
+            NSStackViewGravity::Trailing,
+        );
+        fixed_width(&head, inner);
+        body.addArrangedSubview(&head);
+
+        let mut meta: Vec<String> = Vec::new();
         if let Some(sub) = &a.subtitle {
-            card.addArrangedSubview(&label(mtm, sub, 11.0, false, Tone::Secondary));
+            meta.push(sub.clone());
         }
+        if !meta.is_empty() {
+            let m = label(mtm, &meta.join(" · "), 11.0, false, Tone::Secondary);
+            fixed_width(&m, inner);
+            body.addArrangedSubview(&m);
+        }
+
         let chips = stack(mtm, false, 10.0);
         for c in &a.instances {
-            let dot = match (c.known, c.running) {
-                (false, _) => "…",
-                (true, true) => "● up",
-                (true, false) => "○ off",
+            let (dot, tone) = match (c.known, c.running) {
+                (false, _) => ("◌", Tone::Secondary),
+                (true, true) => ("●", Tone::Green),
+                (true, false) => ("○", Tone::Secondary),
             };
-            chips.addArrangedSubview(&label(
-                mtm,
-                &format!("{} {dot}", c.label),
-                11.0,
-                false,
-                if c.known && c.running {
-                    Tone::Green
-                } else {
-                    Tone::Secondary
-                },
-            ));
+            let chip = stack(mtm, false, 3.0);
+            chip.addArrangedSubview(&label(mtm, dot, 9.0, false, tone));
+            chip.addArrangedSubview(&label(mtm, &c.label, 11.0, false, Tone::Secondary));
+            chips.addArrangedSubview(&chip);
             if c.can_start {
                 let mut ids = self.ivars().start_ids.borrow_mut();
                 ids.push(c.id.clone());
@@ -337,35 +352,49 @@ impl Controller {
                     sel!(start:),
                     (ids.len() - 1) as isize,
                 );
-                b.setControlSize(objc2_app_kit::NSControlSize::Small);
+                b.setControlSize(objc2_app_kit::NSControlSize::Mini);
                 chips.addArrangedSubview(&b);
             }
         }
-        card.addArrangedSubview(&chips);
-        let label_w = if compact { 128.0 } else { 200.0 };
-        const PCT_W: f64 = 74.0;
-        let bar_w = (width - label_w - PCT_W - 16.0).clamp(80.0, 300.0);
+        body.addArrangedSubview(&chips);
+
+        let label_w: f64 = if full { 92.0 } else { 58.0 };
+        const PCT_W: f64 = 66.0;
         let primary = a.windows.iter().any(|w| w.kind.is_primary());
-        for w in a
+        let mut shown: Vec<&usagetray_core::state::WindowDto> = a
             .windows
             .iter()
-            .filter(|w| !compact || !primary || w.kind.is_primary())
-        {
-            let row = stack(mtm, false, 8.0);
-            // Long labels (Antigravity groups) get their own line instead of being cut.
-            let long = compact && w.label.chars().count() > 17;
+            .filter(|w| full || !primary || w.kind.is_primary())
+            .collect();
+        // The popover keeps the two tightest windows; the dashboard shows all of them.
+        let hidden = if full || shown.len() <= 2 {
+            0
+        } else {
+            let mut by_left = shown.clone();
+            by_left.sort_by(|x, y| {
+                x.left_percent
+                    .partial_cmp(&y.left_percent)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+            let keep: Vec<_> = by_left.into_iter().take(2).collect();
+            let n = shown.len() - 2;
+            shown.retain(|w| keep.iter().any(|k| std::ptr::eq(*k, *w)));
+            n
+        };
+        for w in shown {
+            // Long labels (Antigravity groups) sit above a full-width bar.
+            let long = w.label.chars().count() > if full { 15 } else { 9 };
             if long {
-                card.addArrangedSubview(&label(mtm, &w.label, 12.0, false, Tone::Primary));
+                body.addArrangedSubview(&label(mtm, &w.label, 11.0, false, Tone::Primary));
             }
-            let l = label(
-                mtm,
-                if long { "" } else { &w.label },
-                12.0,
-                false,
-                Tone::Primary,
-            );
-            fixed_width(&l, label_w);
-            row.addArrangedSubview(&l);
+            let lead = if long { 0.0 } else { label_w + 6.0 };
+            let bar_w = inner - lead - PCT_W - 6.0;
+            let row = stack(mtm, false, 6.0);
+            if !long {
+                let l = label(mtm, &w.label, 11.0, false, Tone::Primary);
+                fixed_width(&l, label_w);
+                row.addArrangedSubview(&l);
+            }
             let pill = match w.resets_at {
                 _ if w.reset_since_check => "↻ reset".to_string(),
                 Some(t) => format!("↻ {}", format::until(t, now)),
@@ -381,69 +410,89 @@ impl Controller {
             );
             if w.elapsed_percent.is_some() {
                 bar.setToolTip(Some(&ns(
-                    "The line marks how far through this window you are. Fill left of it: the limit lasts.",
+                    "Fill: used. Line: how far through this window you are. Fill left of the line means the limit lasts until reset.",
                 )));
             }
             row.addArrangedSubview(&bar);
             let pct = label(
                 mtm,
                 &format!("{:.0}% used", w.used_percent),
-                12.0,
-                false,
+                11.5,
+                true,
                 tone_for_left(w.left_percent),
             );
             fixed_width(&pct, PCT_W);
             row.addArrangedSubview(&pct);
-            card.addArrangedSubview(&row);
-            // The pill inside the bar already shows time to reset.
+            body.addArrangedSubview(&row);
+
             let mut parts: Vec<String> = Vec::new();
-            match (compact, w.resets_at) {
-                (_, _) if w.reset_since_check => parts.push("reset since last check".into()),
-                (true, Some(t)) => parts.push(format!("resets {}", format::clock(t))),
-                (false, _) => parts.push(format::reset_text(w, now)),
-                _ => {}
+            if w.reset_since_check {
+                parts.push("reset since last check".into());
+            } else if let Some(t) = w.resets_at {
+                parts.push(format!("resets {}", format::clock(t)));
             }
             if let Some(p) = &w.pace {
-                parts.push(if compact {
-                    short_pace(p)
+                parts.push(short_pace(p));
+            }
+            let spark = full && w.history.len() >= 2;
+            if !parts.is_empty() || spark {
+                const SPARK_W: f64 = 72.0;
+                let room = inner - lead - if spark { SPARK_W + 8.0 } else { 0.0 };
+                let line = stack(mtm, false, 8.0);
+                let d = label(mtm, &parts.join("  ·  "), 10.0, false, Tone::Secondary);
+                fixed_width(&d, room);
+                line.addArrangedSubview(&d);
+                if spark {
+                    line.addArrangedSubview(&Sparkline::new(mtm, &w.history, SPARK_W, 14.0));
+                }
+                if lead > 0.0 {
+                    body.addArrangedSubview(&indent(mtm, &line, lead));
                 } else {
-                    format::pace_text(p)
-                });
+                    body.addArrangedSubview(&line);
+                }
             }
-            let mut detail = parts.join(" · ");
-            if !compact && !w.history.is_empty() {
-                detail.push_str("   ");
-                detail.push_str(&format::sparkline(&w.history, 24));
-            }
-            let d = label(mtm, &detail, 10.5, false, Tone::Secondary);
-            fixed_width(&d, width - label_w - 8.0);
-            card.addArrangedSubview(&indent(mtm, &d, label_w + 8.0));
         }
-        if !compact {
+        if hidden > 0 {
+            body.addArrangedSubview(&label(
+                mtm,
+                &format!(
+                    "+{hidden} more limit{} in the dashboard",
+                    if hidden == 1 { "" } else { "s" }
+                ),
+                10.5,
+                false,
+                Tone::Secondary,
+            ));
+        }
+        if full {
             for e in &a.extras {
-                card.addArrangedSubview(&label(
+                let x = label(
                     mtm,
                     &format!("{}: {}", e.label, e.detail),
-                    11.0,
+                    10.5,
                     false,
                     Tone::Secondary,
-                ));
+                );
+                fixed_width(&x, inner);
+                body.addArrangedSubview(&x);
             }
         }
-        if let Some(n) = &a.note {
-            card.addArrangedSubview(&label(mtm, n, 11.0, false, Tone::Yellow));
+        for (text, tone) in [(&a.note, Tone::Yellow), (&a.hint, Tone::Yellow)] {
+            if let Some(t) = text {
+                let x = label(mtm, t, 10.5, false, tone);
+                fixed_width(&x, inner);
+                body.addArrangedSubview(&x);
+            }
         }
-        if let Some(h) = &a.hint {
-            card.addArrangedSubview(&label(mtm, h, 11.0, false, Tone::Yellow));
-        }
-        card
+        Panel::wrap(mtm, &body, width, PAD)
     }
 
-    fn limits_stack(&self, compact: bool, width: f64) -> Retained<NSStackView> {
+    /// Provider sections, each a heading plus a grid of account cards.
+    fn limits_sections(&self, full: bool, width: f64, cols: usize) -> Retained<NSStackView> {
         let mtm = self.mtm();
         self.ivars().start_ids.borrow_mut().clear();
         let s = self.ivars().state.borrow().clone();
-        let root = stack(mtm, true, 10.0);
+        let root = stack(mtm, true, 14.0);
         if s.demo {
             root.addArrangedSubview(&label(mtm, "Demo data", 12.0, true, Tone::Yellow));
         }
@@ -455,79 +504,108 @@ impl Controller {
             };
             root.addArrangedSubview(&label(mtm, msg, 12.0, false, Tone::Secondary));
         }
+        const GAP: f64 = 10.0;
+        let card_w = ((width - GAP * (cols as f64 - 1.0)) / cols as f64).floor();
         for p in &s.providers {
-            let best = match (&p.best_account, p.best_left) {
-                (Some(a), Some(l)) => format!("most room: {} {l:.0}% left", short_title(a)),
-                _ => String::new(),
-            };
-            let row = stack(mtm, false, 8.0);
-            row.addArrangedSubview(&label(mtm, p.provider.name(), 14.0, true, Tone::Primary));
-            row.addArrangedSubview(&label(
-                mtm,
-                &format!(
-                    "{} account{} · {best}",
-                    p.accounts,
-                    if p.accounts == 1 { "" } else { "s" }
-                ),
-                11.0,
-                false,
-                Tone::Secondary,
-            ));
-            root.addArrangedSubview(&row);
-            for a in s.accounts.iter().filter(|a| a.provider == p.provider) {
-                root.addArrangedSubview(&indent(mtm, &self.card(a, compact, width - 12.0), 12.0));
+            let section = stack(mtm, true, 8.0);
+            let head = stack(mtm, false, 6.0);
+            head.addArrangedSubview(&colored(mtm, "●", 11.0, false, &provider_color(p.provider)));
+            head.addArrangedSubview(&label(mtm, p.provider.name(), 14.0, true, Tone::Primary));
+            let mut summary = format!(
+                "{} account{}",
+                p.accounts,
+                if p.accounts == 1 { "" } else { "s" }
+            );
+            if let (Some(a), Some(l)) = (&p.best_account, p.best_left) {
+                summary.push_str(&format!(" · most room: {} ({l:.0}% left)", short_title(a)));
             }
+            head.addArrangedSubview(&label(mtm, &summary, 11.0, false, Tone::Secondary));
+            section.addArrangedSubview(&head);
+            let cards: Vec<Retained<NSView>> = s
+                .accounts
+                .iter()
+                .filter(|a| a.provider == p.provider)
+                .map(|a| Retained::into_super(self.card(a, full, card_w)))
+                .collect();
+            section.addArrangedSubview(&grid(mtm, cards, cols, GAP));
+            root.addArrangedSubview(&section);
         }
         root
     }
 
-    fn status_line(&self) -> String {
-        let s = self.ivars().state.borrow();
-        let head = match &s.lowest {
-            Some(l) => format!(
-                "{:.0}% left · {} {}",
-                l.percent_left,
-                l.provider.name(),
-                l.account
+    /// Big "lowest left" figure, status, spinner, then `actions` on the trailing edge.
+    fn header(&self, width: f64, actions: &[Retained<NSButton>]) -> Retained<NSStackView> {
+        let mtm = self.mtm();
+        let s = self.ivars().state.borrow().clone();
+        let head = stack(mtm, false, 10.0);
+        let (big, tone, line1) = match &s.lowest {
+            Some(l) => (
+                format!("{:.0}%", l.percent_left),
+                tone_for_left(l.percent_left),
+                format!("left · {} {} · {}", l.provider.name(), l.account, l.window),
             ),
-            None => "No limits read yet".into(),
+            None => ("—".into(), Tone::Secondary, "No limits read yet".into()),
         };
+        head.addArrangedSubview(&label(mtm, &big, 26.0, true, tone));
+        let text = stack(mtm, true, 2.0);
+        text.addArrangedSubview(&label(mtm, &line1, 12.5, true, Tone::Primary));
         let when = s
             .last_refresh
-            .map(|t| format!(" · refreshed {}", format::clock(t)))
+            .map(|t| format!("refreshed {} · ", format::clock(t)))
             .unwrap_or_default();
         let status = if s.refreshing {
-            "refreshing…".to_string()
+            "updating in the background…".to_string()
         } else {
             s.status.clone()
         };
-        format!("{head}{when} · {status}")
+        let line2 = stack(mtm, false, 6.0);
+        line2.addArrangedSubview(&label(
+            mtm,
+            &format!("{when}{status}"),
+            11.0,
+            false,
+            Tone::Secondary,
+        ));
+        if s.refreshing {
+            line2.addArrangedSubview(&spinner(mtm));
+        }
+        text.addArrangedSubview(&line2);
+        head.addArrangedSubview(&text);
+        for b in actions {
+            head.addView_inGravity(b, NSStackViewGravity::Trailing);
+        }
+        fixed_width(&head, width);
+        head
     }
 
     fn popover_root(&self) -> Retained<NSStackView> {
         let mtm = self.mtm();
-        let root = stack(mtm, true, 10.0);
-        insets(&root, 14.0, 14.0);
-        let head = stack(mtm, false, 6.0);
-        head.addArrangedSubview(&label(mtm, &self.status_line(), 12.0, true, Tone::Primary));
-        if self.ivars().state.borrow().refreshing {
-            head.addArrangedSubview(&spinner(mtm));
-        }
-        root.addArrangedSubview(&head);
-        root.addArrangedSubview(&separator(mtm, POPOVER_W - 28.0));
-        root.addArrangedSubview(&self.limits_stack(true, POPOVER_W - 28.0));
-        root.addArrangedSubview(&separator(mtm, POPOVER_W - 28.0));
-        let buttons = stack(mtm, false, 8.0);
-        buttons.addArrangedSubview(&button(mtm, "Refresh", self.target(), sel!(refresh:), 0));
-        buttons.addArrangedSubview(&button(
-            mtm,
-            "Open UsageTray",
-            self.target(),
-            sel!(openWindow:),
-            0,
-        ));
-        buttons.addArrangedSubview(&button(mtm, "Quit", self.target(), sel!(quit:), 0));
-        root.addArrangedSubview(&buttons);
+        let inner = POPOVER_W - 32.0;
+        let root = stack(mtm, true, 12.0);
+        insets(&root, 14.0, 16.0);
+        let t = self.target();
+        let actions = [
+            icon_button(
+                mtm,
+                "Refresh",
+                "arrow.clockwise",
+                "Refresh every account now",
+                t,
+                sel!(refresh:),
+            ),
+            icon_button(
+                mtm,
+                "Dashboard",
+                "macwindow",
+                "Open the full dashboard",
+                t,
+                sel!(openWindow:),
+            ),
+            icon_button(mtm, "Quit", "power", "Quit UsageTray", t, sel!(quit:)),
+        ];
+        root.addArrangedSubview(&self.header(inner, &actions));
+        root.addArrangedSubview(&separator(mtm, inner));
+        root.addArrangedSubview(&self.limits_sections(false, inner, 2));
         fixed_width(&root, POPOVER_W);
         root
     }
@@ -538,7 +616,7 @@ impl Controller {
         self.ivars().popover_dirty.set(false);
         self.ivars().rendered_at.set(started);
         let root = self.popover_root();
-        let max_h = 640.0;
+        let max_h = 720.0;
         let fit = root.fittingSize();
         let content: Retained<NSView> = if fit.height > max_h {
             let (scroll, doc) = scroll_container(mtm);
@@ -562,7 +640,7 @@ impl Controller {
             return w.clone();
         }
         let mtm = self.mtm();
-        let rect = NSRect::new(NSPoint::new(200.0, 200.0), NSSize::new(860.0, 680.0));
+        let rect = NSRect::new(NSPoint::new(200.0, 200.0), NSSize::new(1040.0, 760.0));
         let style = NSWindowStyleMask::Titled
             | NSWindowStyleMask::Closable
             | NSWindowStyleMask::Miniaturizable
@@ -579,7 +657,7 @@ impl Controller {
         };
         unsafe { w.setReleasedWhenClosed(false) };
         w.setTitle(&ns("UsageTray"));
-        w.setMinSize(NSSize::new(560.0, 400.0));
+        w.setMinSize(NSSize::new(640.0, 480.0));
         let tabs = NSTabView::new(mtm);
         let mut docs = Vec::new();
         for title in ["Limits", "Usage", "Settings"] {
@@ -599,29 +677,81 @@ impl Controller {
         w
     }
 
+    /// Usable content width of the dashboard tabs.
+    fn dash_width(&self) -> f64 {
+        self.ivars()
+            .window
+            .get()
+            .map(|w| w.contentLayoutRect().size.width - 76.0)
+            .unwrap_or(960.0)
+            .max(560.0)
+    }
+
     fn render_window(&self) {
         let Some(docs) = self.ivars().tab_docs.get() else {
             return;
         };
         let mtm = self.mtm();
-        let width = self
-            .ivars()
-            .window
-            .get()
-            .map(|w| w.contentLayoutRect().size.width - 60.0)
-            .unwrap_or(800.0);
+        let width = self.dash_width();
 
-        let limits = stack(mtm, true, 12.0);
-        insets(&limits, 16.0, 20.0);
-        limits.addArrangedSubview(&label(mtm, &self.status_line(), 13.0, true, Tone::Primary));
-        let actions = stack(mtm, false, 8.0);
-        actions.addArrangedSubview(&button(mtm, "Refresh", self.target(), sel!(refresh:), 0));
-        limits.addArrangedSubview(&actions);
-        limits.addArrangedSubview(&self.limits_stack(false, width));
+        let limits = stack(mtm, true, 18.0);
+        insets(&limits, 18.0, 24.0);
+        let refresh = icon_button(
+            mtm,
+            "Refresh",
+            "arrow.clockwise",
+            "Refresh every account now",
+            self.target(),
+            sel!(refresh:),
+        );
+        limits.addArrangedSubview(&self.header(width, &[refresh]));
+        limits.addArrangedSubview(&self.provider_tiles(width));
+        let cols = (((width + 12.0) / 372.0).floor() as usize).clamp(1, 4);
+        limits.addArrangedSubview(&self.limits_sections(true, width, cols));
         pin_top(&docs[0], &limits);
 
-        pin_top(&docs[1], &self.usage_stack());
-        pin_top(&docs[2], &self.settings_stack());
+        pin_top(&docs[1], &self.usage_stack(width));
+        pin_top(&docs[2], &self.settings_stack(width));
+    }
+
+    /// One tile per provider: the account with the most room left.
+    fn provider_tiles(&self, width: f64) -> Retained<NSStackView> {
+        let mtm = self.mtm();
+        let s = self.ivars().state.borrow().clone();
+        let n = s.providers.len().max(1) as f64;
+        let tile_w = ((width - 12.0 * (n - 1.0)) / n).floor();
+        let row = stack(mtm, false, 12.0);
+        row.setAlignment(NSLayoutAttribute::Top);
+        for p in &s.providers {
+            let body = stack(mtm, true, 4.0);
+            let head = stack(mtm, false, 6.0);
+            head.addArrangedSubview(&colored(mtm, "●", 11.0, false, &provider_color(p.provider)));
+            head.addArrangedSubview(&label(mtm, p.provider.name(), 13.0, true, Tone::Primary));
+            body.addArrangedSubview(&head);
+            let (big, tone) = match p.best_left {
+                Some(l) => (format!("{l:.0}% left"), tone_for_left(l)),
+                None => ("—".into(), Tone::Secondary),
+            };
+            body.addArrangedSubview(&label(mtm, &big, 22.0, true, tone));
+            let who = p
+                .best_account
+                .as_deref()
+                .map(short_title)
+                .unwrap_or_default();
+            body.addArrangedSubview(&label(
+                mtm,
+                &format!(
+                    "most room: {who} · {} account{}",
+                    p.accounts,
+                    if p.accounts == 1 { "" } else { "s" }
+                ),
+                11.0,
+                false,
+                Tone::Secondary,
+            ));
+            row.addArrangedSubview(&Panel::wrap(mtm, &body, tile_w, 14.0));
+        }
+        row
     }
 
     fn segmented(
@@ -647,7 +777,7 @@ impl Controller {
         c
     }
 
-    fn usage_stack(&self) -> Retained<NSStackView> {
+    fn usage_stack(&self, width: f64) -> Retained<NSStackView> {
         let mtm = self.mtm();
         let core = &self.ivars().core;
         let mode = core.settings().cost_mode;
@@ -656,71 +786,85 @@ impl Controller {
             GROUPS[self.ivars().group.get()],
             mode,
         );
-        let root = stack(mtm, true, 12.0);
-        insets(&root, 16.0, 20.0);
-        root.addArrangedSubview(&label(mtm, "Token usage & cost", 15.0, true, Tone::Primary));
+        let root = stack(mtm, true, 16.0);
+        insets(&root, 18.0, 24.0);
+
         let controls = stack(mtm, false, 12.0);
-        controls.addArrangedSubview(&self.segmented(
-            &RANGES,
-            self.ivars().range.get(),
-            sel!(usageRange:),
-        ));
-        controls.addArrangedSubview(&self.segmented(
-            &["Provider", "Model", "Agent"],
-            self.ivars().group.get(),
-            sel!(usageGroup:),
-        ));
+        controls.addArrangedSubview(&label(mtm, "Token usage & cost", 16.0, true, Tone::Primary));
+        controls.addView_inGravity(
+            &self.segmented(&RANGES, self.ivars().range.get(), sel!(usageRange:)),
+            NSStackViewGravity::Trailing,
+        );
+        controls.addView_inGravity(
+            &self.segmented(
+                &["Provider", "Model", "Agent"],
+                self.ivars().group.get(),
+                sel!(usageGroup:),
+            ),
+            NSStackViewGravity::Trailing,
+        );
         let mi = MODES.iter().position(|m| *m == mode).unwrap_or(0);
-        controls.addArrangedSubview(&self.segmented(
-            &["USD", "Credits", "IDR", "Tokens"],
-            mi,
-            sel!(usageMode:),
-        ));
+        controls.addView_inGravity(
+            &self.segmented(&["USD", "Credits", "IDR", "Tokens"], mi, sel!(usageMode:)),
+            NSStackViewGravity::Trailing,
+        );
+        fixed_width(&controls, width);
         root.addArrangedSubview(&controls);
-        let note = if mode == CostMode::Idr {
-            format!("{ESTIMATE_LABEL} · Rp{:.0} per USD", core.idr_rate())
-        } else {
-            ESTIMATE_LABEL.to_string()
-        };
-        root.addArrangedSubview(&label(mtm, &note, 11.0, false, Tone::Secondary));
-        if r.demo {
-            root.addArrangedSubview(&label(mtm, "Demo data", 12.0, true, Tone::Yellow));
-        }
-        let cost = |c: Option<f64>, partial: bool| match (mode, c) {
-            (CostMode::Tokens, _) => String::new(),
+
+        let cost_text = |c: Option<f64>, partial: bool| match (mode, c) {
+            (CostMode::Tokens, _) => "—".to_string(),
             (m, Some(v)) => format_cost(v, m) + if partial { "*" } else { "" },
             (_, None) => "no price".into(),
         };
-        let mut t = format!(
-            "{:<30} {:>9} {:>11} {:>12} {:>9} {:>9} {:>12}\n",
-            "", "Input", "Cache read", "Cache write", "Output", "Total", "Cost"
-        );
-        for row in r.rows.iter().chain(std::iter::once(&r.total)) {
-            let name: String = row.group.chars().take(30).collect();
-            t.push_str(&format!(
-                "{:<30} {:>9} {:>11} {:>12} {:>9} {:>9} {:>12}\n",
-                name,
-                format::tokens(row.input),
-                format::tokens(row.cache_read),
-                format::tokens(row.cache_write),
-                format::tokens(row.output),
-                format::tokens(row.total),
-                cost(row.cost, row.partial_price)
-            ));
+        // Summary tiles.
+        let top = r
+            .rows
+            .first()
+            .map(|t| t.group.clone())
+            .unwrap_or_else(|| "—".into());
+        let tiles = [
+            (
+                "Total tokens",
+                format::tokens(r.total.total),
+                format!("last {}", r.range),
+            ),
+            (
+                "Estimated cost",
+                cost_text(r.total.cost, r.total.partial_price),
+                if mode == CostMode::Idr {
+                    format!("Rp{:.0} per USD", core.idr_rate())
+                } else {
+                    mode.label().to_string()
+                },
+            ),
+            (
+                "Input · Output",
+                format!(
+                    "{} · {}",
+                    format::tokens(r.total.input + r.total.cache_read + r.total.cache_write),
+                    format::tokens(r.total.output)
+                ),
+                format!("{} cache read", format::tokens(r.total.cache_read)),
+            ),
+            ("Largest", top, format!("by {}", r.group)),
+        ];
+        let tile_w = ((width - 36.0) / 4.0).floor();
+        let row = stack(mtm, false, 12.0);
+        row.setAlignment(NSLayoutAttribute::Top);
+        for (title, value, sub) in tiles {
+            let b = stack(mtm, true, 3.0);
+            b.addArrangedSubview(&label(mtm, title, 11.0, false, Tone::Secondary));
+            let v = label(mtm, &value, 20.0, true, Tone::Primary);
+            fixed_width(&v, tile_w - 28.0);
+            b.addArrangedSubview(&v);
+            b.addArrangedSubview(&label(mtm, &sub, 10.5, false, Tone::Secondary));
+            row.addArrangedSubview(&Panel::wrap(mtm, &b, tile_w, 14.0));
         }
-        root.addArrangedSubview(&mono(mtm, t.trim_end(), 12.0));
-        if !r.no_price.is_empty() && mode != CostMode::Tokens {
-            root.addArrangedSubview(&label(
-                mtm,
-                &format!("* no price: {}", r.no_price.join(", ")),
-                11.0,
-                false,
-                Tone::Secondary,
-            ));
-        }
-        // Per-day bars as text: compact and readable in light and dark mode.
+        root.addArrangedSubview(&row);
+
+        // Per-day chart.
         let use_cost = mode != CostMode::Tokens && r.days.iter().any(|d| d.cost.is_some());
-        let vals: Vec<f64> = r
+        let values: Vec<f64> = r
             .days
             .iter()
             .map(|d| {
@@ -731,36 +875,89 @@ impl Controller {
                 }
             })
             .collect();
-        let max = vals.iter().cloned().fold(0.0, f64::max).max(1e-9);
-        let mut chart = String::new();
-        for (d, v) in r.days.iter().zip(&vals) {
-            let n = ((v / max) * 40.0).round() as usize;
-            let shown = if use_cost {
-                format_cost(*v, mode)
-            } else {
-                format::tokens(*v as i64)
-            };
-            chart.push_str(&format!("{}  {:<40} {shown}\n", d.day, "█".repeat(n)));
-        }
-        root.addArrangedSubview(&label(mtm, "Per day", 13.0, true, Tone::Primary));
-        root.addArrangedSubview(&mono(mtm, chart.trim_end(), 11.0));
-        root
-    }
-
-    fn settings_stack(&self) -> Retained<NSStackView> {
-        let mtm = self.mtm();
-        let s = self.ivars().state.borrow().clone();
-        let root = stack(mtm, true, 8.0);
-        insets(&root, 16.0, 20.0);
-        root.addArrangedSubview(&label(
+        let peak = values.iter().cloned().fold(0.0, f64::max);
+        let peak = if use_cost {
+            format_cost(peak, mode)
+        } else {
+            format::tokens(peak as i64)
+        };
+        let labels: Vec<String> = r
+            .days
+            .iter()
+            .map(|d| d.day.get(5..).unwrap_or(&d.day).replace('-', "/"))
+            .collect();
+        let chart_box = stack(mtm, true, 8.0);
+        chart_box.addArrangedSubview(&label(
             mtm,
-            "Found on this machine",
-            14.0,
+            &format!(
+                "Per day · {}",
+                if use_cost { mode.label() } else { "tokens" }
+            ),
+            12.0,
             true,
             Tone::Primary,
         ));
+        chart_box.addArrangedSubview(&DayChart::new(
+            mtm,
+            values,
+            labels,
+            peak,
+            NSSize::new(width - 28.0, 170.0),
+        ));
+        root.addArrangedSubview(&Panel::wrap(mtm, &chart_box, width, 14.0));
+
+        // Table.
+        let mut t = format!(
+            "{:<34} {:>9} {:>11} {:>12} {:>9} {:>9} {:>12}\n",
+            "", "Input", "Cache read", "Cache write", "Output", "Total", "Cost"
+        );
+        for row in r.rows.iter().chain(std::iter::once(&r.total)) {
+            let name: String = row.group.chars().take(34).collect();
+            t.push_str(&format!(
+                "{:<34} {:>9} {:>11} {:>12} {:>9} {:>9} {:>12}\n",
+                name,
+                format::tokens(row.input),
+                format::tokens(row.cache_read),
+                format::tokens(row.cache_write),
+                format::tokens(row.output),
+                format::tokens(row.total),
+                cost_text(row.cost, row.partial_price)
+            ));
+        }
+        let table = stack(mtm, true, 8.0);
+        table.addArrangedSubview(&label(mtm, "Breakdown", 12.0, true, Tone::Primary));
+        table.addArrangedSubview(&mono(mtm, t.trim_end(), 11.5));
+        root.addArrangedSubview(&Panel::wrap(mtm, &table, width, 14.0));
+
+        let mut notes = vec![ESTIMATE_LABEL.to_string()];
+        if r.demo {
+            notes.push("demo data".into());
+        }
+        if !r.no_price.is_empty() && mode != CostMode::Tokens {
+            notes.push(format!("* no price: {}", r.no_price.join(", ")));
+        }
+        let n = label(mtm, &notes.join("  ·  "), 10.5, false, Tone::Secondary);
+        fixed_width(&n, width);
+        root.addArrangedSubview(&n);
+        root
+    }
+
+    fn settings_stack(&self, width: f64) -> Retained<NSStackView> {
+        let mtm = self.mtm();
+        let s = self.ivars().state.borrow().clone();
+        let root = stack(mtm, true, 16.0);
+        insets(&root, 18.0, 24.0);
+        let section = |title: &str, body: &NSStackView| {
+            let b = stack(mtm, true, 10.0);
+            b.addArrangedSubview(&label(mtm, title, 13.0, true, Tone::Primary));
+            b.addArrangedSubview(body);
+            Panel::wrap(mtm, &b, width, 16.0)
+        };
+
+        let found = stack(mtm, true, 6.0);
         for d in &s.found {
             let row = stack(mtm, false, 10.0);
+            row.addArrangedSubview(&colored(mtm, "●", 9.0, false, &provider_color(d.provider)));
             let name = label(
                 mtm,
                 &format!("{} · {}", d.provider.name(), d.label),
@@ -770,36 +967,59 @@ impl Controller {
             );
             fixed_width(&name, 220.0);
             row.addArrangedSubview(&name);
-            row.addArrangedSubview(&label(
+            let st = label(
                 mtm,
-                if d.running { "● up" } else { "○ off" },
-                12.0,
-                false,
+                if d.running { "up" } else { "off" },
+                11.0,
+                true,
                 if d.running {
                     Tone::Green
                 } else {
                     Tone::Secondary
                 },
-            ));
-            row.addArrangedSubview(&label(mtm, &d.path, 11.0, false, Tone::Secondary));
-            root.addArrangedSubview(&row);
+            );
+            fixed_width(&st, 36.0);
+            row.addArrangedSubview(&st);
+            let path = label(mtm, &d.path, 11.0, false, Tone::Secondary);
+            fixed_width(&path, width - 340.0);
+            row.addArrangedSubview(&path);
+            found.addArrangedSubview(&row);
             if let Some(p) = &d.problem {
-                root.addArrangedSubview(&label(mtm, p, 11.0, false, Tone::Yellow));
+                found.addArrangedSubview(&indent(
+                    mtm,
+                    &label(mtm, p, 11.0, false, Tone::Yellow),
+                    30.0,
+                ));
             }
         }
-        root.addArrangedSubview(&label(mtm, "Notifications", 14.0, true, Tone::Primary));
-        root.addArrangedSubview(&checkbox(
+        if s.found.is_empty() {
+            found.addArrangedSubview(&label(
+                mtm,
+                "Nothing found yet.",
+                11.0,
+                false,
+                Tone::Secondary,
+            ));
+        }
+        root.addArrangedSubview(&section("Found on this machine", &found));
+
+        let notif = stack(mtm, true, 6.0);
+        notif.addArrangedSubview(&checkbox(
             mtm,
             "Alert at 80% and 95% used, and when an exhausted limit resets",
             s.settings.notifications,
             self.target(),
             sel!(toggleNotifications:),
         ));
-        root.addArrangedSubview(&label(
+        root.addArrangedSubview(&section("Notifications", &notif));
+
+        let fx = stack(mtm, true, 6.0);
+        let field_row = stack(mtm, false, 8.0);
+        field_row.addArrangedSubview(&label(
             mtm,
             "Rupiah per US dollar",
-            14.0,
-            true,
+            12.0,
+            false,
             Tone::Primary,
         ));
         let field = NSTextField::new(mtm);
@@ -818,26 +1038,40 @@ impl Controller {
             field.setTarget(Some(self.target()));
             field.setAction(Some(sel!(setIdr:)));
         }
-        fixed_width(&field, 160.0);
-        root.addArrangedSubview(&field);
-        root.addArrangedSubview(&label(
+        fixed_width(&field, 140.0);
+        field_row.addArrangedSubview(&field);
+        fx.addArrangedSubview(&field_row);
+        fx.addArrangedSubview(&label(
             mtm,
-            "Press Return to save. Empty uses the fetched rate.",
+            "Press Return to save. Leave empty to use the fetched rate.",
             11.0,
             false,
             Tone::Secondary,
         ));
-        root.addArrangedSubview(&label(mtm, "About", 14.0, true, Tone::Primary));
+        root.addArrangedSubview(&section("Currency", &fx));
+
+        let about = stack(mtm, true, 4.0);
         for line in [
             format!("UsageTray {} · {}", s.version, s.os),
             format!("Data: {}", s.data_dir),
             "Reads limits through the signed-in CLIs. Never reads login tokens or sends prompts."
                 .into(),
-            "Limit reading follows T3 Code (MIT). Update by rerunning the install script.".into(),
+            "Limit reading follows T3 Code (MIT). Update with: git pull && ./install.sh --app"
+                .into(),
         ] {
-            root.addArrangedSubview(&label(mtm, &line, 11.5, false, Tone::Secondary));
+            about.addArrangedSubview(&label(mtm, &line, 11.0, false, Tone::Secondary));
         }
+        root.addArrangedSubview(&section("About", &about));
         root
+    }
+}
+
+fn provider_color(p: usagetray_core::model::Provider) -> Retained<objc2_app_kit::NSColor> {
+    use usagetray_core::model::Provider;
+    match p {
+        Provider::Claude => objc2_app_kit::NSColor::systemOrangeColor(),
+        Provider::Codex => objc2_app_kit::NSColor::systemTealColor(),
+        Provider::Antigravity => objc2_app_kit::NSColor::systemPurpleColor(),
     }
 }
 
@@ -1035,15 +1269,23 @@ pub fn main() {
         controller.show_window();
     }
     if std::env::args().any(|a| a == "--popover") {
-        // SAFETY: one-shot timer on the main run loop targeting the controller.
-        unsafe {
-            NSTimer::scheduledTimerWithTimeInterval_target_selector_userInfo_repeats(
-                0.8,
-                controller.target(),
-                sel!(togglePopover:),
-                None,
-                false,
-            );
+        // With USAGETRAY_TRACE, also close and reopen to time a repeat click.
+        let times: &[f64] = if std::env::var_os("USAGETRAY_TRACE").is_some() {
+            &[0.8, 2.0, 3.0]
+        } else {
+            &[0.8]
+        };
+        for t in times {
+            // SAFETY: one-shot timer on the main run loop targeting the controller.
+            unsafe {
+                NSTimer::scheduledTimerWithTimeInterval_target_selector_userInfo_repeats(
+                    *t,
+                    controller.target(),
+                    sel!(togglePopover:),
+                    None,
+                    false,
+                );
+            }
         }
     }
     app.run();
