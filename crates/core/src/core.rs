@@ -1,0 +1,644 @@
+//! `Core`: owns the store and inventory, runs refreshes and scans, publishes `StateDto`.
+//! Frontends render the state and call `refresh`, `start_instance` and `set_settings`.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration as StdDuration, Instant};
+
+use chrono::{DateTime, Duration, Utc};
+use serde::Serialize;
+use tokio::sync::{watch, Semaphore};
+
+use crate::discovery::{discover, Inventory};
+use crate::live::{read_instance, InstanceRead};
+use crate::model::{Identity, Provider};
+use crate::platform;
+use crate::pricing::{CostMode, Pricing, ESTIMATE_LABEL};
+use crate::state::{self, Freshness, Settings, StateDto};
+use crate::store::Store;
+
+pub type Notifier = Arc<dyn Fn(&str, &str) + Send + Sync>;
+
+pub const REFRESH_BACKGROUND: StdDuration = StdDuration::from_secs(5 * 60);
+pub const REFRESH_FOCUSED: StdDuration = StdDuration::from_secs(60);
+pub const SCAN_EVERY: StdDuration = StdDuration::from_secs(15 * 60);
+pub const INVENTORY_EVERY: StdDuration = StdDuration::from_secs(30 * 60);
+pub const PRICES_EVERY: StdDuration = StdDuration::from_secs(24 * 3600);
+
+pub struct CoreOptions {
+    pub data_dir: PathBuf,
+    pub notifier: Option<Notifier>,
+    pub demo: bool,
+}
+
+impl Default for CoreOptions {
+    fn default() -> Self {
+        CoreOptions {
+            data_dir: platform::data_dir(),
+            notifier: None,
+            demo: false,
+        }
+    }
+}
+
+pub struct Core {
+    store: Store,
+    data_dir: PathBuf,
+    inventory: RwLock<(Inventory, Option<Instant>)>,
+    settings: RwLock<Settings>,
+    pricing: RwLock<Pricing>,
+    tx: watch::Sender<StateDto>,
+    refreshing: AtomicBool,
+    focused: AtomicBool,
+    last_refresh: Mutex<Option<DateTime<Utc>>>,
+    last_scan: Mutex<Option<DateTime<Utc>>>,
+    status: Mutex<String>,
+    notifier: Notifier,
+    demo: bool,
+    log: Mutex<Option<std::fs::File>>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct UsageRow {
+    pub group: String,
+    pub provider: String,
+    pub input: i64,
+    pub cache_read: i64,
+    pub cache_write: i64,
+    pub output: i64,
+    pub total: i64,
+    pub cost: Option<f64>,
+    /// Some models in this row have no price.
+    pub partial_price: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct UsageDay {
+    pub day: String,
+    pub tokens: i64,
+    pub cost: Option<f64>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct UsageReport {
+    pub range: String,
+    pub group: String,
+    pub mode: CostMode,
+    pub label: &'static str,
+    pub rows: Vec<UsageRow>,
+    pub total: UsageRow,
+    pub days: Vec<UsageDay>,
+    pub no_price: Vec<String>,
+    pub demo: bool,
+}
+
+pub fn range_duration(range: &str) -> Duration {
+    match range {
+        "24h" => Duration::hours(24),
+        "30d" => Duration::days(30),
+        "90d" => Duration::days(90),
+        _ => Duration::days(7),
+    }
+}
+
+impl Core {
+    pub fn new(opts: CoreOptions) -> anyhow::Result<Arc<Self>> {
+        std::fs::create_dir_all(&opts.data_dir)?;
+        let store = if opts.demo {
+            Store::memory()?
+        } else {
+            Store::open(&opts.data_dir.join("usage-tray.db"))?
+        };
+        let settings: Settings = store
+            .kv_get("settings")
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        let idr = settings
+            .idr_per_usd
+            .or_else(|| store.kv_get("idr_rate").and_then(|s| s.parse().ok()));
+        let pricing = Pricing::load(&opts.data_dir, idr);
+        let log = (!opts.demo)
+            .then(|| {
+                std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(opts.data_dir.join("usage-tray.log"))
+                    .ok()
+            })
+            .flatten();
+        let core = Arc::new(Core {
+            store,
+            data_dir: opts.data_dir,
+            inventory: RwLock::new((Inventory::default(), None)),
+            settings: RwLock::new(settings),
+            pricing: RwLock::new(pricing),
+            tx: watch::channel(StateDto::empty()).0,
+            refreshing: AtomicBool::new(false),
+            focused: AtomicBool::new(false),
+            last_refresh: Mutex::new(None),
+            last_scan: Mutex::new(None),
+            status: Mutex::new(String::new()),
+            notifier: opts.notifier.unwrap_or_else(|| Arc::new(platform::notify)),
+            demo: opts.demo,
+            log: Mutex::new(log),
+        });
+        if core.demo {
+            crate::demo::seed(&core.store);
+            *core.status.lock().unwrap_or_else(|e| e.into_inner()) = "Demo data".into();
+        }
+        core.last_refresh_from_store();
+        core.publish();
+        Ok(core)
+    }
+
+    fn last_refresh_from_store(&self) {
+        let t = self
+            .store
+            .kv_get("last_refresh")
+            .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
+            .map(|d| d.with_timezone(&Utc));
+        *self.last_refresh.lock().unwrap_or_else(|e| e.into_inner()) = t;
+    }
+
+    /// Append one line to the log. Callers pass error summaries only, never transcript text.
+    pub fn log(&self, msg: &str) {
+        use std::io::Write;
+        if let Some(f) = self.log.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            let _ = writeln!(f, "{} {msg}", Utc::now().to_rfc3339());
+        }
+    }
+
+    pub fn subscribe(&self) -> watch::Receiver<StateDto> {
+        self.tx.subscribe()
+    }
+
+    pub fn state(&self) -> StateDto {
+        self.tx.borrow().clone()
+    }
+
+    pub fn is_demo(&self) -> bool {
+        self.demo
+    }
+
+    pub fn data_dir(&self) -> &std::path::Path {
+        &self.data_dir
+    }
+
+    pub fn set_focused(&self, focused: bool) {
+        self.focused.store(focused, Ordering::Relaxed);
+    }
+
+    fn set_status(&self, s: impl Into<String>) {
+        *self.status.lock().unwrap_or_else(|e| e.into_inner()) = s.into();
+        self.publish();
+    }
+
+    pub fn publish(&self) {
+        let settings = self
+            .settings
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let inv = self.inventory.read().unwrap_or_else(|e| e.into_inner());
+        let mut s = state::build_with(&self.store, &inv.0, inv.1.is_some(), &settings, Utc::now());
+        s.refreshing = self.refreshing.load(Ordering::Relaxed);
+        s.last_refresh = *self.last_refresh.lock().unwrap_or_else(|e| e.into_inner());
+        s.last_scan = *self.last_scan.lock().unwrap_or_else(|e| e.into_inner());
+        s.status = self
+            .status
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        s.demo = self.demo;
+        s.data_dir = self.data_dir.display().to_string();
+        self.tx.send_replace(s);
+    }
+
+    pub fn inventory(&self, force: bool) -> Inventory {
+        {
+            let inv = self.inventory.read().unwrap_or_else(|e| e.into_inner());
+            if !force && inv.1.is_some_and(|t| t.elapsed() < INVENTORY_EVERY) {
+                return inv.0.clone();
+            }
+        }
+        let fresh = if self.demo {
+            crate::demo::inventory()
+        } else {
+            discover()
+        };
+        *self.inventory.write().unwrap_or_else(|e| e.into_inner()) =
+            (fresh.clone(), Some(Instant::now()));
+        fresh
+    }
+
+    /// Re-check which instances are running (cheap), without re-reading every folder.
+    pub fn update_liveness(&self) {
+        if self.demo {
+            return;
+        }
+        let running = platform::process_cmdlines();
+        let mut inv = self.inventory.write().unwrap_or_else(|e| e.into_inner());
+        for i in inv.0.instances.iter_mut() {
+            if i.kind == crate::model::InstanceKind::Desktop {
+                let arg = format!("--user-data-dir={}", i.home.display());
+                i.running = running.iter().any(|c| c.contains(&arg));
+            }
+        }
+    }
+
+    /// Refresh every running instance in parallel (at most 4 probes at once).
+    pub async fn refresh(self: &Arc<Self>) {
+        if self.demo {
+            self.inventory(false);
+            self.publish();
+            return;
+        }
+        if self.refreshing.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        self.set_status("Refreshing");
+        let inv = tokio::task::spawn_blocking({
+            let core = self.clone();
+            move || {
+                core.update_liveness();
+                core.inventory(false)
+            }
+        })
+        .await
+        .unwrap_or_default();
+        self.publish();
+        let sem = Arc::new(Semaphore::new(4));
+        let mut set = tokio::task::JoinSet::new();
+        for inst in inv.instances.clone() {
+            // Passive sources are always read; CLIs only when they can run.
+            if !inst.running
+                && inst.kind != crate::model::InstanceKind::Desktop
+                && inst.provider != Provider::Codex
+            {
+                continue;
+            }
+            let sem = sem.clone();
+            let core = self.clone();
+            set.spawn(async move {
+                let _permit = sem.acquire_owned().await;
+                let known = |key: &str| core.store.identity(key);
+                let res = read_instance(&inst, &known).await;
+                (inst, res)
+            });
+        }
+        let mut failures = 0;
+        while let Some(joined) = set.join_next().await {
+            let Ok((inst, res)) = joined else {
+                failures += 1;
+                continue;
+            };
+            match res {
+                InstanceRead::Readings(rs) => {
+                    for mut r in rs {
+                        self.attach_identity(&mut r);
+                        if let Err(e) = self.store.put_reading(&r) {
+                            self.log(&format!("store {}: {e}", inst.id));
+                        }
+                    }
+                }
+                InstanceRead::Note(n) => self.log(&format!("{}: {n}", inst.id)),
+                InstanceRead::Failed(e) => {
+                    failures += 1;
+                    self.log(&format!("{}: {e}", inst.id));
+                }
+            }
+        }
+        let now = Utc::now();
+        *self.last_refresh.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
+        let _ = self.store.kv_set("last_refresh", &now.to_rfc3339());
+        self.refreshing.store(false, Ordering::SeqCst);
+        self.check_alerts();
+        self.set_status(if failures == 0 {
+            "Up to date".to_string()
+        } else {
+            format!("{failures} source(s) failed, see log")
+        });
+    }
+
+    /// Passive readings carry a placeholder key until a live read ties the instance to an account.
+    fn attach_identity(&self, r: &mut crate::model::Reading) {
+        if !r.identity.key.starts_with("codex:instance:") {
+            return;
+        }
+        if let Some(key) = self.store.account_for_instance(&r.instance_id) {
+            let _ = self.store.forget(&r.identity.key, &r.instance_id);
+            if let Some(id) = self.store.identity(&key) {
+                r.identity = Identity { rank: 0, ..id };
+            }
+        }
+    }
+
+    pub fn start_instance(&self, id: &str) -> anyhow::Result<()> {
+        let inv = self.inventory(false);
+        let launcher = match inv.find(id).and_then(|i| i.launcher.clone()) {
+            Some(l) => l,
+            None => {
+                #[cfg(windows)]
+                if let Some(d) = id.split("-wsl:").nth(1).and_then(|r| r.split(':').next()) {
+                    return platform::launch(&crate::wsl::launcher(d));
+                }
+                anyhow::bail!("no launcher for {id}")
+            }
+        };
+        platform::launch(&launcher)
+    }
+
+    /// Start an instance, then re-inventory and refresh once it is up.
+    pub async fn start_and_refresh(self: &Arc<Self>, id: &str) -> anyhow::Result<()> {
+        self.start_instance(id)?;
+        self.set_status("Starting instance");
+        for _ in 0..20 {
+            tokio::time::sleep(StdDuration::from_secs(3)).await;
+            let inv = tokio::task::spawn_blocking({
+                let core = self.clone();
+                move || core.inventory(true)
+            })
+            .await
+            .unwrap_or_default();
+            if inv.find(id).is_some_and(|i| i.running) {
+                break;
+            }
+        }
+        self.refresh().await;
+        Ok(())
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.settings
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn set_settings(&self, s: Settings) {
+        if let Ok(j) = serde_json::to_string(&s) {
+            let _ = self.store.kv_set("settings", &j);
+        }
+        if let Some(r) = s
+            .idr_per_usd
+            .or_else(|| self.store.kv_get("idr_rate").and_then(|x| x.parse().ok()))
+        {
+            self.pricing
+                .write()
+                .unwrap_or_else(|e| e.into_inner())
+                .idr_per_usd = r;
+        }
+        *self.settings.write().unwrap_or_else(|e| e.into_inner()) = s;
+        self.publish();
+    }
+
+    fn check_alerts(&self) {
+        if self.demo {
+            return;
+        }
+        let s = self.tx.borrow().clone();
+        let state = state::build(&self.store, &self.inventory(false), &s.settings, Utc::now());
+        let enabled = state.settings.notifications;
+        let now = Utc::now();
+        for a in &state.accounts {
+            for w in &a.windows {
+                let cycle = w
+                    .resets_at
+                    .map(|t| t.timestamp().to_string())
+                    .unwrap_or_else(|| "none".into());
+                if w.used_percent >= 100.0 {
+                    self.store.mark_notified(&a.key, &w.label, &cycle, 100);
+                }
+                if a.freshness != Freshness::Fresh {
+                    continue;
+                }
+                let name = format!("{} {}", a.provider.name(), state::short_title(&a.title));
+                if w.used_percent >= 95.0 {
+                    let first = self.store.mark_notified(&a.key, &w.label, &cycle, 95);
+                    self.store.mark_notified(&a.key, &w.label, &cycle, 80);
+                    if first && enabled {
+                        (self.notifier)(
+                            &name,
+                            &format!("{} limit {:.0}% used", w.label, w.used_percent),
+                        );
+                    }
+                } else if w.used_percent >= 80.0
+                    && self.store.mark_notified(&a.key, &w.label, &cycle, 80)
+                    && enabled
+                {
+                    (self.notifier)(
+                        &name,
+                        &format!("{} limit {:.0}% used", w.label, w.used_percent),
+                    );
+                }
+            }
+        }
+        for (key, window, cycle) in self.store.exhausted_cycles() {
+            let Ok(ts) = cycle.parse::<i64>() else {
+                continue;
+            };
+            if now.timestamp() < ts {
+                continue;
+            }
+            if self.store.mark_notified(&key, &window, &cycle, -1) && enabled {
+                let title = self
+                    .store
+                    .identity(&key)
+                    .map(|i| format!("{} {}", i.provider.name(), state::short_title(&i.title)))
+                    .unwrap_or(key);
+                (self.notifier)(&title, &format!("{window} limit has reset"));
+            }
+        }
+    }
+
+    /// Incremental token scan (blocking work runs off the async runtime).
+    pub async fn scan_usage(self: &Arc<Self>) -> crate::usage::ScanStats {
+        if self.demo {
+            return Default::default();
+        }
+        let core = self.clone();
+        let stats = tokio::task::spawn_blocking(move || {
+            let inv = core.inventory(false);
+            crate::usage::scan_all(&core.store, &inv)
+        })
+        .await
+        .unwrap_or_default();
+        if stats.errors > 0 {
+            self.log(&format!("token scan: {} file(s) unreadable", stats.errors));
+        }
+        *self.last_scan.lock().unwrap_or_else(|e| e.into_inner()) = Some(Utc::now());
+        self.publish();
+        stats
+    }
+
+    /// Refresh the price catalog and IDR rate (the app's only network requests).
+    pub async fn refresh_prices(&self) {
+        if self.demo {
+            return;
+        }
+        if let Err(e) = Pricing::refresh_catalog(&self.data_dir).await {
+            self.log(&format!("price catalog: {e}"));
+        }
+        if let Ok(rate) = Pricing::fetch_idr_rate().await {
+            let _ = self.store.kv_set("idr_rate", &rate.to_string());
+        }
+        let manual = self.settings().idr_per_usd;
+        let idr = manual.or_else(|| self.store.kv_get("idr_rate").and_then(|s| s.parse().ok()));
+        *self.pricing.write().unwrap_or_else(|e| e.into_inner()) =
+            Pricing::load(&self.data_dir, idr);
+    }
+
+    pub fn idr_rate(&self) -> f64 {
+        self.pricing
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .idr_per_usd
+    }
+
+    pub fn usage_report(&self, range: &str, group: &str, mode: CostMode) -> UsageReport {
+        let now = Utc::now();
+        let since = now - range_duration(range);
+        let pricing = self.pricing.read().unwrap_or_else(|e| e.into_inner());
+        let aggs = self.store.usage(since, group).unwrap_or_default();
+        let mut rows: Vec<UsageRow> = Vec::new();
+        let mut no_price: Vec<String> = Vec::new();
+        for a in &aggs {
+            let cost = pricing.cost(a, mode);
+            if cost.is_none() && mode != CostMode::Tokens && !no_price.contains(&a.model) {
+                no_price.push(a.model.clone());
+            }
+            let label = if group == "provider" {
+                Provider::from_id(&a.provider)
+                    .map(|p| p.name().to_string())
+                    .unwrap_or(a.group.clone())
+            } else {
+                a.group.clone()
+            };
+            let row = match rows.iter_mut().find(|r| r.group == label) {
+                Some(r) => r,
+                None => {
+                    rows.push(UsageRow {
+                        group: label,
+                        provider: a.provider.clone(),
+                        input: 0,
+                        cache_read: 0,
+                        cache_write: 0,
+                        output: 0,
+                        total: 0,
+                        cost: None,
+                        partial_price: false,
+                    });
+                    rows.last_mut().expect("just pushed")
+                }
+            };
+            row.input += a.uncached;
+            row.cache_read += a.cached;
+            row.cache_write += a.creation;
+            row.output += a.output;
+            row.total += a.uncached + a.cached + a.creation + a.output;
+            match cost {
+                Some(c) => row.cost = Some(row.cost.unwrap_or(0.0) + c),
+                None => row.partial_price = true,
+            }
+        }
+        rows.sort_by_key(|r| std::cmp::Reverse(r.total));
+        let mut total = UsageRow {
+            group: "Total".into(),
+            provider: String::new(),
+            input: 0,
+            cache_read: 0,
+            cache_write: 0,
+            output: 0,
+            total: 0,
+            cost: None,
+            partial_price: false,
+        };
+        for r in &rows {
+            total.input += r.input;
+            total.cache_read += r.cache_read;
+            total.cache_write += r.cache_write;
+            total.output += r.output;
+            total.total += r.total;
+            if let Some(c) = r.cost {
+                total.cost = Some(total.cost.unwrap_or(0.0) + c);
+            }
+            total.partial_price |= r.partial_price;
+        }
+        let offset = chrono::Local::now().offset().local_minus_utc() as i64;
+        let mut days: Vec<UsageDay> = Vec::new();
+        for (day, a) in self.store.usage_daily(since, offset).unwrap_or_default() {
+            let tokens = a.uncached + a.cached + a.creation + a.output;
+            let cost = pricing.cost(&a, mode);
+            match days.last_mut().filter(|d| d.day == day) {
+                Some(d) => {
+                    d.tokens += tokens;
+                    if let Some(c) = cost {
+                        d.cost = Some(d.cost.unwrap_or(0.0) + c);
+                    }
+                }
+                None => days.push(UsageDay { day, tokens, cost }),
+            }
+        }
+        no_price.sort();
+        UsageReport {
+            range: range.into(),
+            group: group.into(),
+            mode,
+            label: ESTIMATE_LABEL,
+            rows,
+            total,
+            days,
+            no_price,
+            demo: self.demo,
+        }
+    }
+
+    /// Background schedule: refresh 5 min (1 min while focused), scan 15 min,
+    /// inventory 30 min, prices daily.
+    pub fn spawn_scheduler(self: &Arc<Self>) {
+        let core = self.clone();
+        tokio::spawn(async move {
+            core.refresh().await;
+            let mut last = Instant::now();
+            loop {
+                tokio::time::sleep(StdDuration::from_secs(15)).await;
+                let every = if core.focused.load(Ordering::Relaxed) {
+                    REFRESH_FOCUSED
+                } else {
+                    REFRESH_BACKGROUND
+                };
+                if last.elapsed() >= every {
+                    core.refresh().await;
+                    last = Instant::now();
+                } else {
+                    // Keeps freshness labels and "reset since last check" current.
+                    core.publish();
+                }
+            }
+        });
+        let core = self.clone();
+        tokio::spawn(async move {
+            loop {
+                core.scan_usage().await;
+                tokio::time::sleep(SCAN_EVERY).await;
+            }
+        });
+        let core = self.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(INVENTORY_EVERY).await;
+                let c = core.clone();
+                let _ = tokio::task::spawn_blocking(move || c.inventory(true)).await;
+                core.publish();
+            }
+        });
+        let core = self.clone();
+        tokio::spawn(async move {
+            loop {
+                core.refresh_prices().await;
+                tokio::time::sleep(PRICES_EVERY).await;
+            }
+        });
+    }
+}
