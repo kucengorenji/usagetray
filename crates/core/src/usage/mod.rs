@@ -37,7 +37,7 @@ pub struct ScanStats {
 enum Job {
     Claude(PathBuf, String),
     Codex(PathBuf, String),
-    Agy(PathBuf),
+    Agy(PathBuf, String),
 }
 
 /// Scan every transcript source in the inventory. Files are parsed in parallel.
@@ -53,13 +53,13 @@ pub fn scan_all(store: &Store, inv: &Inventory) -> ScanStats {
         walk(&home.join("sessions"), "jsonl", &mut files);
         jobs.extend(files.into_iter().map(|f| Job::Codex(f, agent.clone())));
     }
-    if let Some(conv) = &inv.agy_conversations {
+    for (conv, agent) in &inv.agy_conversations {
         if let Ok(rd) = std::fs::read_dir(conv) {
             jobs.extend(
                 rd.flatten()
                     .map(|e| e.path())
                     .filter(|p| p.extension().is_some_and(|x| x == "db"))
-                    .map(Job::Agy),
+                    .map(|p| Job::Agy(p, agent.clone())),
             );
         }
     }
@@ -68,7 +68,7 @@ pub fn scan_all(store: &Store, inv: &Inventory) -> ScanStats {
         .map(|j| match j {
             Job::Claude(p, a) => jsonl::scan_file::<jsonl::ClaudeParser>(store, p, a),
             Job::Codex(p, a) => jsonl::scan_file::<jsonl::CodexParser>(store, p, a),
-            Job::Agy(p) => agy::scan_db(store, p, "Antigravity"),
+            Job::Agy(p, a) => agy::scan_db(store, p, a),
         })
         .collect();
     let mut s = ScanStats {
