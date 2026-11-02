@@ -1,8 +1,11 @@
-//! Build helpers: `cargo xtask bundle-macos [--target <triple>]... [--out <dir>]`.
+//! Build helpers: `cargo xtask bundle-macos [--target <triple>]... [--out <dir>]` and
+//! `cargo xtask icon` (regenerates the Windows app icon).
 //!
 //! Builds the menu bar app (and the `usagetray` binary, which is bundled too), merges
 //! several targets with `lipo`, writes `UsageTray.app` and signs it. Signing uses
 //! `APPLE_SIGN_IDENTITY` (Developer ID, hardened runtime) or falls back to ad-hoc.
+
+mod icon;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -141,12 +144,17 @@ fn main() {
     }
     let result = match task.as_str() {
         "bundle-macos" => bundle_macos(&targets, &out).map(|app| println!("{}", app.display())),
+        "icon" => {
+            let path = root().join("crates/windows/assets/usagetray.ico");
+            icon::write(&path).map(|()| println!("{}", path.display()))
+        }
         "version" => {
             println!("{}", version());
             Ok(())
         }
         _ => Err(
-            "usage: cargo xtask bundle-macos [--target <triple>]... [--out <dir>] | version".into(),
+            "usage: cargo xtask bundle-macos [--target <triple>]... [--out <dir>] | icon | version"
+                .into(),
         ),
     };
     if let Err(e) = result {
