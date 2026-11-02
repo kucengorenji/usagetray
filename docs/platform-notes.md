@@ -79,7 +79,50 @@ sqlite3 "file:$HOME/.gemini/antigravity/conversations/<id>.db?mode=ro&immutable=
 TLS uses `ring` instead of aws-lc-rs, so static musl and Windows ARM builds need no CMake or C crypto toolchain.
 CI runs `fmt`, `clippy -D warnings` and the tests on Linux, macOS and Windows, all green.
 
+## 7. Windows (2026-11-02)
+
+Windows 11 with Smart App Control on, two 1080p displays at 100%, an NVIDIA GPU, WSL 2 Ubuntu.
+Accounts: Claude in two desktop profiles and two WSL config dirs, Codex in the desktop app (two profiles) and two WSL homes, `agy` in WSL.
+
+- **`wsl.exe -- <cmd>` re-parses the command line with the user's login shell.**
+  With zsh as the login shell, the old `wsl.exe -d <distro> -- bash -lc '<script>'` wrapper lost its quoting, and every WSL probe failed with "process exited without a response".
+  Probes now run `wsl.exe -d <distro> --cd ~ --exec env PATH=<cli dir>:... KEY=VALUE <cli> <args>`, which never goes through a shell.
+- **A login `bash` does not see CLIs that `.zshrc` puts on `PATH`**, such as `codex` under nvm.
+  One `sh` script per running distro (`--exec sh -c`) prints `$HOME`, every config dir and each CLI's absolute path, so nothing depends on shell startup files.
+  `PATH` for a probe starts with the CLI's own directory, so a Node CLI finds its `node`.
+- **`agy` lives in WSL** (`~/.local/bin/agy`, data in `~/.gemini/antigravity-cli`), so it is probed through `wsl.exe` like the others.
+  On Windows, `~/.gemini/antigravity/conversations` belongs to the Antigravity IDE and is read for token history only.
+- **Codex on Windows** has no `codex` on `PATH`; the desktop app keeps a full `codex.exe` in `%USERPROFILE%\.codex\.sandbox-bin`, and the newest copy is used.
+  Extra desktop profiles made by a `Codex - <Name>` launcher live in `Documents\Codex\Profiles\<Name>\codex-home` and open through their Start menu shortcut.
+- **Claude desktop profiles** in `ClaudeProfiles\<name>\UserData` are labelled by `<name>` and opened through their `Claude (<name>)` shortcut.
+  The default Store install opens through `shell:AppsFolder\Claude_<publisher>!Claude`.
+  It runs without `--user-data-dir`, so it counts as running when a `claude.exe` from that package has neither `--user-data-dir` nor `--type=`.
+- **Placeholder cards.**
+  When a WSL probe failed once, the passive rollout reading created a `codex:instance:...` card that stayed after the live probe started working.
+  A live reading now removes its instance's placeholder.
+- **Smart App Control** can refuse to run an executable for about a second after it is written, while it checks it ("An Application Control policy has blocked this file").
+  The same file runs a moment later, so `install.ps1` retries.
+- **NTFS is case-insensitive**, so the notch app is `UsageTrayNotch.exe`; `UsageTray.exe` would replace the terminal app's `usagetray.exe` in `target\release`.
+
+### The notch
+
+- Win32 popup with `WS_EX_NOREDIRECTIONBITMAP`, drawn with Direct2D into a premultiplied composition swap chain on a DirectComposition visual, so the shape has real per-pixel transparency.
+- Rendering uses WARP (Direct3D's software rasteriser) by default.
+  With the GPU, the NVIDIA user-mode driver and shader compiler added about 45 MB of private memory and 17 threads; the notch draws a few frames now and then, so the GPU gains nothing visible.
+  `USAGETRAY_RENDERER=gpu` switches to the graphics card.
+- A composition swap chain does not block on vertical blank, so animation frames are paced with `DwmFlush`.
+  Without it the notch drew about 170 frames per second while moving.
+- The shadow is blurred once into a small bitmap and drawn as nine slices; the open page is drawn once into a bitmap while the shape animates.
+  Together these took an open animation from about 1.1 s to about 0.2 s of CPU on WARP.
+- A window region limits hit testing to the notch (and its shadow while open), so the rest of the top edge stays clickable.
+- `SetCapture` and `ReleaseCapture` send `WM_MOUSELEAVE` although the pointer has not moved, so hover decisions read `GetCursorPos`.
+- Calling `SetForegroundWindow` from inside a click handler makes `WM_ACTIVATE` arrive re-entrantly, and it was lost.
+  Pinning now activates from a posted message and also installs a low-level mouse hook while pinned, so a click anywhere else always closes the notch.
+- Provider logos come from `IShellItemImageFactory` on `shell:AppsFolder\<AppUserModelID>` (Store apps) or the installed `.exe`.
+- `UsageTrayNotch.exe --snapshot <dir>` renders every state at 100% and 150% to PNG, which is how the layout was reviewed.
+- `USAGETRAY_TRACE=1` writes open, close, activation and per-animation frame times to `trace.log` in the data folder.
+
 ## Not tested on this machine
 
-- Linux, WSL and Windows native.
-- WSL discovery from Windows (`wsl.exe -l --running`, `\\wsl.localhost\...`) and the `wsl.exe -d <distro> -- bash -lc` probe wrapper.
+- Linux and macOS for the changes above (CI covers both).
+- The notch on a display scaled above 150%, and with the taskbar at the top of the screen.
