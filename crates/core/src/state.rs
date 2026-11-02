@@ -554,7 +554,10 @@ fn offline_label(id: &str) -> String {
     let (label, s) = match kind {
         "claude-cli" => ("CLI", suffix(".claude")),
         "codex-cli" => ("CLI", suffix(".codex")),
-        "claude-desktop" => ("Desktop", suffix("Claude")),
+        "claude-desktop" => (
+            "Desktop",
+            crate::platform::profile_name(std::path::Path::new(path)).or_else(|| suffix("Claude")),
+        ),
         "agy-cli" | "" if id == "agy-cli" => return "CLI".into(),
         _ => return name,
     };

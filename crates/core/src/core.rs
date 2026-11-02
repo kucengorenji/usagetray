@@ -259,8 +259,7 @@ impl Core {
         let mut inv = self.inventory.write().unwrap_or_else(|e| e.into_inner());
         for i in inv.0.instances.iter_mut() {
             if i.kind == crate::model::InstanceKind::Desktop {
-                let arg = format!("--user-data-dir={}", i.home.display());
-                i.running = running.iter().any(|c| c.contains(&arg));
+                i.running = platform::desktop_running(&i.home, &running);
             }
         }
     }
@@ -328,6 +327,12 @@ impl Core {
                 InstanceRead::Readings(rs) => {
                     for mut r in rs {
                         self.attach_identity(&mut r);
+                        // A live read names the account, so the instance's placeholder card
+                        // from earlier passive reads is obsolete.
+                        if r.live && !r.identity.key.starts_with("codex:instance:") {
+                            let placeholder = format!("codex:instance:{}", r.instance_id);
+                            let _ = self.store.forget(&placeholder, &r.instance_id);
+                        }
                         if let Err(e) = self.store.put_reading(&r) {
                             self.log(&format!("store {}: {e}", inst.id));
                         }

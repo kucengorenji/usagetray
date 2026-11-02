@@ -1,5 +1,10 @@
 //! WSL instances seen from Windows native. Only running distros are touched, because
-//! reading `\\wsl.localhost\<distro>` would boot a stopped one.
+//! reading `\\wsl.localhost\<distro>` or running a command would boot a stopped one.
+//!
+//! Probes run with `wsl.exe --exec`, never through a shell: `wsl.exe -- <cmd>` re-parses the
+//! command line with the user's login shell, which breaks quoting, and a login `bash` does
+//! not load what `.zshrc` adds to `PATH` (nvm, for example). So one `sh` script finds each
+//! CLI's absolute path first, and probes call that path directly.
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -8,12 +13,15 @@ use crate::discovery::Inventory;
 use crate::model::{Instance, InstanceKind, Launcher, Provider, WslTarget};
 
 fn wsl_text(args: &[&str]) -> Option<String> {
-    let out = Command::new("wsl.exe")
-        .args(args)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
+    let mut c = Command::new("wsl.exe");
+    c.args(args).stdin(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = c.output().ok()?;
     if !out.status.success() {
         return None;
     }
@@ -50,80 +58,216 @@ pub fn launcher(distro: &str) -> Launcher {
     }
 }
 
+/// `\\wsl.localhost\<distro>\home\me\.claude` for `/home/me/.claude`.
+pub fn unc(distro: &str, linux_path: &str) -> PathBuf {
+    let mut p = format!(r"\\wsl.localhost\{distro}");
+    for part in linux_path.split('/').filter(|s| !s.is_empty()) {
+        p.push('\\');
+        p.push_str(part);
+    }
+    PathBuf::from(p)
+}
+
+/// Finds `$HOME`, every config dir, and each CLI's absolute path in one round trip.
+const INVENTORY_SCRIPT: &str = r#"
+first_exe() { for c in "$@"; do [ -n "$c" ] && [ -x "$c" ] && { echo "$c"; return; }; done; }
+echo "home=$HOME"
+echo "claude_bin=$(first_exe "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" "$HOME/.npm-global/bin/claude" /usr/local/bin/claude /usr/bin/claude)"
+echo "codex_bin=$(first_exe $(ls -1d "$HOME"/.nvm/versions/node/*/bin/codex 2>/dev/null | sort -V -r) "$HOME/.local/bin/codex" "$HOME/.npm-global/bin/codex" "$HOME/.bun/bin/codex" /usr/local/bin/codex /usr/bin/codex)"
+echo "agy_bin=$(first_exe "$HOME/.local/bin/agy" /usr/local/bin/agy)"
+for d in "$HOME"/.claude "$HOME"/.claude-* "$HOME"/.claude_*; do [ -d "$d" ] && echo "claude_dir=$d"; done
+for d in "$HOME"/.codex "$HOME"/.codex-* "$HOME"/.codex_*; do [ -d "$d" ] && echo "codex_dir=$d"; done
+for d in "$HOME"/.gemini/antigravity-cli "$HOME"/.gemini/antigravity; do [ -d "$d/conversations" ] && echo "agy_dir=$d"; done
+exit 0
+"#;
+
+#[derive(Debug, Default, PartialEq)]
+struct DistroInventory {
+    home: String,
+    claude_bin: Option<String>,
+    codex_bin: Option<String>,
+    agy_bin: Option<String>,
+    claude_dirs: Vec<String>,
+    codex_dirs: Vec<String>,
+    agy_dirs: Vec<String>,
+}
+
+fn parse_inventory(text: &str) -> Option<DistroInventory> {
+    let mut inv = DistroInventory::default();
+    for line in text.lines() {
+        let Some((k, v)) = line.trim().split_once('=') else {
+            continue;
+        };
+        let v = v.trim().to_string();
+        if v.is_empty() {
+            continue;
+        }
+        match k {
+            "home" => inv.home = v,
+            "claude_bin" => inv.claude_bin = Some(v),
+            "codex_bin" => inv.codex_bin = Some(v),
+            "agy_bin" => inv.agy_bin = Some(v),
+            "claude_dir" => inv.claude_dirs.push(v),
+            "codex_dir" => inv.codex_dirs.push(v),
+            "agy_dir" => inv.agy_dirs.push(v),
+            _ => {}
+        }
+    }
+    (!inv.home.is_empty()).then_some(inv)
+}
+
+/// `WSL Ubuntu` or `WSL Ubuntu · work` for `~/.claude-work`.
+fn label(distro: &str, dir: &str, base: &str) -> String {
+    let name = dir.rsplit('/').next().unwrap_or(dir);
+    let suffix = name
+        .strip_prefix(base)
+        .unwrap_or("")
+        .trim_start_matches(['-', '_']);
+    if suffix.is_empty() {
+        format!("WSL {distro}")
+    } else {
+        format!("WSL {distro} · {suffix}")
+    }
+}
+
 pub fn discover(inv: &mut Inventory) {
     let Some(running) = wsl_text(&["-l", "--running", "-q"]).map(|s| names(&s)) else {
         return;
     };
     for distro in running {
-        let Some(home) = wsl_text(&["-d", &distro, "--exec", "sh", "-c", "printf %s \"$HOME\""])
+        let Some(d) = wsl_text(&["-d", &distro, "--exec", "sh", "-c", INVENTORY_SCRIPT])
+            .and_then(|t| parse_inventory(&t))
         else {
             continue;
         };
-        let home = home.trim().to_string();
-        let unc = PathBuf::from(format!(
-            r"\\wsl.localhost\{distro}{}",
-            home.replace('/', "\\")
-        ));
-        let Ok(rd) = std::fs::read_dir(&unc) else {
-            continue;
-        };
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().to_string();
-            let path = e.path();
-            let (provider, base) = if name == ".claude" || name.starts_with(".claude-") {
-                (Provider::Claude, ".claude")
-            } else if name == ".codex" || name.starts_with(".codex-") {
-                (Provider::Codex, ".codex")
-            } else {
-                continue;
-            };
-            if !path.is_dir() {
-                continue;
-            }
-            let suffix = name
-                .strip_prefix(base)
-                .unwrap_or("")
-                .trim_start_matches('-');
-            let label = if suffix.is_empty() {
-                format!("WSL {distro}")
-            } else {
-                format!("WSL {distro} · {suffix}")
-            };
-            let linux_home = format!("{home}/{name}");
-            let logged_in = match provider {
-                Provider::Claude => {
-                    path.join(".credentials.json").exists()
-                        && (path.join(".claude.json").exists() || unc.join(".claude.json").exists())
-                }
-                _ => path.join("auth.json").exists(),
-            };
-            match provider {
-                Provider::Claude if path.join("projects").is_dir() => inv
-                    .claude_dirs
-                    .push((path.clone(), format!("Claude {label}"))),
-                Provider::Codex if path.join("sessions").is_dir() => inv
-                    .codex_homes
-                    .push((path.clone(), format!("Codex {label}"))),
-                _ => {}
-            }
-            if !logged_in {
-                continue;
-            }
-            inv.instances.push(Instance {
-                id: format!("{}-wsl:{distro}:{linux_home}", provider.id()),
-                provider,
-                kind: InstanceKind::Wsl,
-                label,
-                home: path,
-                bin: None,
-                launcher: Some(launcher(&distro)),
-                running: true,
-                problem: None,
-                wsl: Some(WslTarget {
-                    distro: distro.clone(),
-                    home: linux_home,
-                }),
-            });
+        add_distro(inv, &distro, &d);
+    }
+}
+
+fn add_distro(inv: &mut Inventory, distro: &str, d: &DistroInventory) {
+    let target = |home: &str| WslTarget {
+        distro: distro.to_string(),
+        home: home.to_string(),
+    };
+    for dir in &d.claude_dirs {
+        let path = unc(distro, dir);
+        let label = label(distro, dir, ".claude");
+        if path.join("projects").is_dir() {
+            inv.claude_dirs
+                .push((path.clone(), format!("Claude {label}")));
         }
+        // The default dir keeps its account in `$HOME/.claude.json`, custom ones inside.
+        let signed_in = path.join(".credentials.json").exists()
+            && crate::discovery::claude_json_paths(&path)
+                .iter()
+                .any(|p| p.exists());
+        if !signed_in {
+            continue;
+        }
+        inv.instances.push(Instance {
+            id: format!("claude-wsl:{distro}:{dir}"),
+            provider: Provider::Claude,
+            kind: InstanceKind::Wsl,
+            label,
+            home: path,
+            bin: d.claude_bin.as_ref().map(PathBuf::from),
+            launcher: Some(launcher(distro)),
+            running: d.claude_bin.is_some(),
+            problem: d
+                .claude_bin
+                .is_none()
+                .then(|| format!("claude CLI not found in {distro}")),
+            wsl: Some(target(dir)),
+        });
+    }
+    for dir in &d.codex_dirs {
+        let path = unc(distro, dir);
+        let label = label(distro, dir, ".codex");
+        if path.join("sessions").is_dir() {
+            inv.codex_homes
+                .push((path.clone(), format!("Codex {label}")));
+        }
+        if !path.join("auth.json").is_file() {
+            continue;
+        }
+        inv.instances.push(Instance {
+            id: format!("codex-wsl:{distro}:{dir}"),
+            provider: Provider::Codex,
+            kind: InstanceKind::Wsl,
+            label,
+            home: path,
+            bin: d.codex_bin.as_ref().map(PathBuf::from),
+            launcher: Some(launcher(distro)),
+            running: d.codex_bin.is_some(),
+            problem: d
+                .codex_bin
+                .is_none()
+                .then(|| format!("codex CLI not found in {distro}")),
+            wsl: Some(target(dir)),
+        });
+    }
+    for dir in &d.agy_dirs {
+        inv.agy_conversations.push((
+            unc(distro, &format!("{dir}/conversations")),
+            format!("Antigravity WSL {distro}"),
+        ));
+    }
+    if let Some(bin) = &d.agy_bin {
+        let home = d
+            .agy_dirs
+            .first()
+            .cloned()
+            .unwrap_or_else(|| format!("{}/.gemini/antigravity-cli", d.home));
+        inv.instances.push(Instance {
+            id: format!("agy-wsl:{distro}"),
+            provider: Provider::Antigravity,
+            kind: InstanceKind::Wsl,
+            label: format!("WSL {distro}"),
+            home: unc(distro, &home),
+            bin: Some(PathBuf::from(bin)),
+            launcher: Some(launcher(distro)),
+            running: true,
+            problem: None,
+            wsl: Some(target(&home)),
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unc_paths() {
+        assert_eq!(
+            unc("Ubuntu", "/home/me/.claude"),
+            PathBuf::from(r"\\wsl.localhost\Ubuntu\home\me\.claude")
+        );
+    }
+
+    #[test]
+    fn inventory_lines() {
+        let text = "home=/home/me\nclaude_bin=/home/me/.local/bin/claude\ncodex_bin=\n\
+                    claude_dir=/home/me/.claude\nclaude_dir=/home/me/.claude-work\n\
+                    agy_dir=/home/me/.gemini/antigravity-cli\n";
+        let inv = parse_inventory(text).unwrap();
+        assert_eq!(inv.home, "/home/me");
+        assert_eq!(
+            inv.claude_bin.as_deref(),
+            Some("/home/me/.local/bin/claude")
+        );
+        assert_eq!(inv.codex_bin, None);
+        assert_eq!(inv.claude_dirs.len(), 2);
+        assert_eq!(inv.agy_dirs, ["/home/me/.gemini/antigravity-cli"]);
+        assert!(parse_inventory("claude_bin=/x\n").is_none());
+    }
+
+    #[test]
+    fn labels() {
+        assert_eq!(label("Ubuntu", "/home/me/.claude", ".claude"), "WSL Ubuntu");
+        assert_eq!(
+            label("Ubuntu", "/home/me/.codex-work", ".codex"),
+            "WSL Ubuntu · work"
+        );
     }
 }
