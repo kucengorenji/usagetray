@@ -33,7 +33,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use crate::anim::{smoothstep, Fade, Spring};
+use crate::anim::{smoothstep, Fade, Feel, Spring};
 use crate::gfx::{
     v2, Canvas, Color, Device, Factories, Offscreen, Rect, ShadowSprite, Surface, TextCache,
 };
@@ -143,6 +143,13 @@ impl Geo {
     fn x(&self) -> f32 {
         (self.win_w - self.w) / 2.0
     }
+    /// Where the open page is drawn: scaled to fit the shape's width while it grows, and
+    /// lifted slightly while it fades. Returns (x, y, scale) in window DIPs.
+    fn content(&self) -> (f32, f32, f32) {
+        let s = (self.w / OPEN_W).min(1.0);
+        let x = self.x() + (self.w - OPEN_W * s) / 2.0;
+        (x, -10.0 * (1.0 - self.open_a), s)
+    }
     fn ear(&self) -> f32 {
         (self.r * 0.55).clamp(3.0, 12.0)
     }
@@ -207,14 +214,22 @@ fn shape(
 }
 
 /// Draws the whole notch for one frame and returns its click targets in window DIPs.
+/// Prepared images a frame draws instead of re-rendering: the shadow sprite, the open page
+/// while the shape moves, and the page being switched away from (with its fade and height).
+#[derive(Default)]
+struct Layers<'a> {
+    shadow: Option<&'a ShadowSprite>,
+    cached: Option<&'a ID2D1Bitmap>,
+    outgoing: Option<(&'a ID2D1Bitmap, f32, f32)>,
+}
+
 fn compose(
     c: &mut Canvas,
     g: &Geo,
     v: &View,
     peek: Option<&Peek>,
     tone: Color,
-    shadow: Option<&ShadowSprite>,
-    cached: Option<&ID2D1Bitmap>,
+    layers: Layers,
 ) -> Vec<Hit> {
     let mut hits = Vec::new();
     let x0 = g.x();
@@ -223,7 +238,7 @@ fn compose(
         return hits;
     };
     let base = c.opacity;
-    if let Some(sp) = shadow {
+    if let Some(sp) = layers.shadow {
         // The top corners sit above the screen edge, so the shadow's rounded top is hidden.
         let r = Rect::new(x0, -g.r, g.w, g.h + g.r);
         c.sprite_shadow(sp, r, 0.55 * g.lift, 6.0);
@@ -248,9 +263,10 @@ fn compose(
     // Content is inset from the sides, so a rectangular clip is enough while it reveals.
     c.clip(Rect::new(x0, 0.0, g.w, g.h));
     if g.closed_a > 0.01 && !g.minimal {
+        // Closed content keeps its own size and place and fades out there.
         c.opacity = base * g.closed_a;
-        c.translate(x0, 0.0);
-        paint::collapsed(c, v, g.w, g.h);
+        c.translate(x0 + (g.w - CLOSED.0) / 2.0, 0.0);
+        paint::collapsed(c, v, CLOSED.0, CLOSED.1);
     }
     if let (Some(p), true) = (peek, g.peek_a > 0.01) {
         c.opacity = base * g.peek_a;
@@ -258,19 +274,31 @@ fn compose(
         paint::peek(c, v, p, PEEK.0, PEEK.1);
     }
     if g.open_a > 0.01 {
-        let ox = x0 + (g.w - OPEN_W) / 2.0;
-        c.opacity = base * g.open_a;
-        c.translate(ox, 0.0);
+        let (ox, dy, sc) = g.content();
+        c.transform(sc, ox, dy);
         let mut local = Vec::new();
-        match cached {
+        // Switching pages crossfades the previous page out over the new one.
+        let incoming = match layers.outgoing {
+            Some((bmp, a, h)) => {
+                c.opacity = base * g.open_a * a;
+                c.image(bmp, Rect::new(0.0, 0.0, OPEN_W, h));
+                1.0 - a
+            }
+            None => 1.0,
+        };
+        c.opacity = base * g.open_a * incoming;
+        match layers.cached {
             Some(bmp) => c.image(bmp, Rect::new(0.0, 0.0, OPEN_W, g.open_h)),
             None => {
                 paint::expanded(c, v, &mut local, OPEN_W, g.open_h);
             }
         }
+        // The page bar rides the shape's bottom edge while the height animates.
+        c.opacity = base * g.open_a;
+        paint::footer(c, v, &mut local, OPEN_W, (g.h - dy) / sc);
         if g.open_a > 0.5 {
             hits.extend(local.into_iter().map(|mut h| {
-                h.r.x += ox;
+                h.r = Rect::new(ox + h.r.x * sc, dy + h.r.y * sc, h.r.w * sc, h.r.h * sc);
                 h
             }));
         }
@@ -279,6 +307,45 @@ fn compose(
     c.opacity = base;
     c.unclip();
     hits
+}
+
+/// The notch's shape and fades for reveal `rv` (closed 0 → open 1) and peek `pv`, with the
+/// open notch `height` tall now and laid out for `open_h`.
+fn geo_for(
+    closed: (f32, f32, f32),
+    rv: f32,
+    pv: f32,
+    height: f32,
+    open_h: f32,
+    win_w: f32,
+    minimal: bool,
+) -> Geo {
+    let c = closed;
+    // Width leads height a little, so the notch spreads before it drops.
+    let lead = |t: f32| {
+        if t < 1.0 {
+            1.0 - (1.0 - t.max(0.0)).powf(1.35)
+        } else {
+            t
+        }
+    };
+    let w = c.0 + lead(rv) * (OPEN_W - c.0) + lead(pv) * (PEEK.0 - c.0);
+    let h = c.1 + rv * (height - c.1) + pv * (PEEK.1 - c.1);
+    let r = c.2 + rv.clamp(0.0, 1.0) * (OPEN_R - c.2) + pv.clamp(0.0, 1.0) * (PEEK.2 - c.2);
+    Geo {
+        win_w,
+        w: w.clamp(c.0, win_w - 4.0),
+        h: h.max(c.1),
+        r,
+        // Closed content leaves early in an open and returns late in a close; open content
+        // does the reverse, so the two never overlap.
+        closed_a: 1.0 - smoothstep(0.0, 0.3, rv.max(pv)),
+        peek_a: smoothstep(0.55, 1.0, pv),
+        open_a: smoothstep(0.55, 1.0, rv),
+        lift: smoothstep(0.0, 1.0, rv.max(pv * 0.6)),
+        open_h,
+        minimal,
+    }
 }
 
 struct Monitor {
@@ -333,11 +400,17 @@ struct App {
     mon: Monitor,
     win_dip: (f32, f32),
     mode: Mode,
-    w: Spring,
-    h: Spring,
-    r: Spring,
-    open_fade: Fade,
-    peek_fade: Fade,
+    /// 0 closed → 1 open. Size, fades and shadow all follow it, so they move as one.
+    reveal: Spring,
+    /// 0 → 1 while a limit alert drops out of the notch.
+    peek_reveal: Spring,
+    /// Height of the open notch; animates when the page or its content changes.
+    height: Spring,
+    /// The page being switched away from, fading out: image, fade, its height.
+    outgoing: Option<(ID2D1Bitmap1, Fade, f32)>,
+    /// Whether the previous frame asked for another one (the first frame of a motion
+    /// steps one frame's time, not the time since the last motion ended).
+    in_motion: bool,
     page: Page,
     scroll: f32,
     content_h: f32,
@@ -471,76 +544,47 @@ impl App {
         natural.clamp(180.0, self.max_open_h())
     }
 
-    /// Point the springs at the current mode's size.
+    /// Point the springs at the current mode.
     fn retarget(&mut self, jump: bool) {
-        let (w, h, r) = match self.mode {
-            Mode::Closed => self.closed_size(),
-            Mode::Peek => PEEK,
-            Mode::Open { .. } => {
-                self.open_h = self.measure_open();
-                let area = self.open_h - paint::HEADER_H - paint::FOOTER_H;
-                self.scroll = self.scroll.clamp(0.0, (self.content_h - area).max(0.0));
-                (OPEN_W, self.open_h, OPEN_R)
-            }
-        };
-        let w = w.min(self.win_dip.0 - 2.0 * MARGIN);
-        if jump || self.reduced_motion {
-            self.w.jump(w);
-            self.h.jump(h);
-            self.r.jump(r);
-        } else {
-            self.w.set(w);
-            self.h.set(h);
-            self.r.set(r);
+        let open = matches!(self.mode, Mode::Open { .. });
+        if open {
+            self.open_h = self.measure_open();
+            let area = self.open_h - paint::HEADER_H - paint::FOOTER_H;
+            self.scroll = self.scroll.clamp(0.0, (self.content_h - area).max(0.0));
         }
-        self.open_fade.target = if matches!(self.mode, Mode::Open { .. }) {
-            1.0
-        } else {
-            0.0
-        };
-        self.peek_fade.target = if self.mode == Mode::Peek { 1.0 } else { 0.0 };
+        let rv = if open { 1.0 } else { 0.0 };
+        let pv = if self.mode == Mode::Peek { 1.0 } else { 0.0 };
         if jump || self.reduced_motion {
-            self.open_fade.value = self.open_fade.target;
-            self.peek_fade.value = self.peek_fade.target;
+            self.reveal.jump(rv);
+            self.peek_reveal.jump(pv);
+            self.height.jump(self.open_h);
+            self.outgoing = None;
+        } else {
+            let feel = |s: &Spring, t: f32| if t > s.value { Feel::OPEN } else { Feel::CLOSE };
+            self.reveal.set(rv, feel(&self.reveal, rv));
+            self.peek_reveal.set(pv, feel(&self.peek_reveal, pv));
+            if open {
+                // Opening grows straight to the right height; once open, height eases.
+                if self.reveal.value < 0.05 {
+                    self.height.jump(self.open_h);
+                } else {
+                    self.height.set(self.open_h, Feel::RESIZE);
+                }
+            }
         }
         self.request_frame();
     }
 
     fn geo(&self) -> Geo {
-        let closed = self.closed_size();
-        let w = self.w.value;
-        let h = self.h.value;
-        let open_progress = ((h - closed.1) / (self.open_h - closed.1).max(1.0)).clamp(0.0, 1.0);
-        let peek_progress = ((h - closed.1) / (PEEK.1 - closed.1)).clamp(0.0, 1.0);
-        let closed_a = if self.mode == Mode::Closed {
-            1.0 - smoothstep(0.0, 18.0, (h - closed.1).abs() + (w - closed.0).abs() * 0.2)
-        } else {
-            1.0 - smoothstep(0.0, 0.25, open_progress.max(peek_progress))
-        };
-        let open_a = self.open_fade.value
-            * if matches!(self.mode, Mode::Open { .. }) {
-                smoothstep(0.35, 0.85, open_progress)
-            } else {
-                1.0
-            };
-        let peek_a = self.peek_fade.value
-            * if self.mode == Mode::Peek {
-                smoothstep(0.5, 0.95, peek_progress)
-            } else {
-                1.0
-            };
-        Geo {
-            win_w: self.win_dip.0,
-            w,
-            h,
-            r: self.r.value,
-            closed_a,
-            peek_a,
-            open_a,
-            lift: smoothstep(0.0, 1.0, open_progress.max(peek_progress * 0.6)),
-            open_h: self.open_h,
-            minimal: self.prefs.minimal,
-        }
+        geo_for(
+            self.closed_size(),
+            self.reveal.value,
+            self.peek_reveal.value,
+            self.height.value,
+            self.open_h,
+            self.win_dip.0,
+            self.prefs.minimal,
+        )
     }
 
     fn tone(&self) -> Color {
@@ -552,9 +596,8 @@ impl App {
     }
 
     fn animating(&self) -> bool {
-        !(self.w.settled() && self.h.settled() && self.r.settled())
-            || !self.open_fade.settled()
-            || !self.peek_fade.settled()
+        !(self.reveal.settled() && self.peek_reveal.settled() && self.height.settled())
+            || self.outgoing.is_some()
             || self.state.refreshing
             || (matches!(self.mode, Mode::Open { .. })
                 && self.state.accounts.iter().any(|a| a.syncing))
@@ -570,14 +613,28 @@ impl App {
     fn frame(&mut self) {
         self.frame_pending = false;
         let now = Instant::now();
-        let dt = (now - self.last_frame).as_secs_f32().min(1.0 / 20.0);
+        let dt = if self.in_motion {
+            (now - self.last_frame).as_secs_f32().min(1.0 / 20.0)
+        } else {
+            1.0 / 60.0
+        };
         self.last_frame = now;
-        for s in [&mut self.w, &mut self.h, &mut self.r] {
+        for s in [&mut self.reveal, &mut self.peek_reveal, &mut self.height] {
             s.step(dt);
         }
-        self.open_fade.step(dt);
-        self.peek_fade.step(dt);
-        if self.mode == Mode::Closed && self.peek_fade.value == 0.0 {
+        if let Some((_, fade, _)) = &mut self.outgoing {
+            fade.step(dt);
+            if fade.settled() {
+                self.outgoing = None;
+            }
+        }
+        if self.mode == Mode::Closed && self.reveal.value == 0.0 {
+            // Back to the first page only once the close has finished, so nothing on
+            // screen changes while it shrinks.
+            self.page = Page::Overview;
+            self.scroll = 0.0;
+        }
+        if self.mode == Mode::Closed && self.peek_reveal.value == 0.0 {
             self.peek = None;
         }
         let t0 = Instant::now();
@@ -586,7 +643,8 @@ impl App {
         self.update_region();
         let st = &mut self.frame_stats;
         *st = (st.0 + 1, st.1 + ms, st.2.max(ms));
-        if self.animating() && !self.hidden {
+        self.in_motion = self.animating() && !self.hidden;
+        if self.in_motion {
             // Pace to the compositor: a composition swap chain does not block on vsync.
             unsafe {
                 let _ = DwmFlush();
@@ -619,16 +677,17 @@ impl App {
         }
         // While the shape moves, the open page is a still image: draw it once and blit it,
         // so an animation frame costs the same however much the page shows.
-        let moving = !(self.w.settled() && self.h.settled()) || !self.open_fade.settled();
+        let moving = !(self.reveal.settled() && self.height.settled()) || self.outgoing.is_some();
         if !(moving && g.open_a > 0.01) {
             self.content_cache = None;
         }
         let mut cache = self.content_cache.take();
         let result: Result<Vec<Hit>> = (|| {
             let v = View {
-                mouse: self
-                    .mouse
-                    .map(|(x, y)| (x - (g.x() + (g.w - OPEN_W) / 2.0), y)),
+                mouse: self.mouse.map(|(x, y)| {
+                    let (ox, dy, sc) = g.content();
+                    ((x - ox) / sc, (y - dy) / sc)
+                }),
                 ..self.view()
             };
             let dc = self.surface.dc.clone();
@@ -655,6 +714,10 @@ impl App {
                 Some((b, _)) => Some(b.cast()?),
                 None => None,
             };
+            let out: Option<(ID2D1Bitmap, f32, f32)> = match &self.outgoing {
+                Some((b, fade, h)) => Some((b.cast()?, smoothstep(0.0, 1.0, fade.value), *h)),
+                None => None,
+            };
             let mut c = Canvas::new(&dc, &self.f, &mut text, false)?;
             unsafe { dc.BeginDraw() };
             c.clear(Color(0.0, 0.0, 0.0, 0.0));
@@ -664,8 +727,11 @@ impl App {
                 &v,
                 self.peek.as_ref(),
                 tone,
-                self.shadow.as_ref(),
-                cached.as_ref(),
+                Layers {
+                    shadow: self.shadow.as_ref(),
+                    cached: cached.as_ref(),
+                    outgoing: out.as_ref().map(|(b, a, h)| (b, *a, *h)),
+                },
             );
             unsafe { dc.EndDraw(None, None)? };
             Ok(hits)
@@ -727,7 +793,7 @@ impl App {
         );
         unsafe {
             let rgn = CreateRoundRectRgn(x0, -rr, x1 + 1, y1 + 1, rr, rr);
-            SetWindowRgn(self.hwnd, Some(rgn), true);
+            SetWindowRgn(self.hwnd, Some(rgn), false);
         }
     }
 
@@ -805,8 +871,6 @@ impl App {
         self.mode = Mode::Closed;
         self.closed_at = Instant::now();
         self.pressed = None;
-        self.page = Page::Overview;
-        self.scroll = 0.0;
         self.core.set_focused(false);
         unsafe {
             let _ = KillTimer(Some(self.hwnd), T_CLOSE);
@@ -830,6 +894,26 @@ impl App {
     }
 
     fn set_page(&mut self, p: Page) {
+        if self.page != p && matches!(self.mode, Mode::Open { .. }) && self.reveal.value > 0.5 {
+            // Keep a picture of the page being left, to fade it out over the new one.
+            let mut text = std::mem::take(&mut self.text);
+            let still = View {
+                mouse: None,
+                ..self.view()
+            };
+            let h = self.open_h;
+            let shot = self.surface.render_to_bitmap((OPEN_W, h), |dc| {
+                let mut c = Canvas::new(dc, &self.f, &mut text, false)?;
+                paint::expanded(&mut c, &still, &mut Vec::new(), OPEN_W, h);
+                Ok(())
+            });
+            self.text = text;
+            if let Ok(bmp) = shot {
+                let mut fade = Fade::new(1.0, 1.0 / 0.18);
+                fade.target = 0.0;
+                self.outgoing = Some((bmp, fade, h));
+            }
+        }
         if self.page != p {
             self.page = p;
             self.scroll = 0.0;
@@ -1484,7 +1568,6 @@ fn run(args: Args) -> Result<()> {
         let logos = crate::logos::bitmaps(&surface.dc, &logo_src);
         let state = rx.borrow_and_update().clone();
         let prefs = Prefs::load(core.data_dir());
-        let closed = if prefs.minimal { MINIMAL } else { CLOSED };
         let mut app = App {
             hwnd,
             f,
@@ -1503,11 +1586,11 @@ fn run(args: Args) -> Result<()> {
             mon,
             win_dip: (OPEN_W + 2.0 * MARGIN, 400.0),
             mode: Mode::Closed,
-            w: Spring::new(closed.0),
-            h: Spring::new(closed.1),
-            r: Spring::new(closed.2),
-            open_fade: Fade::new(0.0, 7.0),
-            peek_fade: Fade::new(0.0, 6.0),
+            reveal: Spring::unit(0.0),
+            peek_reveal: Spring::unit(0.0),
+            height: Spring::dips(300.0),
+            outgoing: None,
+            in_motion: false,
             page: Page::Overview,
             scroll: 0.0,
             content_h: 0.0,
@@ -1601,15 +1684,45 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
     let usage = core.usage_report("7d", "model", state.settings.cost_mode);
     for scale in [1.0f32, 1.5] {
         let mut text = TextCache::new();
-        let scenes: Vec<(&str, Mode, Page)> = vec![
-            ("closed", Mode::Closed, Page::Overview),
-            ("peek", Mode::Peek, Page::Overview),
-            ("overview", Mode::Open { pinned: true }, Page::Overview),
-            ("accounts", Mode::Open { pinned: true }, Page::Accounts),
-            ("usage", Mode::Open { pinned: true }, Page::Usage),
-            ("settings", Mode::Open { pinned: true }, Page::Settings),
+        struct Scene {
+            name: &'static str,
+            page: Page,
+            reveal: f32,
+            peek: f32,
+            /// Cap on the open height, to show scrolling.
+            max_h: f32,
+            scroll: f32,
+            /// Pointer over the page bar.
+            footer_hover: bool,
+        }
+        let scene = |name, page, reveal, peek| Scene {
+            name,
+            page,
+            reveal,
+            peek,
+            max_h: 900.0,
+            scroll: 0.0,
+            footer_hover: false,
+        };
+        let scenes = vec![
+            scene("closed", Page::Overview, 0.0, 0.0),
+            scene("peek", Page::Overview, 0.0, 1.0),
+            // The open motion as a filmstrip.
+            scene("opening-25", Page::Overview, 0.25, 0.0),
+            scene("opening-50", Page::Overview, 0.5, 0.0),
+            scene("opening-75", Page::Overview, 0.75, 0.0),
+            scene("overview", Page::Overview, 1.0, 0.0),
+            scene("accounts", Page::Accounts, 1.0, 0.0),
+            scene("usage", Page::Usage, 1.0, 0.0),
+            scene("settings", Page::Settings, 1.0, 0.0),
+            Scene {
+                max_h: 600.0,
+                scroll: 180.0,
+                footer_hover: true,
+                ..scene("accounts-scrolled", Page::Accounts, 1.0, 0.0)
+            },
         ];
-        for (name, mode, page) in scenes {
+        for sc in scenes {
             let win_w = OPEN_W + 2.0 * MARGIN + 220.0;
             // Measure the open height first.
             let probe = Offscreen::new(&f, (8, 8), 96.0)?;
@@ -1639,37 +1752,22 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
             }
             let open_h = {
                 let mut c = Canvas::new(&probe.dc, &f, &mut text, true)?;
-                paint::expanded_height(&mut c, &view(&state, page, &usage, &prefs, &logos), OPEN_W)
-                    .min(900.0)
+                paint::expanded_height(
+                    &mut c,
+                    &view(&state, sc.page, &usage, &prefs, &logos),
+                    OPEN_W,
+                )
+                .min(sc.max_h)
             };
-            let (w, h, r) = match mode {
-                Mode::Closed => CLOSED,
-                Mode::Peek => PEEK,
-                Mode::Open { .. } => (OPEN_W, open_h, OPEN_R),
-            };
-            let canvas_h = h + MARGIN + 60.0;
+            let g = geo_for(CLOSED, sc.reveal, sc.peek, open_h, open_h, win_w, false);
+            let canvas_h = g.h.max(open_h * sc.reveal) + MARGIN + 60.0;
             let px = (
                 (win_w * scale).ceil() as u32,
                 (canvas_h * scale).ceil() as u32,
             );
             let off = Offscreen::new(&f, px, 96.0 * scale)?;
             let logos = crate::logos::bitmaps(&off.dc, &logo_src);
-            let g = Geo {
-                win_w,
-                w,
-                h,
-                r,
-                closed_a: if mode == Mode::Closed { 1.0 } else { 0.0 },
-                peek_a: if mode == Mode::Peek { 1.0 } else { 0.0 },
-                open_a: if matches!(mode, Mode::Open { .. }) {
-                    1.0
-                } else {
-                    0.0
-                },
-                lift: if mode == Mode::Closed { 0.0 } else { 1.0 },
-                open_h: h,
-                minimal: false,
-            };
+            let (name, page) = (sc.name, sc.page);
             let peek = Peek::from_notification("Claude work", "5-hour limit 82% used");
             let sp = ShadowSprite::new(&off.dc, &f, &mut text, OPEN_R, 26.0).ok();
             {
@@ -1684,11 +1782,19 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
                 compose(
                     &mut c,
                     &g,
-                    &view(&state, page, &usage, &prefs, &logos),
+                    &View {
+                        scroll: sc.scroll,
+                        mouse: sc
+                            .footer_hover
+                            .then_some((OPEN_W / 2.0 - 20.0, g.h - paint::FOOTER_H / 2.0 - 2.0)),
+                        ..view(&state, page, &usage, &prefs, &logos)
+                    },
                     Some(&peek),
                     tone,
-                    sp.as_ref(),
-                    None,
+                    Layers {
+                        shadow: sp.as_ref(),
+                        ..Default::default()
+                    },
                 );
                 unsafe { off.dc.EndDraw(None, None)? };
             }

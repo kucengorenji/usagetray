@@ -508,6 +508,8 @@ pub fn expanded_height(c: &mut Canvas, v: &View, w: f32) -> f32 {
     HEADER_H + content + FOOTER_H + 6.0
 }
 
+/// Header and page of the open notch, laid out for height `h`; the footer is drawn
+/// separately (see `footer`) so it can ride the bottom edge while the height animates.
 /// Returns the content height of the current page (for scrolling).
 pub fn expanded(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32, h: f32) -> f32 {
     header(c, v, hits, w);
@@ -516,18 +518,21 @@ pub fn expanded(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32, h: f32) -
     let content = page(c, v, hits, w, area.y - v.scroll);
     c.unclip();
     // Hits scrolled out of view must not fire.
-    hits.retain(|hit| hit.r.y >= area.y - 1.0 || hit.r.bottom() <= area.y);
+    hits.retain(|hit| {
+        hit.r.y >= area.y - 1.0 && hit.r.y < area.bottom() || hit.r.bottom() <= area.y
+    });
+    // Content scrolled under the header fades out instead of being cut.
+    if v.scroll > 0.5 {
+        let faded = std::mem::replace(&mut c.opacity, 1.0);
+        c.fill_vgradient(Rect::new(0.0, area.y, w, 14.0), BG, BG.alpha(0.0));
+        c.opacity = faded;
+    }
     if content > area.h + 1.0 {
         let frac = area.h / content;
         let th = (area.h * frac).max(24.0);
         let ty = area.y + (area.h - th) * (v.scroll / (content - area.h)).clamp(0.0, 1.0);
         c.fill_rrect(Rect::new(w - 6.0, ty, 3.0, th), 1.5, Color::white(0.22));
-        // Fade the cut edge so it reads as "more below".
-        if v.scroll < content - area.h - 1.0 {
-            c.fill_rect(Rect::new(PAD, area.bottom() - 1.0, w - 2.0 * PAD, 1.0), SEP);
-        }
     }
-    footer(c, v, hits, w, h);
     content
 }
 
@@ -649,56 +654,88 @@ fn header(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32) {
     }
 }
 
-fn footer(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32, h: f32) {
+/// The page bar along the bottom edge `h`. It has its own background, with a fade above
+/// it, so scrolled content passes under it instead of overlapping the dots.
+pub fn footer(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32, h: f32) {
+    let top = h - FOOTER_H - 2.0;
+    // Painted opaque even while the notch fades: it sits on the black body, so it can
+    // only hide what scrolls beneath, never show as a band.
+    let faded = std::mem::replace(&mut c.opacity, 1.0);
+    c.fill_vgradient(Rect::new(0.0, top - 18.0, w, 18.0), BG.alpha(0.0), BG);
+    c.fill_rect(Rect::new(0.0, top, w, h - top), BG);
+    c.opacity = faded;
     let cy = h - FOOTER_H / 2.0 - 2.0;
-    let band = Rect::new(PAD, h - FOOTER_H - 2.0, w - 2.0 * PAD, FOOTER_H);
+    let band = Rect::new(PAD, top, w - 2.0 * PAD, FOOTER_H);
     let idx = v.page.index();
     let n = Page::ALL.len();
-    // Hovering the dots turns them into labelled page icons.
-    let icons_w = n as f32 * 30.0 + (n - 1) as f32 * 4.0;
-    let icons = Rect::new(
-        w / 2.0 - icons_w / 2.0 - 8.0,
-        cy - 13.0,
-        icons_w + 16.0,
-        26.0,
-    );
-    if v.over(icons) {
-        let mut x = icons.x + 8.0;
+    // Hovering the dots turns them into page icons; the one under the pointer (or the
+    // current one) widens to show its name, inside the bar.
+    let icon_font = Font::icons(12.0);
+    let name_font = Font::text(11.5);
+    let base = Rect::new(w / 2.0 - 90.0, cy - 13.0, 180.0, 26.0);
+    let showing = v
+        .mouse
+        .is_some_and(|(x, y)| y >= base.y - 2.0 && y < h && (x - w / 2.0).abs() < 130.0);
+    if showing {
+        // The bar's hover region goes first: later hits win, and the pills sit on top.
+        hits.push(Hit {
+            r: Rect::new(w / 2.0 - 130.0, base.y - 2.0, 260.0, h - base.y + 2.0),
+            action: Action::Hover,
+        });
+        // Which pill is named depends on the layout it changes, so settle it in two passes.
+        let label_of = |c: &mut Canvas, i: usize| c.measure(Page::ALL[i].name(), name_font).0;
+        let mut widths: Vec<f32> = vec![30.0; n];
+        let pointer_x = v.mouse.map(|m| m.0).unwrap_or(-1.0);
+        let mut named = idx;
+        let total = |ws: &[f32]| ws.iter().sum::<f32>() + (n - 1) as f32 * 4.0;
+        for _ in 0..2 {
+            widths = (0..n)
+                .map(|i| {
+                    if i == named {
+                        30.0 + label_of(c, i) + 8.0
+                    } else {
+                        30.0
+                    }
+                })
+                .collect();
+            let mut x = w / 2.0 - total(&widths) / 2.0;
+            for (i, wd) in widths.iter().enumerate() {
+                if pointer_x >= x && pointer_x < x + wd {
+                    named = i;
+                }
+                x += wd + 4.0;
+            }
+        }
+        let mut x = w / 2.0 - total(&widths) / 2.0;
         for (i, p) in Page::ALL.iter().enumerate() {
-            let r = Rect::new(x, cy - 11.0, 30.0, 22.0);
+            let r = Rect::new(x, cy - 11.0, widths[i], 22.0);
             let hot = v.over(r);
             if i == idx {
-                c.fill_rrect(r, 7.0, Color::white(0.18));
+                c.fill_rrect(r, 8.0, Color::white(0.18));
             } else if hot {
-                c.fill_rrect(r, 7.0, Color::white(0.09));
+                c.fill_rrect(r, 8.0, Color::white(0.09));
             }
-            c.text(
-                p.icon(),
-                Font::icons(12.0),
-                r.x,
-                r.cy(),
-                r.w,
-                if i == idx || hot { TEXT } else { TEXT2 },
-                Align::Center,
-            );
-            if hot {
+            let col = if i == idx || hot { TEXT } else { TEXT2 };
+            c.text(p.icon(), icon_font, r.x, r.cy(), 30.0, col, Align::Center);
+            if i == named {
                 c.text(
                     p.name(),
-                    Font::text(10.5),
-                    r.cx() - 50.0,
-                    r.y - 10.0,
-                    100.0,
-                    TEXT2,
-                    Align::Center,
+                    name_font,
+                    r.x + 28.0,
+                    r.cy(),
+                    r.w - 32.0,
+                    col,
+                    Align::Left,
                 );
             }
             hits.push(Hit {
                 r,
                 action: Action::Page(*p),
             });
-            x += 34.0;
+            x += widths[i] + 4.0;
         }
     } else {
+        let icons = base;
         hits.push(Hit {
             r: icons,
             action: Action::Hover,
