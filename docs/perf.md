@@ -26,3 +26,17 @@ Measured on 2026-10-30, Apple Silicon Mac, release build (`lto = "fat"`, `codege
 - **Terminal app RSS (21.5 MB vs 20 MB).** This is within noise of the target.
 
 Peak RSS of `usagetray --once` shows about 350 MB in `/usr/bin/time -l`. That number includes the `claude`, `codex` and `agy` child processes it waits for. UsageTray itself stays at about 14 MB (`usagetray --usage`, no probes).
+
+## Windows notch app
+
+Measured on 2026-11-02, Windows 11, release build, 1080p at 100%, real data (2 Claude, 2 Codex, 1 Antigravity account across desktop apps and WSL, 1.2 B tokens in the last 7 days).
+
+| Metric | Measured | How |
+|---|---|---|
+| `UsageTrayNotch.exe` | 5.4 MB | file size |
+| Private memory, idle after the first refresh and token scan | 25 MB (working set 64 MB, mostly shared system DLLs) | `Get-Process` |
+| CPU while idle | 16 ms in 60 s (the periodic state publish) | `TotalProcessorTime` |
+| CPU for one open animation | about 0.2 s on WARP, 0.08 s on the GPU | demo data, second launch opens the running notch |
+| Draw time per animation frame | 0.5 ms average, 3 ms worst | `USAGETRAY_TRACE=1` |
+| Private memory with `USAGETRAY_RENDERER=gpu` | 67–73 MB | same, NVIDIA driver |
+| Refresh all accounts, Windows and WSL | about 11 s | `usagetray --once` on Windows |

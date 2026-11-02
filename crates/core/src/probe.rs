@@ -37,39 +37,59 @@ impl ProbeCmd {
         self
     }
 
-    /// Run the same command inside a WSL distro through a login shell.
-    pub fn in_wsl(self, distro: &str, bin_name: &str) -> Self {
-        let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
-        let mut script = String::new();
+    /// Run the same command inside a WSL distro, where `program` is a Linux path.
+    ///
+    /// Uses `--exec` with `env`, never a shell: `wsl.exe -- <cmd>` re-parses the line with the
+    /// user's login shell and breaks quoting. `PATH` starts with the program's own directory,
+    /// so a Node CLI installed with nvm finds its `node`.
+    pub fn in_wsl(self, distro: &str) -> Self {
+        let program = self.program.to_string_lossy().replace('\\', "/");
+        let dir = program.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+        let mut args: Vec<String> = ["-d", distro, "--cd", "~", "--exec", "env"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        for k in &self.env_remove {
+            args.push("-u".into());
+            args.push(k.clone());
+        }
+        args.push(format!(
+            "PATH={dir}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        ));
         for (k, v) in &self.env {
-            script.push_str(&format!("export {k}={}; ", q(v)));
+            args.push(format!("{k}={v}"));
         }
-        script.push_str("exec ");
-        script.push_str(bin_name);
-        for a in &self.args {
-            script.push(' ');
-            script.push_str(&q(a));
-        }
+        args.push(program);
+        args.extend(self.args);
         ProbeCmd {
             program: PathBuf::from("wsl.exe"),
-            args: vec![
-                "-d".into(),
-                distro.into(),
-                "--".into(),
-                "bash".into(),
-                "-lc".into(),
-                script,
-            ],
+            args,
             ..Default::default()
         }
     }
 }
 
-struct Guard(Option<Child>);
+/// Owns a probe's process tree. On Unix the child leads its own process group; on Windows
+/// it runs in a job object, which takes its children along and closes them with the job.
+/// Neither needs a helper process: `taskkill` from a GUI app opened a console window per
+/// probe and blocked the runtime while it ran.
+struct Guard {
+    child: Option<Child>,
+    #[cfg(windows)]
+    job: Option<job::Job>,
+}
 
 impl Guard {
+    fn new(child: Child) -> Self {
+        Guard {
+            #[cfg(windows)]
+            job: child.raw_handle().and_then(job::Job::assign),
+            child: Some(child),
+        }
+    }
+
     fn kill(&mut self) {
-        if let Some(child) = self.0.as_mut() {
+        if let Some(child) = self.child.as_mut() {
             #[cfg(unix)]
             if let Some(pid) = child.id() {
                 // SAFETY: plain syscall on a process group we created for this child.
@@ -78,14 +98,67 @@ impl Guard {
                 }
             }
             #[cfg(windows)]
-            if let Some(pid) = child.id() {
-                let _ = std::process::Command::new("taskkill")
-                    .args(["/PID", &pid.to_string(), "/T", "/F"])
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status();
+            if let Some(job) = &self.job {
+                job.terminate();
             }
             let _ = child.start_kill();
+        }
+    }
+}
+
+#[cfg(windows)]
+mod job {
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    pub struct Job(HANDLE);
+
+    // SAFETY: a job handle may be used and closed from any thread.
+    unsafe impl Send for Job {}
+    unsafe impl Sync for Job {}
+
+    impl Job {
+        /// A job that kills its processes when closed, holding `process`.
+        pub fn assign(process: std::os::windows::io::RawHandle) -> Option<Job> {
+            // SAFETY: plain Win32 calls on handles this function owns or borrows; the job
+            // handle is closed by `Drop` on every path once wrapped.
+            unsafe {
+                let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if h.is_null() {
+                    return None;
+                }
+                let job = Job(h);
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let ok = SetInformationJobObject(
+                    job.0,
+                    JobObjectExtendedLimitInformation,
+                    &info as *const _ as *const _,
+                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                ) != 0
+                    && AssignProcessToJobObject(job.0, process as HANDLE) != 0;
+                ok.then_some(job)
+            }
+        }
+
+        pub fn terminate(&self) {
+            // SAFETY: valid job handle owned by self.
+            unsafe {
+                TerminateJobObject(self.0, 1);
+            }
+        }
+    }
+
+    impl Drop for Job {
+        fn drop(&mut self) {
+            // SAFETY: closing the handle we own; KILL_ON_JOB_CLOSE ends what is left.
+            unsafe {
+                CloseHandle(self.0);
+            }
         }
     }
 }
@@ -112,10 +185,7 @@ fn command(cmd: &ProbeCmd) -> Command {
     #[cfg(unix)]
     c.process_group(0);
     #[cfg(windows)]
-    {
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        c.creation_flags(CREATE_NO_WINDOW);
-    }
+    c.creation_flags(crate::platform::CREATE_NO_WINDOW);
     c
 }
 
@@ -134,7 +204,7 @@ pub async fn jsonl_exchange(
         .stdout
         .take()
         .ok_or_else(|| anyhow::anyhow!("no stdout"))?;
-    let mut guard = Guard(Some(child));
+    let mut guard = Guard::new(child);
     if let Some(stdin) = stdin.as_mut() {
         for l in lines {
             stdin.write_all(l.as_bytes()).await?;
@@ -188,11 +258,11 @@ pub async fn run_capture(cmd: ProbeCmd, timeout: Duration) -> anyhow::Result<Str
         .stdout
         .take()
         .ok_or_else(|| anyhow::anyhow!("no stdout"))?;
-    let mut guard = Guard(Some(child));
+    let mut guard = Guard::new(child);
     let mut buf = Vec::new();
     let read = tokio::time::timeout(timeout, async {
         stdout.read_to_end(&mut buf).await?;
-        if let Some(child) = guard.0.as_mut() {
+        if let Some(child) = guard.child.as_mut() {
             child.wait().await?;
         }
         Ok::<_, std::io::Error>(())
@@ -232,16 +302,41 @@ mod tests {
         assert!(run_capture(cmd, Duration::from_millis(300)).await.is_err());
         assert!(start.elapsed() < Duration::from_secs(5));
     }
+}
+
+#[cfg(test)]
+mod wsl_tests {
+    use super::*;
 
     #[test]
-    fn wsl_wrap_quotes() {
-        let c = ProbeCmd::new("/x/claude", &["--a", "it's"])
-            .env("CLAUDE_CONFIG_DIR", "/home/u/.claude-w")
-            .in_wsl("Ubuntu", "claude");
-        assert_eq!(c.args[..5], ["-d", "Ubuntu", "--", "bash", "-lc"]);
+    fn wsl_wrap_execs_without_a_shell() {
+        let c = ProbeCmd::new(
+            "/home/u/.nvm/versions/node/v24/bin/codex",
+            &["--a", "it's", ""],
+        )
+        .env("CODEX_HOME", "/home/u/.codex-w")
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .in_wsl("Ubuntu");
+        assert_eq!(c.program, PathBuf::from("wsl.exe"));
         assert_eq!(
-            c.args[5],
-            "export CLAUDE_CONFIG_DIR='/home/u/.claude-w'; exec claude '--a' 'it'\\''s'"
+            c.args,
+            [
+                "-d",
+                "Ubuntu",
+                "--cd",
+                "~",
+                "--exec",
+                "env",
+                "-u",
+                "CLAUDE_CONFIG_DIR",
+                "PATH=/home/u/.nvm/versions/node/v24/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "CODEX_HOME=/home/u/.codex-w",
+                "/home/u/.nvm/versions/node/v24/bin/codex",
+                "--a",
+                "it's",
+                "",
+            ]
         );
+        assert!(c.env.is_empty() && c.env_remove.is_empty());
     }
 }

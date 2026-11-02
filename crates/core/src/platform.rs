@@ -162,21 +162,15 @@ pub fn claude_desktop_launcher(dir: &std::path::Path) -> Option<Launcher> {
     }
     #[cfg(windows)]
     {
-        let parent = dir.parent()?;
-        for name in ["launch.ps1", "Launch.ps1"] {
-            let p = parent.join(name);
-            if p.is_file() {
-                return Some(Launcher::Command {
-                    program: "powershell.exe".into(),
-                    args: vec![
-                        "-NoProfile".into(),
-                        "-ExecutionPolicy".into(),
-                        "Bypass".into(),
-                        "-File".into(),
-                        p.display().to_string(),
-                    ],
-                });
-            }
+        // A profile folder `ClaudeProfiles\<name>\UserData` has a Start menu shortcut or
+        // a launch script; the default profile opens the installed app.
+        if let Some(name) = profile_name(dir) {
+            let root = dir.parent()?;
+            return start_menu_shortcut(&format!("Claude ({name})"))
+                .or_else(|| powershell_script(&root.join("launch.ps1")));
+        }
+        if let Some(family) = package_family("Claude_") {
+            return Some(shell_open(&format!(r"shell:AppsFolder\{family}!Claude")));
         }
         let exe = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)?
@@ -205,14 +199,191 @@ pub fn bundled_codex() -> Option<PathBuf> {
         .map(PathBuf::from)
         .find(|p| p.is_file())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        // The Codex desktop app keeps a full `codex.exe` in the default home; take the newest.
+        let home = home_dir().join(".codex");
+        [
+            home.join(r".sandbox-bin\codex.exe"),
+            home.join(r"plugins\.plugin-appserver\codex.exe"),
+        ]
+        .into_iter()
+        .filter_map(|p| Some((std::fs::metadata(&p).ok()?.modified().ok()?, p)))
+        .max_by_key(|(t, _)| *t)
+        .map(|(_, p)| p)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         None
     }
 }
 
 pub fn agy_launcher() -> Option<Launcher> {
-    None
+    #[cfg(windows)]
+    {
+        let exe = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)?
+            .join(r"Programs\Antigravity IDE\Antigravity IDE.exe");
+        exe.is_file().then(|| Launcher::Command {
+            program: exe.display().to_string(),
+            args: vec![],
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Profile name for a desktop data dir that lives in a per-profile folder
+/// (`ClaudeProfiles\<name>\UserData` on Windows).
+pub fn profile_name(dir: &std::path::Path) -> Option<String> {
+    if !cfg!(windows) || dir.file_name()? != "UserData" {
+        return None;
+    }
+    Some(dir.parent()?.file_name()?.to_string_lossy().into_owned())
+}
+
+/// Whether a desktop app runs with this data dir. Electron helpers carry `--type=`; only the
+/// main process identifies a profile. The default profile has no `--user-data-dir` at all.
+pub fn desktop_running(dir: &std::path::Path, cmdlines: &[String]) -> bool {
+    let norm = |s: &str| {
+        let s = s.replace('"', "");
+        if cfg!(windows) {
+            s.replace('/', "\\").to_lowercase()
+        } else {
+            s
+        }
+    };
+    let wanted = norm(&format!("--user-data-dir={}", dir.display()));
+    let wanted = wanted.trim_end_matches(['\\', '/']);
+    let lines: Vec<String> = cmdlines.iter().map(|c| norm(c)).collect();
+    if lines.iter().any(|c| c.contains(wanted)) {
+        return true;
+    }
+    if cfg!(windows) && profile_name(dir).is_none() {
+        let markers = [r"\windowsapps\claude_", r"\anthropicclaude\"];
+        return lines.iter().any(|c| {
+            c.contains("claude.exe")
+                && markers.iter().any(|m| c.contains(m))
+                && !c.contains("--type=")
+                && !c.contains("--user-data-dir")
+        });
+    }
+    false
+}
+
+#[cfg(windows)]
+fn shell_open(target: &str) -> Launcher {
+    Launcher::Command {
+        program: "explorer.exe".into(),
+        args: vec![target.into()],
+    }
+}
+
+#[cfg(windows)]
+fn start_menu_shortcut(name: &str) -> Option<Launcher> {
+    let lnk = std::env::var_os("APPDATA")
+        .map(PathBuf::from)?
+        .join(r"Microsoft\Windows\Start Menu\Programs")
+        .join(format!("{name}.lnk"));
+    lnk.is_file()
+        .then(|| shell_open(&lnk.display().to_string()))
+}
+
+#[cfg(windows)]
+fn powershell_script(p: &std::path::Path) -> Option<Launcher> {
+    p.is_file().then(|| Launcher::Command {
+        program: "powershell.exe".into(),
+        args: [
+            "-NoProfile",
+            "-WindowStyle",
+            "Hidden",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+        ]
+        .into_iter()
+        .map(String::from)
+        .chain([p.display().to_string()])
+        .collect(),
+    })
+}
+
+/// `Claude_pzs8sxrjxfjjc` from the app execution alias folder of an MSIX package.
+#[cfg(windows)]
+fn package_family(prefix: &str) -> Option<String> {
+    let aliases = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)?
+        .join(r"Microsoft\WindowsApps");
+    std::fs::read_dir(aliases)
+        .ok()?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .find(|n| n.starts_with(prefix))
+}
+
+/// Codex desktop profiles made by a `Codex - <Name>` launcher:
+/// `Documents\Codex\Profiles\<Name>\{codex-home,user-data}`.
+#[cfg(windows)]
+fn codex_profiles(inv: &mut Inventory) {
+    use crate::model::{Instance, InstanceKind, Provider};
+    let bin = crate::discovery::find_bin("codex").or_else(bundled_codex);
+    let docs = [
+        home_dir().join("Documents"),
+        home_dir().join(r"OneDrive\Documents"),
+    ];
+    let mut roots: Vec<PathBuf> = docs
+        .iter()
+        .filter_map(|d| std::fs::read_dir(d.join(r"Codex\Profiles")).ok())
+        .flat_map(|rd| rd.flatten().map(|e| e.path()))
+        .filter(|p| p.is_dir())
+        .collect();
+    roots.sort();
+    for root in roots {
+        let home = root.join("codex-home");
+        let name = root
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let label = format!("Desktop · {name}");
+        if home.join("sessions").is_dir() {
+            inv.codex_homes
+                .push((home.clone(), format!("Codex {label}")));
+        }
+        if !home.join("auth.json").is_file() {
+            continue;
+        }
+        inv.instances.push(Instance {
+            id: format!("codex-cli:{}", home.display()),
+            provider: Provider::Codex,
+            kind: InstanceKind::Cli,
+            label,
+            launcher: start_menu_shortcut(&format!("Codex - {name}"))
+                .or_else(|| powershell_script(&root.join("launch.ps1"))),
+            home,
+            bin: bin.clone(),
+            running: bin.is_some(),
+            problem: bin.is_none().then(|| "codex.exe not found".to_string()),
+            wsl: None,
+        });
+    }
+}
+
+/// Process creation flag that keeps a console program from opening a window. A GUI app has
+/// no console to share, so without it every `wsl.exe` or `powershell.exe` it starts would
+/// pop up a terminal.
+#[cfg(windows)]
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Start `c` without a console window on Windows; GUI programs still show their windows.
+fn quiet(c: &mut std::process::Command) -> &mut std::process::Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    c
 }
 
 pub fn launch(l: &Launcher) -> anyhow::Result<()> {
@@ -229,7 +400,8 @@ pub fn launch(l: &Launcher) -> anyhow::Result<()> {
             c
         }
     };
-    c.stdin(Stdio::null())
+    quiet(&mut c)
+        .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     c.spawn()?;
@@ -260,7 +432,7 @@ pub fn notify(title: &str, body: &str) {
         c = Command::new("notify-send");
         c.args(["-a", "UsageTray", title, body]);
     }
-    let _ = c
+    let _ = quiet(&mut c)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -285,5 +457,52 @@ fn windows_toast_script(title: &str, body: &str) -> String {
 #[allow(unused_variables)]
 pub fn discover_extra(inv: &mut Inventory, running: &[String]) {
     #[cfg(windows)]
-    crate::wsl::discover(inv);
+    {
+        codex_profiles(inv);
+        crate::wsl::discover(inv);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn desktop_running_matches_the_profile_dir() {
+        let dir = Path::new("/x/Claude-Blue");
+        let lines = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(desktop_running(
+            dir,
+            &lines(&["/Applications/Claude.app/x --user-data-dir=/x/Claude-Blue"])
+        ));
+        assert!(!desktop_running(dir, &lines(&["/bin/zsh -l"])));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_profiles_and_the_default_app() {
+        let lines = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let profile = Path::new(r"C:\Users\me\ClaudeProfiles\work\UserData");
+        assert_eq!(profile_name(profile).as_deref(), Some("work"));
+        // Quotes, forward slashes and case do not matter.
+        assert!(desktop_running(
+            profile,
+            &lines(&[
+                r#"C:\Apps\claude.exe "--user-data-dir=c:/users/me/claudeprofiles/work/userdata""#
+            ])
+        ));
+        let default = Path::new(r"C:\Users\me\AppData\Local\Claude-Data\claude_x");
+        assert_eq!(profile_name(default), None);
+        let main = r"C:\Program Files\WindowsApps\Claude_1.0_x64__x\app\claude.exe";
+        assert!(desktop_running(default, &lines(&[main])));
+        // Electron helpers and other profiles do not count as the default app.
+        assert!(!desktop_running(
+            default,
+            &lines(&[
+                &format!("{main} --type=renderer"),
+                &format!("{main} --user-data-dir=C:\\p")
+            ])
+        ));
+    }
 }
