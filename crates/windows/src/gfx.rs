@@ -868,6 +868,42 @@ impl<'a> Canvas<'a> {
         let _ = result;
     }
 
+    /// Vertical gradient from `top` to `bottom` colour over `r`.
+    pub fn fill_vgradient(&self, r: Rect, top: Color, bottom: Color) {
+        if self.dry || r.h <= 0.0 {
+            return;
+        }
+        let result: Result<()> = (|| unsafe {
+            let st = [
+                D2D1_GRADIENT_STOP {
+                    position: 0.0,
+                    color: top.alpha(self.opacity).d2d(),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.0,
+                    color: bottom.alpha(self.opacity).d2d(),
+                },
+            ];
+            let rt: &ID2D1RenderTarget = self.dc;
+            let coll =
+                rt.CreateGradientStopCollection(&st, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+            let b = self.dc.CreateLinearGradientBrush(
+                &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                    startPoint: Vector2 { X: 0.0, Y: r.y },
+                    endPoint: Vector2 {
+                        X: 0.0,
+                        Y: r.bottom(),
+                    },
+                },
+                None,
+                &coll,
+            )?;
+            self.dc.FillRectangle(&r.d2d(), &b);
+            Ok(())
+        })();
+        let _ = result;
+    }
+
     /// Soft shadow under a geometry, drawn with the GPU shadow effect.
     pub fn shadow(&self, g: &ID2D1Geometry, blur: f32, c: Color, dy: f32) {
         if self.dry || c.3 * self.opacity <= 0.003 {
@@ -1042,6 +1078,21 @@ impl<'a> Canvas<'a> {
     pub fn translate(&self, dx: f32, dy: f32) {
         if !self.dry {
             unsafe { self.dc.SetTransform(&Matrix3x2::translation(dx, dy)) };
+        }
+    }
+
+    /// Scale by `s` about the origin, then move by (`dx`, `dy`).
+    pub fn transform(&self, s: f32, dx: f32, dy: f32) {
+        if !self.dry {
+            let m = Matrix3x2 {
+                M11: s,
+                M12: 0.0,
+                M21: 0.0,
+                M22: s,
+                M31: dx,
+                M32: dy,
+            };
+            unsafe { self.dc.SetTransform(&m) };
         }
     }
 

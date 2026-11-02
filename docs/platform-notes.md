@@ -114,6 +114,9 @@ Accounts: Claude in two desktop profiles and two WSL config dirs, Codex in the d
   Without it the notch drew about 170 frames per second while moving.
 - The shadow is blurred once into a small bitmap and drawn as nine slices; the open page is drawn once into a bitmap while the shape animates.
   Together these took an open animation from about 1.1 s to about 0.2 s of CPU on WARP.
+- Motion is one spring on a 0–1 reveal value; size, fades and shadow all derive from it, so the shape and its content never drift apart.
+  Opening overshoots softly (damping 0.8); closing is critically damped, so it never dips below the closed size.
+  Height changes while open have their own spring, pages crossfade, the open page scales with the shape's width while it grows, and the first frame of a motion steps one frame instead of the time since the last motion.
 - A window region limits hit testing to the notch (and its shadow while open), so the rest of the top edge stays clickable.
 - `SetCapture` and `ReleaseCapture` send `WM_MOUSELEAVE` although the pointer has not moved, so hover decisions read `GetCursorPos`.
 - Calling `SetForegroundWindow` from inside a click handler makes `WM_ACTIVATE` arrive re-entrantly, and it was lost.
