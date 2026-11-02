@@ -23,16 +23,14 @@ pub enum InstanceRead {
     Failed(String),
 }
 
+/// The CLI's own path; for a WSL instance a Linux path that `finish` wraps in `wsl.exe`.
 fn probe_cmd(inst: &Instance, args: &[&str]) -> Option<ProbeCmd> {
-    if inst.wsl.is_some() {
-        return Some(ProbeCmd::new("wsl.exe", args));
-    }
     inst.bin.clone().map(|b| ProbeCmd::new(b, args))
 }
 
-fn finish(cmd: ProbeCmd, inst: &Instance, bin_name: &str) -> ProbeCmd {
+fn finish(cmd: ProbeCmd, inst: &Instance) -> ProbeCmd {
     match &inst.wsl {
-        Some(w) => cmd.in_wsl(&w.distro, bin_name),
+        Some(w) => cmd.in_wsl(&w.distro),
         None => cmd,
     }
 }
@@ -64,13 +62,17 @@ pub async fn read_claude_cli(inst: &Instance) -> InstanceRead {
     // CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC must stay unset: with it, get_usage
     // returns `rate_limits: null`.
     cmd = cmd.env("DISABLE_AUTOUPDATER", "1");
-    if inst.wsl.is_some() || !is_default_claude_dir(&inst.home) {
+    let default_dir = match &inst.wsl {
+        Some(w) => w.home.ends_with("/.claude"),
+        None => is_default_claude_dir(&inst.home),
+    };
+    if !default_dir {
         cmd = cmd.env("CLAUDE_CONFIG_DIR", config_home(inst));
     } else {
         // An inherited value would point the probe at another account.
         cmd = cmd.env_remove("CLAUDE_CONFIG_DIR");
     }
-    let cmd = finish(cmd, inst, "claude");
+    let cmd = finish(cmd, inst);
     let lines = [
         json!({"type":"control_request","request_id":"init","request":{"subtype":"initialize"}})
             .to_string(),
@@ -134,7 +136,7 @@ pub async fn read_codex_cli(inst: &Instance) -> InstanceRead {
     let Some(cmd) = probe_cmd(inst, &["app-server"]) else {
         return passive_codex(inst, "codex CLI not found".into());
     };
-    let cmd = finish(cmd.env("CODEX_HOME", config_home(inst)), inst, "codex");
+    let cmd = finish(cmd.env("CODEX_HOME", config_home(inst)), inst);
     let lines = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"usage_tray","title":"UsageTray","version":CLIENT_VERSION},"capabilities":{"experimentalApi":true}}}).to_string(),
         json!({"jsonrpc":"2.0","method":"initialized"}).to_string(),
@@ -235,11 +237,10 @@ pub fn passive_codex(inst: &Instance, why: String) -> InstanceRead {
 }
 
 pub async fn read_agy(inst: &Instance) -> InstanceRead {
-    let Some(bin) = inst.bin.clone() else {
+    let Some(cmd) = probe_cmd(inst, &["-p", "/usage", "--output-format", "json"]) else {
         return InstanceRead::Failed("agy not found".into());
     };
-    let cmd = ProbeCmd::new(bin, &["-p", "/usage", "--output-format", "json"]);
-    match run_capture(cmd, Duration::from_secs(60)).await {
+    match run_capture(finish(cmd, inst), Duration::from_secs(60)).await {
         Ok(out) => match agy::parse_usage(&out, &inst.id, Utc::now()) {
             Ok(r) => InstanceRead::Readings(vec![r]),
             Err(e) => InstanceRead::Failed(e),

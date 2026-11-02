@@ -17,7 +17,8 @@ pub struct Inventory {
     pub claude_dirs: Vec<(PathBuf, String)>,
     /// Every `~/.codex*` home with sessions (for token history).
     pub codex_homes: Vec<(PathBuf, String)>,
-    pub agy_conversations: Option<PathBuf>,
+    /// Antigravity conversation DB folders, with the agent label for token history.
+    pub agy_conversations: Vec<(PathBuf, String)>,
 }
 
 impl Inventory {
@@ -61,11 +62,14 @@ fn dirs_with_prefix(home: &Path, prefix: &str) -> Vec<PathBuf> {
 }
 
 /// `.claude.json` candidates for a config dir. The default `~/.claude` keeps its live copy
-/// in `$HOME`; a stale one may also sit inside the dir.
+/// in `$HOME`; a stale one may also sit inside the dir. Matching on the name also covers
+/// a WSL home seen from Windows.
 pub fn claude_json_paths(dir: &Path) -> Vec<PathBuf> {
     let mut v = Vec::new();
-    if is_default_claude_dir(dir) {
-        v.push(home_dir().join(".claude.json"));
+    if dir.file_name().is_some_and(|n| n == ".claude") {
+        if let Some(home) = dir.parent() {
+            v.push(home.join(".claude.json"));
+        }
     }
     v.push(dir.join(".claude.json"));
     v
@@ -177,9 +181,8 @@ pub fn discover() -> Inventory {
         if !dir.join("plan-usage-history.json").is_file() {
             continue;
         }
-        let suf = suffix(&dir, "Claude");
-        let arg = format!("--user-data-dir={}", dir.display());
-        let is_running = running.iter().any(|c| c.contains(&arg));
+        let suf = platform::profile_name(&dir).or_else(|| suffix(&dir, "Claude"));
+        let is_running = platform::desktop_running(&dir, &running);
         inv.instances.push(Instance {
             id: format!("claude-desktop:{}", dir.display()),
             provider: Provider::Claude,
@@ -224,17 +227,23 @@ pub fn discover() -> Inventory {
 
     // Antigravity
     let agy_bin = find_bin("agy");
-    let conv = home.join(".gemini/antigravity/conversations");
-    if conv.is_dir() {
-        inv.agy_conversations = Some(conv.clone());
+    // The IDE writes `antigravity`, the standalone CLI `antigravity-cli`.
+    let mut agy_home = None;
+    for dir in ["antigravity", "antigravity-cli"] {
+        let d = home.join(".gemini").join(dir);
+        if d.join("conversations").is_dir() {
+            inv.agy_conversations
+                .push((d.join("conversations"), "Antigravity".into()));
+            agy_home.get_or_insert(d);
+        }
     }
-    if agy_bin.is_some() || conv.is_dir() {
+    if agy_bin.is_some() || agy_home.is_some() {
         inv.instances.push(Instance {
             id: "agy-cli".into(),
             provider: Provider::Antigravity,
             kind: InstanceKind::Cli,
             label: "CLI".into(),
-            home: home.join(".gemini/antigravity"),
+            home: agy_home.unwrap_or_else(|| home.join(".gemini/antigravity")),
             running: agy_bin.is_some(),
             problem: agy_bin
                 .is_none()
