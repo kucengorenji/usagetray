@@ -370,6 +370,22 @@ fn codex_profiles(inv: &mut Inventory) {
     }
 }
 
+/// Process creation flag that keeps a console program from opening a window. A GUI app has
+/// no console to share, so without it every `wsl.exe` or `powershell.exe` it starts would
+/// pop up a terminal.
+#[cfg(windows)]
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Start `c` without a console window on Windows; GUI programs still show their windows.
+fn quiet(c: &mut std::process::Command) -> &mut std::process::Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    c
+}
+
 pub fn launch(l: &Launcher) -> anyhow::Result<()> {
     use std::process::{Command, Stdio};
     let mut c = match l {
@@ -384,7 +400,8 @@ pub fn launch(l: &Launcher) -> anyhow::Result<()> {
             c
         }
     };
-    c.stdin(Stdio::null())
+    quiet(&mut c)
+        .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     c.spawn()?;
@@ -415,7 +432,7 @@ pub fn notify(title: &str, body: &str) {
         c = Command::new("notify-send");
         c.args(["-a", "UsageTray", title, body]);
     }
-    let _ = c
+    let _ = quiet(&mut c)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

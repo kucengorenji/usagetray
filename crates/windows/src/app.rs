@@ -49,7 +49,6 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 
 const WM_STATE: u32 = WM_APP + 1;
 const WM_PEEK: u32 = WM_APP + 2;
-const WM_FRAME: u32 = WM_APP + 3;
 const WM_SHOW: u32 = WM_APP + 4;
 const WM_ACTIVATE_LATER: u32 = WM_APP + 5;
 const WM_CLICK_OUTSIDE: u32 = WM_APP + 6;
@@ -368,6 +367,8 @@ struct App {
     content_cache: Option<(ID2D1Bitmap1, (Page, i32, i32))>,
     /// Index of the click target under the pointer; hover redraws only when it changes.
     hover: Option<usize>,
+    /// Consecutive full-screen checks that found nothing in the way.
+    clear_checks: u32,
 }
 
 impl App {
@@ -559,13 +560,11 @@ impl App {
                 && self.state.accounts.iter().any(|a| a.syncing))
     }
 
+    /// Ask for a frame. The message loop draws it once every queued message is handled:
+    /// a posted "draw" message would be served before mouse input and timers, so while
+    /// something kept animating (the refresh ripple) hovering could never open the notch.
     fn request_frame(&mut self) {
-        if !self.frame_pending {
-            self.frame_pending = true;
-            unsafe {
-                let _ = PostMessageW(Some(self.hwnd), WM_FRAME, WPARAM(0), LPARAM(0));
-            }
-        }
+        self.frame_pending = true;
     }
 
     fn frame(&mut self) {
@@ -996,14 +995,25 @@ impl App {
 
     /// Full-screen apps (games, video, slides) get the top edge to themselves.
     fn check_fullscreen(&mut self) {
-        let fs = self.prefs.hide_in_fullscreen && fullscreen_in_front(self.hwnd, &self.mon);
+        let why = self
+            .prefs
+            .hide_in_fullscreen
+            .then(|| fullscreen_in_front(self.hwnd, &self.mon))
+            .flatten();
         let pinned = matches!(self.mode, Mode::Open { pinned: true });
-        let hide = fs && !pinned;
+        // Step aside at once, come back only after two clear checks in a row, so a moment
+        // when the game is not detected does not flash the notch over it.
+        self.clear_checks = if why.is_some() {
+            0
+        } else {
+            self.clear_checks + 1
+        };
+        let hide = !pinned && (why.is_some() || (self.hidden && self.clear_checks < 2));
         if hide == self.hidden {
             return;
         }
         self.hidden = hide;
-        trace(&self.core, &format!("hidden={hide}"));
+        trace(&self.core, &format!("hidden={hide} {}", why.unwrap_or("")));
         unsafe {
             let _ = ShowWindow(self.hwnd, if hide { SW_HIDE } else { SW_SHOWNOACTIVATE });
         }
@@ -1021,7 +1031,6 @@ impl App {
             (x, y)
         };
         match msg {
-            WM_FRAME => self.frame(),
             WM_STATE => self.on_state(),
             WM_PEEK => self.show_peek(),
             WM_SHOW => self.open(true),
@@ -1272,17 +1281,35 @@ fn client_animations() -> bool {
     on.as_bool()
 }
 
-fn fullscreen_in_front(own: HWND, mon: &Monitor) -> bool {
+/// Why the notch should step aside right now, if it should.
+fn fullscreen_in_front(own: HWND, mon: &Monitor) -> Option<&'static str> {
     unsafe {
         if let Ok(st) = SHQueryUserNotificationState() {
             if st == QUNS_BUSY || st == QUNS_RUNNING_D3D_FULL_SCREEN || st == QUNS_PRESENTATION_MODE
             {
-                return true;
+                return Some("full-screen app");
             }
         }
         let fg = GetForegroundWindow();
         if fg.0.is_null() || fg == own {
-            return false;
+            return None;
+        }
+        // A game in a window that locks the pointer (browser pointer lock, ClipCursor) keeps
+        // the cursor away from the top edge: the notch cannot be reached, so it steps aside
+        // as it does for full screen.
+        let mut clip = RECT::default();
+        if GetClipCursor(&mut clip).is_ok() {
+            let top = POINT {
+                x: (mon.rect.left + mon.rect.right) / 2,
+                y: mon.rect.top,
+            };
+            let reachable = top.x >= clip.left
+                && top.x < clip.right
+                && top.y >= clip.top
+                && top.y < clip.bottom;
+            if !reachable {
+                return Some("cursor confined");
+            }
         }
         let mut class = [0u16; 64];
         let n = GetClassNameW(fg, &mut class) as usize;
@@ -1291,14 +1318,15 @@ fn fullscreen_in_front(own: HWND, mon: &Monitor) -> bool {
             class.as_str(),
             "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
         ) {
-            return false;
+            return None;
         }
         let mut r = RECT::default();
         if GetWindowRect(fg, &mut r).is_err() {
-            return false;
+            return None;
         }
         let m = mon.rect;
-        r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
+        (r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom)
+            .then_some("window covers the display")
     }
 }
 
@@ -1506,6 +1534,7 @@ fn run(args: Args) -> Result<()> {
             frame_stats: (0, 0.0, 0.0),
             content_cache: None,
             hover: None,
+            clear_checks: 0,
         };
         app.place();
         app.tray.add(&app.f, &app.state, app.mon.dpi);
@@ -1517,10 +1546,29 @@ fn run(args: Args) -> Result<()> {
         app.request_frame();
         APP.with(|c| *c.borrow_mut() = Some(app));
 
+        // Input and timers first, then at most one frame, paced by `DwmFlush` in `frame`.
         let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
+        'run: loop {
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                if msg.message == WM_QUIT {
+                    break 'run;
+                }
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            let drew = APP.with(|c| match c.try_borrow_mut() {
+                Ok(mut slot) => match slot.as_mut() {
+                    Some(app) if app.frame_pending => {
+                        app.frame();
+                        true
+                    }
+                    _ => false,
+                },
+                Err(_) => false,
+            });
+            if !drew {
+                let _ = WaitMessage();
+            }
         }
         let app = APP.with(|c| c.borrow_mut().take());
         if let Some(mut app) = app {
