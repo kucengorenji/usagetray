@@ -69,11 +69,27 @@ impl ProbeCmd {
     }
 }
 
-struct Guard(Option<Child>);
+/// Owns a probe's process tree. On Unix the child leads its own process group; on Windows
+/// it runs in a job object, which takes its children along and closes them with the job.
+/// Neither needs a helper process: `taskkill` from a GUI app opened a console window per
+/// probe and blocked the runtime while it ran.
+struct Guard {
+    child: Option<Child>,
+    #[cfg(windows)]
+    job: Option<job::Job>,
+}
 
 impl Guard {
+    fn new(child: Child) -> Self {
+        Guard {
+            #[cfg(windows)]
+            job: child.raw_handle().and_then(job::Job::assign),
+            child: Some(child),
+        }
+    }
+
     fn kill(&mut self) {
-        if let Some(child) = self.0.as_mut() {
+        if let Some(child) = self.child.as_mut() {
             #[cfg(unix)]
             if let Some(pid) = child.id() {
                 // SAFETY: plain syscall on a process group we created for this child.
@@ -82,14 +98,67 @@ impl Guard {
                 }
             }
             #[cfg(windows)]
-            if let Some(pid) = child.id() {
-                let _ = std::process::Command::new("taskkill")
-                    .args(["/PID", &pid.to_string(), "/T", "/F"])
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status();
+            if let Some(job) = &self.job {
+                job.terminate();
             }
             let _ = child.start_kill();
+        }
+    }
+}
+
+#[cfg(windows)]
+mod job {
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    pub struct Job(HANDLE);
+
+    // SAFETY: a job handle may be used and closed from any thread.
+    unsafe impl Send for Job {}
+    unsafe impl Sync for Job {}
+
+    impl Job {
+        /// A job that kills its processes when closed, holding `process`.
+        pub fn assign(process: std::os::windows::io::RawHandle) -> Option<Job> {
+            // SAFETY: plain Win32 calls on handles this function owns or borrows; the job
+            // handle is closed by `Drop` on every path once wrapped.
+            unsafe {
+                let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if h.is_null() {
+                    return None;
+                }
+                let job = Job(h);
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let ok = SetInformationJobObject(
+                    job.0,
+                    JobObjectExtendedLimitInformation,
+                    &info as *const _ as *const _,
+                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                ) != 0
+                    && AssignProcessToJobObject(job.0, process as HANDLE) != 0;
+                ok.then_some(job)
+            }
+        }
+
+        pub fn terminate(&self) {
+            // SAFETY: valid job handle owned by self.
+            unsafe {
+                TerminateJobObject(self.0, 1);
+            }
+        }
+    }
+
+    impl Drop for Job {
+        fn drop(&mut self) {
+            // SAFETY: closing the handle we own; KILL_ON_JOB_CLOSE ends what is left.
+            unsafe {
+                CloseHandle(self.0);
+            }
         }
     }
 }
@@ -116,10 +185,7 @@ fn command(cmd: &ProbeCmd) -> Command {
     #[cfg(unix)]
     c.process_group(0);
     #[cfg(windows)]
-    {
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        c.creation_flags(CREATE_NO_WINDOW);
-    }
+    c.creation_flags(crate::platform::CREATE_NO_WINDOW);
     c
 }
 
@@ -138,7 +204,7 @@ pub async fn jsonl_exchange(
         .stdout
         .take()
         .ok_or_else(|| anyhow::anyhow!("no stdout"))?;
-    let mut guard = Guard(Some(child));
+    let mut guard = Guard::new(child);
     if let Some(stdin) = stdin.as_mut() {
         for l in lines {
             stdin.write_all(l.as_bytes()).await?;
@@ -192,11 +258,11 @@ pub async fn run_capture(cmd: ProbeCmd, timeout: Duration) -> anyhow::Result<Str
         .stdout
         .take()
         .ok_or_else(|| anyhow::anyhow!("no stdout"))?;
-    let mut guard = Guard(Some(child));
+    let mut guard = Guard::new(child);
     let mut buf = Vec::new();
     let read = tokio::time::timeout(timeout, async {
         stdout.read_to_end(&mut buf).await?;
-        if let Some(child) = guard.0.as_mut() {
+        if let Some(child) = guard.child.as_mut() {
             child.wait().await?;
         }
         Ok::<_, std::io::Error>(())

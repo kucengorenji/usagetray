@@ -15,11 +15,9 @@ use crate::model::{Instance, InstanceKind, Launcher, Provider, WslTarget};
 fn wsl_text(args: &[&str]) -> Option<String> {
     let mut c = Command::new("wsl.exe");
     c.args(args).stdin(Stdio::null()).stderr(Stdio::null());
-    #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        c.creation_flags(CREATE_NO_WINDOW);
+        c.creation_flags(crate::platform::CREATE_NO_WINDOW);
     }
     let out = c.output().ok()?;
     if !out.status.success() {
