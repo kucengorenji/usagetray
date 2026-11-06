@@ -37,7 +37,7 @@ use crate::appkit::{
 
 const POPOVER_W: f64 = 700.0;
 const RANGES: [&str; 4] = ["24h", "7d", "30d", "90d"];
-const GROUPS: [&str; 3] = ["provider", "model", "agent"];
+const GROUPS: [&str; 4] = ["provider", "model", "agent", "device"];
 const MODES: [CostMode; 4] = [
     CostMode::Usd,
     CostMode::Credits,
@@ -955,7 +955,7 @@ impl Controller {
         );
         controls.addView_inGravity(
             &self.segmented(
-                &["Provider", "Model", "Agent"],
+                &["Provider", "Model", "Agent", "Device"],
                 self.ivars().group.get(),
                 sel!(usageGroup:),
             ),

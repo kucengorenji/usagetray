@@ -15,9 +15,11 @@ USAGE:
   usagetray                 interactive terminal UI
   usagetray --once          print a text summary and exit
   usagetray --json          print the full state as JSON
-  usagetray --usage [--range 24h|7d|30d|90d] [--group provider|model|agent]
+  usagetray --usage [--range 24h|7d|30d|90d] [--group provider|model|agent|device]
                     [--mode usd|credits|idr|tokens] [--json]
                             print token usage and estimated cost
+  usagetray --import-dashboard PATH --device mac|windows|linux [--mac-before YYYY-MM-DD]
+                            import daily history from dashboard HTML or JSON
   usagetray --demo          use labelled demo data (no machine access)
   usagetray --version
 
@@ -31,6 +33,9 @@ struct Args {
     range: String,
     group: String,
     mode: Option<CostMode>,
+    import: Option<String>,
+    device: Option<String>,
+    mac_before: Option<String>,
 }
 
 fn parse_args() -> Result<Option<Args>, String> {
@@ -42,6 +47,9 @@ fn parse_args() -> Result<Option<Args>, String> {
         range: "7d".into(),
         group: "model".into(),
         mode: None,
+        import: None,
+        device: None,
+        mac_before: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -49,6 +57,11 @@ fn parse_args() -> Result<Option<Args>, String> {
             "--once" => a.once = true,
             "--json" => a.json = true,
             "--usage" => a.usage = true,
+            "--import-dashboard" => {
+                a.import = Some(it.next().ok_or("--import-dashboard needs a path")?)
+            }
+            "--device" => a.device = Some(it.next().ok_or("--device needs a value")?),
+            "--mac-before" => a.mac_before = Some(it.next().ok_or("--mac-before needs a date")?),
             "--demo" => a.demo = true,
             "--range" => a.range = it.next().ok_or("--range needs a value")?,
             "--group" => a.group = it.next().ok_or("--group needs a value")?,
@@ -67,11 +80,17 @@ fn parse_args() -> Result<Option<Args>, String> {
             other => return Err(format!("unknown argument {other}\n\n{HELP}")),
         }
     }
-    if !["24h", "7d", "30d", "90d"].contains(&a.range.as_str()) {
+    if !["24h", "7d", "30d", "90d", "all"].contains(&a.range.as_str()) {
         return Err(format!("unknown range {}", a.range));
     }
-    if !["provider", "model", "agent"].contains(&a.group.as_str()) {
+    if !["provider", "model", "agent", "device"].contains(&a.group.as_str()) {
         return Err(format!("unknown group {}", a.group));
+    }
+    if a.import.is_some() && (a.device.is_none() || a.demo) {
+        return Err("Import requires --device and cannot use --demo".into());
+    }
+    if a.import.is_none() && (a.device.is_some() || a.mac_before.is_some()) {
+        return Err("--device and --mac-before require --import-dashboard".into());
     }
     Ok(Some(a))
 }
@@ -205,6 +224,20 @@ async fn main() -> ExitCode {
         }
     };
 
+    if let Some(path) = &args.import {
+        match core.import_dashboard(
+            std::path::Path::new(path),
+            args.device.as_deref().unwrap(),
+            args.mac_before.as_deref(),
+        ) {
+            Ok(count) => println!("Imported {count} daily model/device rows"),
+            Err(e) => {
+                eprintln!("Import failed: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+        return ExitCode::SUCCESS;
+    }
     if args.usage {
         core.scan_usage().await;
         let mode = args.mode.unwrap_or(core.settings().cost_mode);

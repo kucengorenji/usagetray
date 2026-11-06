@@ -1,6 +1,7 @@
 //! Token history from local transcripts, scanned incrementally into the store.
 
 pub mod agy;
+pub mod dashboard;
 pub mod jsonl;
 
 use std::path::{Path, PathBuf};

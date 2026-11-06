@@ -73,7 +73,7 @@ impl Page {
 }
 
 pub const RANGES: [&str; 4] = ["24h", "7d", "30d", "90d"];
-pub const GROUPS: [&str; 3] = ["provider", "model", "agent"];
+pub const GROUPS: [&str; 4] = ["provider", "model", "agent", "device"];
 pub const MODES: [CostMode; 4] = [
     CostMode::Usd,
     CostMode::Credits,
@@ -1244,7 +1244,7 @@ fn usage(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
         .position(|m| *m == v.state.settings.cost_mode)
         .unwrap_or(0);
     let ranges: Vec<String> = RANGES.iter().map(|s| s.to_string()).collect();
-    let groups: Vec<String> = ["Provider", "Model", "Agent"]
+    let groups: Vec<String> = ["Provider", "Model", "Agent", "Device"]
         .iter()
         .map(|s| s.to_string())
         .collect();
@@ -1459,7 +1459,8 @@ fn usage(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
     let group_title = match v.group {
         0 => "Provider",
         1 => "Model",
-        _ => "Agent",
+        2 => "Agent",
+        _ => "Device",
     };
     c.text(
         group_title,

@@ -98,6 +98,7 @@ pub struct UsageReport {
 
 pub fn range_duration(range: &str) -> Duration {
     match range {
+        "all" => Duration::days(36500),
         "24h" => Duration::hours(24),
         "30d" => Duration::days(30),
         "90d" => Duration::days(90),
@@ -560,6 +561,20 @@ impl Core {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .idr_per_usd
+    }
+
+    pub fn import_dashboard(
+        &self,
+        path: &std::path::Path,
+        device: &str,
+        mac_before: Option<&str>,
+    ) -> anyhow::Result<usize> {
+        anyhow::ensure!(!self.demo, "Cannot import into demo mode");
+        let rows = crate::usage::dashboard::read(path, device, mac_before)?;
+        let count = self.store.import_dashboard(&rows)?;
+        *self.last_scan.lock().unwrap_or_else(|e| e.into_inner()) = Some(Utc::now());
+        self.publish();
+        Ok(count)
     }
 
     pub fn usage_report(&self, range: &str, group: &str, mode: CostMode) -> UsageReport {

@@ -98,6 +98,41 @@ impl Store {
              CREATE INDEX IF NOT EXISTS usage_ts ON usage_record (ts);
              CREATE INDEX IF NOT EXISTS usage_file ON usage_record (file);",
         )?;
+        let has_device = conn
+            .prepare("PRAGMA table_info(usage_record)")?
+            .query_map([], |r| r.get::<_, String>(1))?
+            .collect::<Result<Vec<_>, _>>()?
+            .iter()
+            .any(|c| c == "device");
+        if !has_device {
+            conn.execute_batch(
+                "ALTER TABLE usage_record ADD COLUMN device TEXT NOT NULL DEFAULT 'Unknown';",
+            )?;
+            conn.execute(
+                "UPDATE usage_record SET device = CASE
+                WHEN file LIKE '/Users/%' THEN 'Mac'
+                WHEN file LIKE '/mnt/%' OR file LIKE '%wsl%'
+                     OR substr(file, 2, 1) = ':' THEN 'Windows'
+                ELSE ?1 END",
+                [crate::usage::dashboard::local_device()],
+            )?;
+        }
+        conn.execute_batch("CREATE TABLE IF NOT EXISTS dashboard_daily (
+            device TEXT NOT NULL, day TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
+            start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, observed_ms INTEGER NOT NULL,
+            uncached INTEGER NOT NULL, cached INTEGER NOT NULL, creation INTEGER NOT NULL,
+            output INTEGER NOT NULL, reasoning INTEGER NOT NULL,
+            PRIMARY KEY(device, day, provider, model));
+            CREATE INDEX IF NOT EXISTS dashboard_coverage ON dashboard_daily(device, provider, model, start_ms, end_ms);
+            CREATE VIEW IF NOT EXISTS effective_usage AS
+            SELECT device, provider, model, agent, ts, uncached, cached, creation, output, reasoning
+            FROM usage_record r WHERE NOT EXISTS (
+                SELECT 1 FROM dashboard_daily d WHERE d.device = r.device
+                AND d.provider = r.provider AND d.model = r.model
+                AND r.ts >= d.start_ms AND r.ts < d.end_ms AND r.ts <= d.observed_ms)
+            UNION ALL
+            SELECT device, provider, model, 'AI Dashboard', MIN(end_ms - 1, observed_ms),
+                   uncached, cached, creation, output, reasoning FROM dashboard_daily;")?;
         Ok(Store {
             conn: Mutex::new(conn),
         })
@@ -356,8 +391,8 @@ impl Store {
         }
         {
             let mut st = tx.prepare_cached(
-                "INSERT INTO usage_record (key, provider, model, agent, ts, uncached, cached, creation, output, reasoning, file)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                "INSERT INTO usage_record (key, provider, model, agent, ts, uncached, cached, creation, output, reasoning, file, device)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
                  ON CONFLICT(key) DO UPDATE SET
                    uncached = MAX(uncached, excluded.uncached), cached = MAX(cached, excluded.cached),
                    creation = MAX(creation, excluded.creation), output = MAX(output, excluded.output),
@@ -375,7 +410,8 @@ impl Store {
                     r.creation,
                     r.output,
                     r.reasoning,
-                    path
+                    path,
+                    crate::usage::dashboard::local_device()
                 ])?;
             }
         }
@@ -389,17 +425,48 @@ impl Store {
         Ok(())
     }
 
+    #[cfg(test)]
+    pub(crate) fn tag_usage_device(&self, device: &str) -> anyhow::Result<()> {
+        self.c()
+            .execute("UPDATE usage_record SET device=?1", [device])?;
+        Ok(())
+    }
+
+    pub fn import_dashboard(
+        &self,
+        rows: &[crate::usage::dashboard::DailyRow],
+    ) -> anyhow::Result<usize> {
+        let mut conn = self.c();
+        let tx = conn.transaction()?;
+        let mut count = 0;
+        for r in rows {
+            count += tx.execute("INSERT INTO dashboard_daily
+                (device, day, provider, model, start_ms, end_ms, observed_ms, uncached, cached, creation, output, reasoning)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                ON CONFLICT(device, day, provider, model) DO UPDATE SET
+                start_ms=excluded.start_ms, end_ms=excluded.end_ms, observed_ms=excluded.observed_ms,
+                uncached=excluded.uncached, cached=excluded.cached, creation=excluded.creation,
+                output=excluded.output, reasoning=excluded.reasoning
+                WHERE excluded.observed_ms > dashboard_daily.observed_ms",
+                params![r.device, r.day, r.provider, r.model, r.start_ms, r.end_ms, r.observed_ms,
+                        r.uncached, r.cached, r.creation, r.output, r.reasoning])?;
+        }
+        tx.commit()?;
+        Ok(count)
+    }
+
     /// Token totals since `since`, grouped by `group` (`provider`, `model` or `agent`).
     pub fn usage(&self, since: DateTime<Utc>, group: &str) -> anyhow::Result<Vec<UsageAgg>> {
         let col = match group {
             "provider" => "provider",
             "agent" => "agent",
+            "device" => "device",
             _ => "model",
         };
         let c = self.c();
         let mut st = c.prepare(&format!(
             "SELECT {col}, provider, model, SUM(uncached), SUM(cached), SUM(creation), SUM(output), SUM(reasoning)
-             FROM usage_record WHERE ts >= ?1 GROUP BY {col}, provider, model"
+             FROM effective_usage WHERE ts >= ?1 GROUP BY {col}, provider, model"
         ))?;
         let rows = st.query_map([ms(since)], |r| {
             Ok(UsageAgg {
@@ -426,7 +493,7 @@ impl Store {
         let mut st = c.prepare(
             "SELECT date((ts / 1000) + ?2, 'unixepoch') AS day, provider, model,
                     SUM(uncached), SUM(cached), SUM(creation), SUM(output), SUM(reasoning)
-             FROM usage_record WHERE ts >= ?1 GROUP BY day, provider, model ORDER BY day",
+             FROM effective_usage WHERE ts >= ?1 GROUP BY day, provider, model ORDER BY day",
         )?;
         let rows = st.query_map(params![ms(since), tz_offset_secs], |r| {
             Ok((

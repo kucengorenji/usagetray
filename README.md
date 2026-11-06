@@ -127,6 +127,33 @@ A stopped instance gets a **Start** button.
 Costs are estimates, not what your plan bills.
 Modes: USD at API prices (LiteLLM, first-party providers), Codex credits (`crates/core/data/codex-credit-rates.json`), IDR (fetched rate or a manual "Rupiah per US dollar"), or tokens only.
 
+## Device history and AI Dashboard import
+
+Choose **Device** on the Usage page to compare Mac, Windows and Linux.
+WSL usage belongs to its Windows computer.
+New transcript records are tagged automatically; `USAGETRAY_DEVICE` can override the device label.
+Existing records are migrated without deleting history.
+
+Import the dashboard HTML (or its exported `usage-data` JSON) on each computer that needs the combined history:
+
+```sh
+usagetray --import-dashboard /path/to/ai-dashboard/usage/index.html --device windows --mac-before 2026-10-26
+usagetray --usage --range all --group device --mode tokens --json
+```
+
+`--device` identifies the source computer, not the computer running the import.
+`--mac-before` explicitly attributes earlier days to Mac; omit it for a single-device snapshot.
+For a Linux dashboard use `--device linux`, and for a Mac dashboard use `--device mac`.
+Imports are local and repeatable; usage data is never uploaded to GitHub.
+There is no automatic cross-computer synchronization.
+
+For each device, day, provider and model, the dashboard snapshot replaces overlapping transcript counts through its collection time.
+Transcript records after that time remain additive.
+Imported rows appear as AI Dashboard when grouped by agent because daily snapshots do not preserve agent identities.
+Daily snapshots have no event times: a range boundary includes or excludes the whole imported day, so use the daily chart or `--range all` for exact snapshot totals.
+Cache-inclusive providers (Codex, Gemini and Cline) have cached input subtracted once, and reasoning is not added to output again.
+Keep the original source timezone when importing history from another machine.
+
 ## Data
 
 | Platform | Location |

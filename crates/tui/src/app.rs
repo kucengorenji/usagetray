@@ -19,7 +19,7 @@ use usagetray_core::{Core, StateDto, UsageReport};
 use crate::ui;
 
 pub const RANGES: [&str; 4] = ["24h", "7d", "30d", "90d"];
-pub const GROUPS: [&str; 3] = ["provider", "model", "agent"];
+pub const GROUPS: [&str; 4] = ["provider", "model", "agent", "device"];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
