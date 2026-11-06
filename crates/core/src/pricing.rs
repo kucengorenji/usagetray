@@ -1,4 +1,4 @@
-//! Cost estimates: USD from LiteLLM (first-party providers), Codex credits, IDR.
+//! Cost estimates: USD from LiteLLM (first-party providers, xAI included), Codex credits, IDR.
 //! Always an estimate, not what a plan bills.
 
 use std::collections::HashMap;
@@ -16,7 +16,13 @@ const CODEX_CREDITS: &str = include_str!("../data/codex-credit-rates.json");
 const LITELLM_URL: &str =
     "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
 const FX_URL: &str = "https://api.frankfurter.dev/v1/latest?base=USD&symbols=IDR";
-const PROVIDERS: [&str; 4] = ["anthropic", "openai", "gemini", "vertex_ai-language-models"];
+const PROVIDERS: [&str; 5] = [
+    "anthropic",
+    "openai",
+    "gemini",
+    "vertex_ai-language-models",
+    "xai",
+];
 pub const DEFAULT_IDR_PER_USD: f64 = 16_500.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -194,7 +200,7 @@ impl Pricing {
             candidates.push(rest.to_string());
         }
         for c in candidates.clone() {
-            for p in ["gemini/", "anthropic/", "openai/"] {
+            for p in ["gemini/", "anthropic/", "openai/", "xai/"] {
                 candidates.push(format!("{p}{c}"));
             }
         }

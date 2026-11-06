@@ -266,6 +266,45 @@ pub fn agy_launcher() -> Option<Launcher> {
     }
 }
 
+/// The installed Cursor app, if any.
+pub fn cursor_launcher() -> Option<Launcher> {
+    #[cfg(target_os = "macos")]
+    {
+        [
+            PathBuf::from("/Applications/Cursor.app"),
+            home_dir().join("Applications/Cursor.app"),
+        ]
+        .iter()
+        .any(|p| p.is_dir())
+        .then(|| Launcher::MacApp {
+            app: "Cursor".into(),
+        })
+    }
+    #[cfg(windows)]
+    {
+        let exe = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)?
+            .join(r"Programs\cursor\Cursor.exe");
+        exe.is_file().then(|| Launcher::Command {
+            program: exe.display().to_string(),
+            args: vec![],
+        })
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        None
+    }
+}
+
+/// Whether the Cursor editor is open (its main process, not a helper).
+pub fn cursor_running(cmdlines: &[String]) -> bool {
+    cmdlines.iter().any(|c| {
+        let c = c.to_lowercase();
+        !c.contains("--type=")
+            && (c.contains("cursor.app/contents/macos/cursor") || c.contains("\\cursor.exe"))
+    })
+}
+
 /// Profile name for a desktop data dir that lives in a per-profile folder
 /// (`ClaudeProfiles\<name>\UserData` on Windows).
 pub fn profile_name(dir: &std::path::Path) -> Option<String> {
