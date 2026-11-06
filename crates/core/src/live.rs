@@ -236,10 +236,33 @@ pub fn passive_codex(inst: &Instance, why: String) -> InstanceRead {
     }])
 }
 
+/// How long after a wake `agy` is left alone: dark wakes last seconds and Wi-Fi joins later.
+const AGY_WAKE_GRACE_SECS: u64 = 90;
+const AGY_NET_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// `agy -p` refreshes its token on start, and when that refresh hits a network error it falls
+/// back to an interactive sign-in that opens the browser, even in print mode. So the probe
+/// only runs once the machine has been awake a while and Google's token endpoint answers.
+/// A skip is a note, not a failure: the last reading stays and no backoff starts.
+async fn agy_not_ready() -> Option<String> {
+    if let Some(s) = crate::platform::secs_since_wake().filter(|s| *s < AGY_WAKE_GRACE_SECS) {
+        return Some(format!("skipped: woke {s}s ago, waiting for the network"));
+    }
+    let reach = tokio::net::TcpStream::connect(("oauth2.googleapis.com", 443));
+    match tokio::time::timeout(AGY_NET_TIMEOUT, reach).await {
+        Ok(Ok(_)) => None,
+        Ok(Err(e)) => Some(format!("skipped: oauth2.googleapis.com unreachable ({e})")),
+        Err(_) => Some("skipped: oauth2.googleapis.com did not answer".into()),
+    }
+}
+
 pub async fn read_agy(inst: &Instance) -> InstanceRead {
     let Some(cmd) = probe_cmd(inst, &["-p", "/usage", "--output-format", "json"]) else {
         return InstanceRead::Failed("agy not found".into());
     };
+    if let Some(why) = agy_not_ready().await {
+        return InstanceRead::Note(why);
+    }
     match run_capture(finish(cmd, inst), Duration::from_secs(60)).await {
         Ok(out) => match agy::parse_usage(&out, &inst.id, Utc::now()) {
             Ok(r) => InstanceRead::Readings(vec![r]),

@@ -7,6 +7,37 @@ use crate::model::Launcher;
 #[cfg(any(target_os = "macos", windows))]
 use crate::util::home_dir;
 
+/// Seconds since the machine last woke from sleep, dark wakes included. `None` when the OS
+/// does not report it or the machine has not slept since boot.
+#[cfg(target_os = "macos")]
+pub fn secs_since_wake() -> Option<u64> {
+    let mut tv = libc::timeval { tv_sec: 0, tv_usec: 0 };
+    let mut len = std::mem::size_of::<libc::timeval>();
+    // SAFETY: `kern.waketime` is a `struct timeval`; the buffer and its length match it.
+    let rc = unsafe {
+        libc::sysctlbyname(
+            c"kern.waketime".as_ptr(),
+            (&mut tv as *mut libc::timeval).cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if rc != 0 || tv.tv_sec <= 0 {
+        return None;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs() as i64;
+    Some((now - tv.tv_sec).max(0) as u64)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn secs_since_wake() -> Option<u64> {
+    None
+}
+
 pub fn data_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("USAGETRAY_DATA_DIR") {
         return PathBuf::from(d);
@@ -467,6 +498,15 @@ pub fn discover_extra(inv: &mut Inventory, running: &[String]) {
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn wake_time_is_in_the_past() {
+        // None is fine on a machine that has not slept since boot; a value is never in the future.
+        if let Some(s) = secs_since_wake() {
+            assert!(s < 400 * 24 * 3600, "{s}s since wake is implausible");
+        }
+    }
 
     #[test]
     fn desktop_running_matches_the_profile_dir() {
