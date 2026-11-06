@@ -7,16 +7,26 @@ pub enum Provider {
     Claude,
     Codex,
     Antigravity,
+    Grok,
+    Cursor,
 }
 
 impl Provider {
-    pub const ALL: [Provider; 3] = [Provider::Claude, Provider::Codex, Provider::Antigravity];
+    pub const ALL: [Provider; 5] = [
+        Provider::Claude,
+        Provider::Codex,
+        Provider::Antigravity,
+        Provider::Grok,
+        Provider::Cursor,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Provider::Claude => "Claude",
             Provider::Codex => "Codex",
             Provider::Antigravity => "Antigravity",
+            Provider::Grok => "Grok",
+            Provider::Cursor => "Cursor",
         }
     }
 
@@ -25,6 +35,8 @@ impl Provider {
             Provider::Claude => "claude",
             Provider::Codex => "codex",
             Provider::Antigravity => "antigravity",
+            Provider::Grok => "grok",
+            Provider::Cursor => "cursor",
         }
     }
 

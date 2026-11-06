@@ -51,6 +51,9 @@ fn candidates(p: Provider) -> Vec<String> {
             v.push(r"shell:AppsFolder\Google.AntigravityIDE".into());
             v.extend(exe(r"Programs\Antigravity IDE\Antigravity IDE.exe"));
         }
+        Provider::Cursor => v.extend(exe(r"Programs\cursor\Cursor.exe")),
+        // Grok's Windows app has no stable install path yet: a colored dot is drawn.
+        Provider::Grok => {}
     }
     v
 }

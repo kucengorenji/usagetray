@@ -1,6 +1,6 @@
 # UsageTray
 
-See how much of each AI plan you have left: every Claude, Codex and Antigravity account signed in on your machine, with no extra login.
+See how much of each AI plan you have left: every Claude, Codex and Antigravity account signed in on your machine, plus Grok and Cursor, with no extra login.
 
 - **`usagetray`** is a terminal app for macOS, Linux, WSL and Windows.
   It has an interactive UI plus `--once`, `--json` and `--usage` output.
@@ -83,7 +83,7 @@ All apps open on the last snapshot from the local database, so there is no wait.
 Fresh numbers load in the background: each probe runs in parallel, a spinner (`⟳ syncing` in the terminal) marks the accounts being updated, and each card changes as soon as its own probe returns.
 
 **Provider logos.**
-The apps show each provider's logo using the icon of the matching installed app: on a Mac `Claude.app`, `Codex.app` or `ChatGPT.app`, and `Antigravity.app`; on Windows the Claude, Codex (ChatGPT) and Antigravity apps from the Start menu.
+The apps show each provider's logo using the icon of the matching installed app: on a Mac `Claude.app`, `Codex.app` or `ChatGPT.app`, `Antigravity.app`, `Grok Bot.app` and `Cursor.app`; on Windows the Claude, Codex (ChatGPT) and Antigravity apps from the Start menu.
 They read them at runtime, so the repository ships no brand artwork.
 If an app is not installed, a colored dot or initial is shown instead.
 
@@ -101,13 +101,17 @@ The pill on the right shows the time until reset.
 | Claude desktop | `~/Library/Application Support/Claude*/plan-usage-history.json` | — | `%LOCALAPPDATA%\Claude-Data\claude_*`, `%APPDATA%\Claude`, `%USERPROFILE%\ClaudeProfiles\*\UserData` |
 | Codex | `~/.codex`, `~/.codex-*` with `auth.json` | same | same, plus `Documents\Codex\Profiles\*\codex-home` and running WSL distros |
 | Antigravity | `agy` on `PATH` or in `~/.local/bin`; `~/.gemini/antigravity*/conversations` | same | `agy` in running WSL distros; IDE conversations for token history |
+| Grok | `~/.grok`, `~/.grok-*`: `sessions/**/updates.jsonl`, `logs/unified.jsonl` | same | same |
+| Cursor | `Cursor.app` or `~/.cursor` (detected only) | `~/.cursor` | `%LOCALAPPDATA%\Programs\cursor`, `%USERPROFILE%\.cursor` |
 
 - **Claude limits** come from `claude` in stream-json mode with the `get_usage` control request, run once per config dir.
 - **Codex limits** come from `codex app-server` (`account/rateLimits/read`).
   If that fails, they fall back to the newest rollout file.
   On Windows without `codex` on `PATH`, the copy the Codex desktop app keeps in `%USERPROFILE%\.codex` is used.
 - **Antigravity limits** come from `agy -p /usage --output-format json`.
-- **Token history** comes from `projects/**/*.jsonl` (Claude), `sessions/**/*.jsonl` (Codex) and the Antigravity conversation DBs.
+- **Grok** has no limits command. Its card shows the plan and billing period the CLI last logged.
+- **Cursor** keeps plan usage on its servers, so its card only shows that Cursor is installed. UsageTray does not read Cursor's login token.
+- **Token history** comes from `projects/**/*.jsonl` (Claude), `sessions/**/*.jsonl` (Codex), the Antigravity conversation DBs and Grok's `sessions/**/updates.jsonl`.
   Files are scanned incrementally.
 - **WSL from Windows**: only distros that are already running are read, because touching a stopped one would boot it.
   One script finds every config dir and each CLI's path, then probes run with `wsl.exe --exec`, never through a shell.

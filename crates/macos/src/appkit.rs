@@ -696,6 +696,8 @@ fn logo_candidates(provider: &str) -> &'static [&'static str] {
         "claude" => &["Claude.app"],
         "codex" => &["Codex.app", "ChatGPT.app"],
         "antigravity" => &["Antigravity.app", "Antigravity IDE.app"],
+        "grok" => &["Grok Bot.app", "Grok.app"],
+        "cursor" => &["Cursor.app"],
         _ => &[],
     }
 }

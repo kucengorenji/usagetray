@@ -1,4 +1,4 @@
-//! Find every Claude, Codex and Antigravity instance on this machine without configuration.
+//! Find every Claude, Codex, Antigravity, Grok and Cursor instance on this machine without configuration.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -19,6 +19,8 @@ pub struct Inventory {
     pub codex_homes: Vec<(PathBuf, String)>,
     /// Antigravity conversation DB folders, with the agent label for token history.
     pub agy_conversations: Vec<(PathBuf, String)>,
+    /// Every `~/.grok*` home with sessions (for token history).
+    pub grok_homes: Vec<(PathBuf, String)>,
 }
 
 impl Inventory {
@@ -250,6 +252,55 @@ pub fn discover() -> Inventory {
                 .then(|| "agy not found on PATH".to_string()),
             bin: agy_bin,
             launcher: platform::agy_launcher(),
+            wsl: None,
+        });
+    }
+
+    // Grok: token history from sessions, plan details from the CLI's own log.
+    let grok_bin = find_bin("grok");
+    for dir in dirs_with_prefix(&home, ".grok") {
+        let suf = suffix(&dir, ".grok");
+        if dir.join("sessions").is_dir() {
+            inv.grok_homes
+                .push((dir.clone(), label("Grok CLI", suf.clone())));
+        }
+        if !dir.join("auth.json").is_file() && !dir.join("logs").is_dir() {
+            continue;
+        }
+        let bin = grok_bin.clone().or_else(|| {
+            let b = dir
+                .join("bin")
+                .join(if cfg!(windows) { "grok.exe" } else { "grok" });
+            b.is_file().then_some(b)
+        });
+        inv.instances.push(Instance {
+            id: format!("grok-cli:{}", dir.display()),
+            provider: Provider::Grok,
+            kind: InstanceKind::Cli,
+            label: label("CLI", suf),
+            home: dir,
+            running: bin.is_some(),
+            problem: None,
+            bin,
+            launcher: None,
+            wsl: None,
+        });
+    }
+
+    // Cursor: detected only; plan usage lives on Cursor's servers.
+    let cursor_home = home.join(".cursor");
+    let cursor_launcher = platform::cursor_launcher();
+    if cursor_launcher.is_some() || cursor_home.is_dir() {
+        inv.instances.push(Instance {
+            id: "cursor-app".into(),
+            provider: Provider::Cursor,
+            kind: InstanceKind::Desktop,
+            label: "App".into(),
+            running: platform::cursor_running(&running),
+            home: cursor_home,
+            bin: None,
+            launcher: cursor_launcher,
+            problem: None,
             wsl: None,
         });
     }

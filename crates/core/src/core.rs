@@ -258,7 +258,9 @@ impl Core {
         let running = platform::process_cmdlines();
         let mut inv = self.inventory.write().unwrap_or_else(|e| e.into_inner());
         for i in inv.0.instances.iter_mut() {
-            if i.kind == crate::model::InstanceKind::Desktop {
+            if i.provider == Provider::Cursor {
+                i.running = platform::cursor_running(&running);
+            } else if i.kind == crate::model::InstanceKind::Desktop {
                 i.running = platform::desktop_running(&i.home, &running);
             }
         }
@@ -291,7 +293,7 @@ impl Core {
             // Passive sources are always read; CLIs only when they can run.
             if !inst.running
                 && inst.kind != crate::model::InstanceKind::Desktop
-                && inst.provider != Provider::Codex
+                && !matches!(inst.provider, Provider::Codex | Provider::Grok)
             {
                 continue;
             }
