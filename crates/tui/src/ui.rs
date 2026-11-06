@@ -285,9 +285,9 @@ fn draw_limits(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
     if s.accounts.is_empty() {
         lines.push(Line::raw(""));
         lines.push(Line::raw(if s.refreshing || s.last_refresh.is_none() {
-            "  Looking for signed-in Claude, Codex and Antigravity instances…"
+            "  Looking for signed-in Claude, Codex, Antigravity, Grok and Cursor instances…"
         } else {
-            "  No signed-in Claude, Codex or Antigravity instance was found on this machine."
+            "  No signed-in Claude, Codex, Antigravity, Grok or Cursor instance was found on this machine."
         }));
         lines.push(Line::styled(
             "  See the Settings tab for what was found.",

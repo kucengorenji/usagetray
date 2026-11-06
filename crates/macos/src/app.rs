@@ -583,7 +583,7 @@ impl Controller {
                 if loading {
                     "Reading your accounts…"
                 } else {
-                    "No signed-in Claude, Codex or Antigravity instance was found."
+                    "No signed-in Claude, Codex, Antigravity, Grok or Cursor instance was found."
                 },
                 13.0,
                 true,
@@ -1272,6 +1272,8 @@ fn provider_color(p: usagetray_core::model::Provider) -> Retained<objc2_app_kit:
         Provider::Claude => objc2_app_kit::NSColor::systemOrangeColor(),
         Provider::Codex => objc2_app_kit::NSColor::systemTealColor(),
         Provider::Antigravity => objc2_app_kit::NSColor::systemPurpleColor(),
+        Provider::Grok => objc2_app_kit::NSColor::systemIndigoColor(),
+        Provider::Cursor => objc2_app_kit::NSColor::systemGrayColor(),
     }
 }
 

@@ -224,10 +224,109 @@ impl LineParser for CodexParser {
     }
 }
 
+/// Grok CLI `updates.jsonl`: one `turn_completed` usage block per turn, split per model.
+#[derive(Default, Serialize, Deserialize)]
+pub struct GrokParser;
+
+impl LineParser for GrokParser {
+    fn line(&mut self, path: &str, offset: u64, line: &[u8], out: &mut Vec<UsageRecord>) {
+        if memmem::find(line, b"\"turn_completed\"").is_none() {
+            return;
+        }
+        let Ok(v) = serde_json::from_slice::<Value>(line) else {
+            return;
+        };
+        let Some(params) = v.get("params") else {
+            return;
+        };
+        let Some(usage) = params
+            .get("update")
+            .filter(|u| u.get("sessionUpdate").and_then(Value::as_str) == Some("turn_completed"))
+            .and_then(|u| u.get("usage"))
+            .filter(|u| u.is_object())
+        else {
+            return;
+        };
+        let meta = params.get("_meta");
+        let Some(ts) = meta
+            .and_then(|m| m.get("agentTimestampMs"))
+            .and_then(Value::as_i64)
+            .or_else(|| {
+                v.get("timestamp")
+                    .and_then(Value::as_f64)
+                    .map(|s| (s * 1000.0) as i64)
+            })
+        else {
+            return;
+        };
+        let event = meta
+            .and_then(|m| m.get("eventId"))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("{path}:{offset}"));
+        let parts: Vec<(&str, &Value)> = match usage.get("modelUsage").and_then(Value::as_object) {
+            Some(m) if !m.is_empty() => m.iter().map(|(k, v)| (k.as_str(), v)).collect(),
+            _ => vec![("unknown", usage)],
+        };
+        for (model, u) in parts {
+            // Input already includes cache reads and writes; output already includes reasoning.
+            let (input, cached, write, output) = (
+                i(u, "inputTokens"),
+                i(u, "cachedReadTokens"),
+                i(u, "cacheCreationTokens"),
+                i(u, "outputTokens"),
+            );
+            if input + output == 0 {
+                continue;
+            }
+            out.push(UsageRecord {
+                key: format!("grok:{event}:{model}"),
+                provider: "grok".into(),
+                model: model.to_string(),
+                ts_ms: ts,
+                uncached: (input - cached - write).max(0),
+                cached,
+                creation: write,
+                output,
+                reasoning: i(u, "reasoningTokens").min(output),
+            });
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn grok_turns() {
+        let p = tmp("updates.jsonl");
+        let turn = |id: &str| {
+            format!(
+                "{{\"timestamp\":1792467039,\"method\":\"_x.ai/session/update\",\"params\":{{\"sessionId\":\"s\",\"update\":{{\"sessionUpdate\":\"turn_completed\",\"usage\":{{\"inputTokens\":27334,\"outputTokens\":47,\"cachedReadTokens\":1152,\"cacheCreationTokens\":0,\"reasoningTokens\":34,\"modelUsage\":{{\"grok-4.7\":{{\"inputTokens\":27334,\"outputTokens\":47,\"cachedReadTokens\":1152,\"cacheCreationTokens\":0,\"reasoningTokens\":34}}}}}}}},\"_meta\":{{\"eventId\":\"{id}\",\"agentTimestampMs\":1792467039479}}}}}}\n"
+            )
+        };
+        let chunk = "{\"timestamp\":1792467000,\"params\":{\"update\":{\"sessionUpdate\":\"agent_message_chunk\"}}}\n";
+        std::fs::write(&p, format!("{chunk}{}{}", turn("e-1"), turn("e-1"))).unwrap();
+        let s = Store::memory().unwrap();
+        // The repeated event id is stored once.
+        scan_file::<GrokParser>(&s, &p, "Grok CLI").unwrap();
+        let agg = s.usage(chrono::DateTime::UNIX_EPOCH, "model").unwrap();
+        assert_eq!(agg.len(), 1);
+        assert_eq!(agg[0].model, "grok-4.7");
+        assert_eq!(agg[0].provider, "grok");
+        assert_eq!(
+            (
+                agg[0].uncached,
+                agg[0].cached,
+                agg[0].output,
+                agg[0].reasoning
+            ),
+            (26182, 1152, 47, 34)
+        );
+        std::fs::remove_file(p).unwrap();
+    }
 
     fn tmp(name: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("ut-{}-{name}", std::process::id()))
