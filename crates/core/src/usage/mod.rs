@@ -38,6 +38,7 @@ enum Job {
     Claude(PathBuf, String),
     Codex(PathBuf, String),
     Agy(PathBuf, String),
+    Grok(PathBuf, String),
 }
 
 /// Scan every transcript source in the inventory. Files are parsed in parallel.
@@ -63,12 +64,19 @@ pub fn scan_all(store: &Store, inv: &Inventory) -> ScanStats {
             );
         }
     }
+    for (home, agent) in &inv.grok_homes {
+        let mut files = Vec::new();
+        walk(&home.join("sessions"), "jsonl", &mut files);
+        files.retain(|f| f.file_name().is_some_and(|n| n == "updates.jsonl"));
+        jobs.extend(files.into_iter().map(|f| Job::Grok(f, agent.clone())));
+    }
     let results: Vec<anyhow::Result<usize>> = jobs
         .par_iter()
         .map(|j| match j {
             Job::Claude(p, a) => jsonl::scan_file::<jsonl::ClaudeParser>(store, p, a),
             Job::Codex(p, a) => jsonl::scan_file::<jsonl::CodexParser>(store, p, a),
             Job::Agy(p, a) => agy::scan_db(store, p, a),
+            Job::Grok(p, a) => jsonl::scan_file::<jsonl::GrokParser>(store, p, a),
         })
         .collect();
     let mut s = ScanStats {

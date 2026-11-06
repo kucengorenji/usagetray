@@ -8,7 +8,7 @@ use chrono::Utc;
 use serde_json::{json, Value};
 
 use crate::discovery::{is_default_claude_dir, read_claude_account};
-use crate::limits::{agy, claude, codex};
+use crate::limits::{agy, claude, codex, grok};
 use crate::model::{Identity, Instance, InstanceKind, Provider, Reading};
 use crate::probe::{jsonl_exchange, run_capture, ProbeCmd};
 
@@ -272,6 +272,32 @@ pub async fn read_agy(inst: &Instance) -> InstanceRead {
     }
 }
 
+/// Grok: plan and billing period from the CLI's log. No CLI is started.
+pub fn read_grok(inst: &Instance) -> InstanceRead {
+    let tail = read_tail(&inst.home.join("logs").join("unified.jsonl"), 1024 * 1024);
+    let billing = tail.as_deref().and_then(grok::last_billing);
+    InstanceRead::Readings(vec![grok::reading(billing, &inst.id, Utc::now())])
+}
+
+/// Cursor keeps plan usage on its servers; the card only shows that Cursor is here.
+pub fn read_cursor(inst: &Instance) -> InstanceRead {
+    InstanceRead::Readings(vec![Reading {
+        identity: Identity {
+            key: "cursor:default".into(),
+            provider: Provider::Cursor,
+            title: "Cursor".into(),
+            subtitle: None,
+            rank: 1,
+        },
+        instance_id: inst.id.clone(),
+        live: true,
+        observed_at: Utc::now(),
+        windows: Vec::new(),
+        extras: Vec::new(),
+        note: Some("Cursor keeps plan usage on its servers, so it cannot be read locally".into()),
+    }])
+}
+
 /// Claude desktop: passive samples, titled with identities already known from the CLI.
 pub fn read_claude_desktop(
     inst: &Instance,
@@ -308,5 +334,7 @@ pub async fn read_instance(
         (Provider::Codex, _) if !inst.running => passive_codex(inst, "instance is off".into()),
         (Provider::Codex, _) => read_codex_cli(inst).await,
         (Provider::Antigravity, _) => read_agy(inst).await,
+        (Provider::Grok, _) => read_grok(inst),
+        (Provider::Cursor, _) => read_cursor(inst),
     }
 }

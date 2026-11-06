@@ -174,6 +174,8 @@ pub fn provider_color(p: Provider) -> Color {
         Provider::Claude => Color::hex(0xD97757),
         Provider::Codex => Color::hex(0x64D2FF),
         Provider::Antigravity => Color::hex(0xBF5AF2),
+        Provider::Grok => Color::hex(0x5E5CE6),
+        Provider::Cursor => Color::hex(0x98989D),
     }
 }
 

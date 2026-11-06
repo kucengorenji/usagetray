@@ -9,7 +9,8 @@ use std::process::ExitCode;
 use usagetray_core::pricing::{format_cost, CostMode};
 use usagetray_core::{Core, CoreOptions, StateDto};
 
-const HELP: &str = "usagetray: AI plan limits and token usage for Claude, Codex and Antigravity
+const HELP: &str =
+    "usagetray: AI plan limits and token usage for Claude, Codex, Antigravity, Grok and Cursor
 
 USAGE:
   usagetray                 interactive terminal UI
@@ -145,7 +146,7 @@ fn print_once(s: &StateDto) {
         }
     }
     if s.accounts.is_empty() {
-        println!("\nNo signed-in Claude, Codex or Antigravity instance was found.");
+        println!("\nNo signed-in Claude, Codex, Antigravity, Grok or Cursor instance was found.");
     }
 }
 
