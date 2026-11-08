@@ -8,7 +8,7 @@ use usagetray_core::fmt as format;
 use usagetray_core::model::Provider;
 use usagetray_core::pricing::{format_cost, CostMode, ESTIMATE_LABEL};
 use usagetray_core::state::{
-    interval_label, short_title, AccountDto, Freshness, WindowDto, BACKGROUND_CHOICES, OPEN_CHOICES,
+    interval_label, short_title, AccountDto, Freshness, WindowDto, REFRESH_CHOICES,
 };
 use usagetray_core::{StateDto, UsageReport};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap;
@@ -95,8 +95,7 @@ pub enum Action {
     Autostart,
     HideFullscreen,
     Minimal,
-    Background(usize),
-    OpenInterval(usize),
+    RefreshInterval(usize),
     OpenDataDir,
     Quit,
 }
@@ -1641,14 +1640,10 @@ fn settings(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
         y += 48.0;
     }
     y += 14.0;
-    let bg_labels: Vec<String> = BACKGROUND_CHOICES
-        .iter()
-        .map(|s| interval_label(*s))
-        .collect();
-    let open_labels: Vec<String> = OPEN_CHOICES.iter().map(|s| interval_label(*s)).collect();
+    let labels: Vec<String> = REFRESH_CHOICES.iter().map(|s| interval_label(*s)).collect();
     let pick = |choices: &[u64], cur: u64| choices.iter().position(|x| *x == cur).unwrap_or(0);
     c.text(
-        "Refresh in the background every",
+        "Auto-refresh since the last refresh",
         Font::text(12.5),
         left.x + 2.0,
         y + 7.0,
@@ -1662,29 +1657,19 @@ fn settings(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
         v,
         hits,
         Rect::new(left.x, y, left.w, 28.0),
-        &bg_labels,
-        pick(&BACKGROUND_CHOICES, s.settings.refresh_background_secs),
-        Action::Background,
+        &labels,
+        pick(&REFRESH_CHOICES, s.settings.refresh_interval_secs),
+        Action::RefreshInterval,
     );
     y += 38.0;
     c.text(
-        "Refresh while the notch is open every",
-        Font::text(12.5),
+        "Opening shows saved usage. Refresh manually anytime.",
+        Font::text(11.5),
         left.x + 2.0,
         y + 7.0,
         left.w,
         TEXT2,
         Align::Left,
-    );
-    y += 16.0;
-    segmented(
-        c,
-        v,
-        hits,
-        Rect::new(left.x, y, left.w, 28.0),
-        &open_labels,
-        pick(&OPEN_CHOICES, s.settings.refresh_open_secs),
-        Action::OpenInterval,
     );
     y += 30.0;
     let left_h = y - area.y;

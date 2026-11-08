@@ -43,29 +43,43 @@ pub struct Settings {
     /// Manual override for "Rupiah per US dollar"; `None` uses the fetched rate.
     pub idr_per_usd: Option<f64>,
     pub cost_mode: CostMode,
-    /// Auto-refresh interval while nothing is open, in seconds.
-    #[serde(default = "default_background_secs")]
-    pub refresh_background_secs: u64,
-    /// Auto-refresh interval while the popover, dashboard or terminal UI is open.
-    #[serde(default = "default_open_secs")]
-    pub refresh_open_secs: u64,
+    /// Time since the last completed refresh, independent of UI visibility.
+    #[serde(
+        default = "default_refresh_secs",
+        alias = "refresh_background_secs",
+        deserialize_with = "deserialize_refresh_secs"
+    )]
+    pub refresh_interval_secs: u64,
 }
 
-fn default_background_secs() -> u64 {
-    5 * 60
+fn default_refresh_secs() -> u64 {
+    REFRESH_CHOICES[0]
 }
 
-fn default_open_secs() -> u64 {
-    60
+fn deserialize_refresh_secs<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
+    u64::deserialize(d).map(normalize_refresh_secs)
 }
 
 /// Choices offered in Settings, in seconds.
-pub const BACKGROUND_CHOICES: [u64; 6] = [60, 120, 300, 600, 900, 1800];
-pub const OPEN_CHOICES: [u64; 4] = [30, 60, 120, 300];
+pub const REFRESH_CHOICES: [u64; 3] = [3600, 7200, 10800];
+
+pub fn normalize_refresh_secs(secs: u64) -> u64 {
+    if REFRESH_CHOICES.contains(&secs) {
+        secs
+    } else {
+        default_refresh_secs()
+    }
+}
 
 /// `30s`, `1 min`, `15 min`.
 pub fn interval_label(secs: u64) -> String {
-    if secs < 60 {
+    if secs >= 3600 && secs.is_multiple_of(3600) {
+        format!(
+            "{} {}",
+            secs / 3600,
+            if secs == 3600 { "hour" } else { "hours" }
+        )
+    } else if secs < 60 {
         format!("{secs}s")
     } else {
         format!("{} min", secs / 60)
@@ -79,8 +93,7 @@ impl Default for Settings {
             notifications: true,
             idr_per_usd: None,
             cost_mode: CostMode::Usd,
-            refresh_background_secs: default_background_secs(),
-            refresh_open_secs: default_open_secs(),
+            refresh_interval_secs: default_refresh_secs(),
         }
     }
 }
@@ -202,7 +215,7 @@ impl StateDto {
             sync_done: 0,
             sync_total: 0,
             next_refresh: None,
-            refresh_every_secs: default_background_secs(),
+            refresh_every_secs: default_refresh_secs(),
             demo: false,
             os: crate::platform::os_label().into(),
             data_dir: String::new(),
@@ -648,10 +661,22 @@ mod tests {
     use crate::model::Identity;
 
     #[test]
-    fn settings_from_older_versions_get_default_intervals() {
+    fn settings_migrate_old_intervals_and_preserve_hourly_choices() {
         let old = r#"{"notifications":true,"idr_per_usd":null,"cost_mode":"usd"}"#;
         let s: Settings = serde_json::from_str(old).unwrap();
-        assert_eq!((s.refresh_background_secs, s.refresh_open_secs), (300, 60));
+        assert_eq!(s.refresh_interval_secs, 3600);
+        for secs in [0, 30, 60, 300, 1800, 3600, 7200, 10800, u64::MAX] {
+            let old = serde_json::json!({"notifications":true,"idr_per_usd":null,"cost_mode":"usd",
+                "refresh_background_secs":secs,"refresh_open_secs":30});
+            let s: Settings = serde_json::from_value(old).unwrap();
+            assert_eq!(s.refresh_interval_secs, normalize_refresh_secs(secs));
+            let round_trip: Settings =
+                serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+            assert_eq!(round_trip.refresh_interval_secs, s.refresh_interval_secs);
+        }
+        assert_eq!(interval_label(3600), "1 hour");
+        assert_eq!(interval_label(7200), "2 hours");
+        assert_eq!(interval_label(10800), "3 hours");
         assert_eq!(interval_label(30), "30s");
         assert_eq!(interval_label(900), "15 min");
     }
