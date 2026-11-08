@@ -1,4 +1,4 @@
-//! Find every Claude, Codex, Antigravity, Grok and Cursor instance on this machine without configuration.
+//! Find every Claude, Codex, Antigravity and Grok instance without configuration.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -326,24 +326,6 @@ pub fn discover() -> Inventory {
             problem: None,
             bin,
             launcher: None,
-            wsl: None,
-        });
-    }
-
-    // Cursor: detected only; plan usage lives on Cursor's servers.
-    let cursor_home = home.join(".cursor");
-    let cursor_launcher = platform::cursor_launcher();
-    if cursor_launcher.is_some() || cursor_home.is_dir() {
-        inv.instances.push(Instance {
-            id: "cursor-app".into(),
-            provider: Provider::Cursor,
-            kind: InstanceKind::Desktop,
-            label: "App".into(),
-            running: platform::cursor_running(&running),
-            home: cursor_home,
-            bin: None,
-            launcher: cursor_launcher,
-            problem: None,
             wsl: None,
         });
     }

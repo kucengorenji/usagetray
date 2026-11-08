@@ -36,6 +36,9 @@ impl Freshness {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
+    /// Loaded from profiles.json; display aliases never rewrite stored observations.
+    #[serde(skip)]
+    pub account_profiles: Vec<crate::profiles::AccountProfile>,
     pub notifications: bool,
     /// Manual override for "Rupiah per US dollar"; `None` uses the fetched rate.
     pub idr_per_usd: Option<f64>,
@@ -72,6 +75,7 @@ pub fn interval_label(secs: u64) -> String {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            account_profiles: Vec::new(),
             notifications: true,
             idr_per_usd: None,
             cost_mode: CostMode::Usd,
@@ -390,18 +394,52 @@ pub fn build_with(
 ) -> StateDto {
     let latest = store.latest().unwrap_or_default();
     let mut groups: BTreeMap<String, Vec<&Reading>> = BTreeMap::new();
-    for r in &latest {
-        groups.entry(r.identity.key.clone()).or_default().push(r);
+    for r in latest
+        .iter()
+        .filter(|r| r.identity.provider != Provider::Cursor)
+    {
+        let key = settings
+            .account_profiles
+            .iter()
+            .find(|p| p.matches(r.identity.provider, &r.identity.key))
+            .map(|p| p.key())
+            .unwrap_or_else(|| r.identity.key.clone());
+        groups.entry(key).or_default().push(r);
     }
     let mut accounts = Vec::new();
     for (key, rs) in groups {
-        let Some(best) = pick(&rs).map(|i| rs[i]) else {
+        let profile = settings.account_profiles.iter().find(|p| p.key() == key);
+        // A client without a percentage must not hide another client's cached quota.
+        let measured: Vec<_> = rs
+            .iter()
+            .copied()
+            .filter(|r| {
+                r.windows
+                    .iter()
+                    .any(|w| w.resets_at.is_none_or(|t| t > now))
+            })
+            .collect();
+        let candidates = if profile.is_some() && !measured.is_empty() {
+            &measured
+        } else {
+            &rs
+        };
+        let Some(best) = pick(candidates).map(|i| candidates[i]) else {
             continue;
         };
         let identity = store
-            .identity(&key)
+            .identity(&best.identity.key)
             .unwrap_or_else(|| best.identity.clone());
-        let snaps = store.snapshots(&key, now - Duration::days(31));
+        let keys: std::collections::BTreeSet<_> = match profile {
+            Some(p) => p.account_keys.iter().collect(),
+            None => rs.iter().map(|r| &r.identity.key).collect(),
+        };
+        let mut snaps: Vec<_> = keys
+            .into_iter()
+            .flat_map(|k| store.snapshots(k, now - Duration::days(31)))
+            .collect();
+        snaps.sort_by_key(|(at, _)| *at);
+        snaps.dedup_by_key(|(at, _)| *at);
         let mut windows: Vec<WindowDto> = best
             .windows
             .iter()
@@ -428,6 +466,8 @@ pub fn build_with(
                     label: offline_label(&r.instance_id),
                     kind: if r.instance_id.contains("-wsl:") {
                         InstanceKind::Wsl
+                    } else if r.instance_id.starts_with("grok-desktop:") {
+                        InstanceKind::Desktop
                     } else {
                         InstanceKind::Cli
                     },
@@ -441,7 +481,7 @@ pub fn build_with(
         }
         instances.sort_by_key(|c| (c.kind as u8, c.label.clone()));
         // Stable: 5-hour stays above weekly, and a provider's own order is kept.
-        windows.sort_by(|a, b| a.kind.order().cmp(&b.kind.order()));
+        windows.sort_by_key(|a| a.kind.order());
         let freshness = Freshness::of(best.observed_at, now);
         let hint =
             (inv_loaded && freshness != Freshness::Fresh && !instances.iter().any(|c| c.running))
@@ -454,8 +494,19 @@ pub fn build_with(
         accounts.push(AccountDto {
             key,
             provider: identity.provider,
-            title: identity.title,
-            subtitle: identity.subtitle,
+            title: profile.map(|p| p.title.clone()).unwrap_or(identity.title),
+            subtitle: match profile {
+                Some(p) => {
+                    let parts: Vec<_> = p
+                        .subtitle
+                        .iter()
+                        .chain(identity.subtitle.iter())
+                        .cloned()
+                        .collect();
+                    (!parts.is_empty()).then(|| parts.join(" · "))
+                }
+                None => identity.subtitle,
+            },
             freshness,
             observed_at: best.observed_at,
             live: best.live,
@@ -468,10 +519,23 @@ pub fn build_with(
             syncing: false,
         });
     }
-    // Two "Grok Bot" cards are not a list until the plan is in the title.
-    disambiguate_titles(&mut accounts);
+    // Keep the list in place while percentages update; explicit profiles follow file order.
+    accounts.sort_by(|a, b| {
+        let position = |a: &AccountDto| {
+            settings
+                .account_profiles
+                .iter()
+                .position(|p| p.key() == a.key)
+                .unwrap_or(usize::MAX)
+        };
+        a.provider
+            .cmp(&b.provider)
+            .then(position(a).cmp(&position(b)))
+            .then(a.title.cmp(&b.title))
+            .then(a.key.cmp(&b.key))
+    });
 
-    let mut providers: Vec<ProviderDto> = Provider::ALL
+    let providers: Vec<ProviderDto> = Provider::ALL
         .into_iter()
         .filter_map(|p| {
             let accs: Vec<&AccountDto> = accounts.iter().filter(|a| a.provider == p).collect();
@@ -494,29 +558,6 @@ pub fn build_with(
             })
         })
         .collect();
-    // Tightest provider first. A card with no percent (Cursor) stays at the end.
-    providers.sort_by(|a, b| {
-        tightest(&accounts, a.provider)
-            .partial_cmp(&tightest(&accounts, b.provider))
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then(provider_index(a.provider).cmp(&provider_index(b.provider)))
-    });
-    let provider_pos: std::collections::HashMap<Provider, usize> = providers
-        .iter()
-        .enumerate()
-        .map(|(i, p)| (p.provider, i))
-        .collect();
-    accounts.sort_by(|a, b| {
-        provider_pos
-            .get(&a.provider)
-            .cmp(&provider_pos.get(&b.provider))
-            .then(
-                room_key(a.left_percent)
-                    .partial_cmp(&room_key(b.left_percent))
-                    .unwrap_or(std::cmp::Ordering::Equal),
-            )
-            .then(a.title.cmp(&b.title))
-    });
 
     let lowest = accounts
         .iter()
@@ -542,6 +583,7 @@ pub fn build_with(
     let found = inv
         .instances
         .iter()
+        .filter(|i| i.provider != Provider::Cursor)
         .map(|i| FoundDto {
             provider: i.provider,
             label: i.label.clone(),
@@ -563,55 +605,6 @@ pub fn build_with(
     }
 }
 
-/// `None` sorts after every real percent. Lower left (tighter) sorts first.
-fn room_key(left: Option<f64>) -> f64 {
-    left.unwrap_or(f64::INFINITY)
-}
-
-fn tightest(accounts: &[AccountDto], provider: Provider) -> f64 {
-    accounts
-        .iter()
-        .filter(|a| a.provider == provider)
-        .map(|a| room_key(a.left_percent))
-        .fold(f64::INFINITY, f64::min)
-}
-
-fn provider_index(p: Provider) -> usize {
-    Provider::ALL
-        .iter()
-        .position(|x| *x == p)
-        .unwrap_or(usize::MAX)
-}
-
-/// Same title twice in one provider is unreadable. A short subtitle (a plan name)
-/// is appended; a long one (an email's org line) stays under the title.
-fn disambiguate_titles(accounts: &mut [AccountDto]) {
-    let mut groups: BTreeMap<(Provider, String), Vec<usize>> = BTreeMap::new();
-    for (i, a) in accounts.iter().enumerate() {
-        groups
-            .entry((a.provider, a.title.clone()))
-            .or_default()
-            .push(i);
-    }
-    for idxs in groups.into_values() {
-        if idxs.len() < 2 {
-            continue;
-        }
-        for i in idxs {
-            let Some(sub) = accounts[i].subtitle.as_deref() else {
-                continue;
-            };
-            let extra = sub.trim();
-            if extra.is_empty() || extra.chars().count() > 22 || accounts[i].title.contains(extra) {
-                continue;
-            }
-            accounts[i].title = format!("{} · {extra}", accounts[i].title);
-            // The plan is now the title, so the line under it would only repeat it.
-            accounts[i].subtitle = None;
-        }
-    }
-}
-
 fn offline_label(id: &str) -> String {
     if let Some(rest) = id.split("-wsl:").nth(1) {
         let distro = rest.split(':').next().unwrap_or("WSL");
@@ -629,6 +622,8 @@ fn offline_label(id: &str) -> String {
     let (label, s) = match kind {
         "claude-cli" => ("CLI", suffix(".claude")),
         "codex-cli" => ("CLI", suffix(".codex")),
+        "grok-cli" => ("CLI", suffix(".grok")),
+        "grok-desktop" => ("Desktop", suffix("Grok Bot")),
         "claude-desktop" => (
             "Desktop",
             crate::platform::profile_name(std::path::Path::new(path)).or_else(|| suffix("Claude")),
@@ -818,7 +813,7 @@ mod tests {
     }
 
     #[test]
-    fn list_puts_the_tightest_first_and_splits_duplicate_grok_titles() {
+    fn list_order_stays_stable_and_plan_names_do_not_define_accounts() {
         let store = Store::memory().unwrap();
         let now = Utc::now();
         for r in [
@@ -859,7 +854,7 @@ mod tests {
             ),
             reading("cursor:default", Provider::Cursor, "Cursor", None, 0.0),
         ] {
-            // Cursor has no window, so it sorts after every measured provider.
+            // A persisted Cursor row from an older build must never reappear.
             let r = if r.identity.provider == Provider::Cursor {
                 Reading {
                     windows: vec![],
@@ -875,12 +870,7 @@ mod tests {
         let names: Vec<_> = s.providers.iter().map(|p| p.provider).collect();
         assert_eq!(
             names,
-            vec![
-                Provider::Codex,
-                Provider::Grok,
-                Provider::Claude,
-                Provider::Cursor
-            ]
+            vec![Provider::Claude, Provider::Codex, Provider::Grok]
         );
         let grok: Vec<_> = s
             .accounts
@@ -888,10 +878,111 @@ mod tests {
             .filter(|a| a.provider == Provider::Grok)
             .map(|a| a.title.as_str())
             .collect();
-        assert_eq!(
-            grok,
-            vec!["Grok Bot · Premium", "Grok", "Grok Bot · Grok Bot Plan"]
+        assert_eq!(grok, vec!["Grok", "Grok Bot", "Grok Bot"]);
+        assert_eq!(s.accounts[0].provider, Provider::Claude);
+        assert_eq!(s.lowest.unwrap().provider, Provider::Codex);
+        assert!(s.accounts.iter().all(|a| a.provider != Provider::Cursor));
+        assert_eq!(Provider::from_id("cursor"), Some(Provider::Cursor));
+    }
+
+    #[test]
+    fn explicit_profiles_merge_clients_keep_history_and_leave_other_pools_separate() {
+        use crate::profiles::AccountProfile;
+        let store = Store::memory().unwrap();
+        let now = Utc::now();
+        let mut cli = reading(
+            "grok:cli:personal",
+            Provider::Grok,
+            "Grok",
+            Some("Premium"),
+            53.0,
         );
-        assert_eq!(s.accounts.last().unwrap().provider, Provider::Cursor);
+        cli.instance_id = "grok-cli:/h/.grok".into();
+        cli.observed_at = now - Duration::minutes(1);
+        cli.windows.insert(0, w(WindowKind::FiveHour, 10.0, None));
+        cli.windows.reverse();
+        let mut desktop = reading(
+            "grok:bot:personal",
+            Provider::Grok,
+            "Grok Bot",
+            Some("Premium"),
+            52.5,
+        );
+        desktop.instance_id = "grok-desktop:/h/Grok Bot 2".into();
+        desktop.observed_at = now - Duration::minutes(30);
+        let work = reading(
+            "grok:bot:work",
+            Provider::Grok,
+            "Grok Bot",
+            Some("Team"),
+            1.0,
+        );
+        let team = reading(
+            "grok:bot:personal:team:other",
+            Provider::Grok,
+            "Other team",
+            None,
+            80.0,
+        );
+        for r in [&cli, &desktop, &work, &team] {
+            store.put_reading(r).unwrap();
+        }
+        let settings = Settings {
+            account_profiles: vec![
+                AccountProfile {
+                    name: "personal".into(),
+                    provider: Provider::Grok,
+                    title: "Personal".into(),
+                    subtitle: Some("personal@example.com".into()),
+                    account_keys: vec![cli.identity.key.clone(), desktop.identity.key.clone()],
+                },
+                AccountProfile {
+                    name: "work".into(),
+                    provider: Provider::Grok,
+                    title: "Work".into(),
+                    subtitle: Some("work@example.com".into()),
+                    account_keys: vec![work.identity.key.clone()],
+                },
+            ],
+            ..Settings::default()
+        };
+        let s = build(&store, &Inventory::default(), &settings, now);
+        assert_eq!(s.providers[0].accounts, 3);
+        let a = &s.accounts[0];
+        assert_eq!(a.title, "Personal");
+        assert_eq!(
+            a.subtitle.as_deref(),
+            Some("personal@example.com · Premium")
+        );
+        assert_eq!(a.instances.len(), 2);
+        assert_eq!(a.instances[1].kind, InstanceKind::Desktop);
+        assert_eq!(a.instances[1].label, "Desktop · 2");
+        assert_eq!(a.windows[0].kind, WindowKind::FiveHour);
+        assert_eq!(a.windows[1].used_percent, 53.0);
+        assert_eq!(a.windows[1].history, vec![52.5, 53.0]);
+        assert_eq!(s.accounts[1].title, "Work");
+        assert_eq!(s.accounts[2].title, "Other team");
+        assert_eq!(store.latest().unwrap().len(), 4);
+
+        // Changed usage does not move cards, and aliases never sum their percentages.
+        cli.windows[0].used_percent = 2.0;
+        cli.observed_at = now;
+        store.put_reading(&cli).unwrap();
+        let changed = build(&store, &Inventory::default(), &settings, now);
+        assert_eq!(
+            changed.accounts.iter().map(|a| &a.key).collect::<Vec<_>>(),
+            s.accounts.iter().map(|a| &a.key).collect::<Vec<_>>()
+        );
+        assert_eq!(changed.accounts[0].windows[1].used_percent, 2.0);
+
+        cli.windows.clear();
+        cli.observed_at = now + Duration::seconds(1);
+        store.put_reading(&cli).unwrap();
+        let fallback = build(&store, &Inventory::default(), &settings, now);
+        assert_eq!(fallback.accounts[0].windows[0].used_percent, 52.5);
+        assert_eq!(
+            fallback.accounts[0].observed_at.timestamp_millis(),
+            desktop.observed_at.timestamp_millis()
+        );
     }
 }

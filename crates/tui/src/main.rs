@@ -10,7 +10,7 @@ use usagetray_core::pricing::{format_cost, CostMode};
 use usagetray_core::{Core, CoreOptions, StateDto};
 
 const HELP: &str =
-    "usagetray: AI plan limits and token usage for Claude, Codex, Antigravity, Grok and Cursor
+    "usagetray: AI plan limits and token usage for Claude, Codex, Antigravity and Grok
 
 USAGE:
   usagetray                 interactive terminal UI
@@ -146,7 +146,7 @@ fn print_once(s: &StateDto) {
         }
     }
     if s.accounts.is_empty() {
-        println!("\nNo signed-in Claude, Codex, Antigravity, Grok or Cursor instance was found.");
+        println!("\nNo signed-in Claude, Codex, Antigravity or Grok instance was found.");
     }
 }
 

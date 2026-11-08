@@ -35,7 +35,7 @@ use crate::appkit::{
     Sparkline, Tone, UsageBar,
 };
 
-const POPOVER_W: f64 = 700.0;
+const POPOVER_W: f64 = 740.0;
 const RANGES: [&str; 4] = ["24h", "7d", "30d", "90d"];
 const GROUPS: [&str; 3] = ["provider", "model", "agent"];
 const MODES: [CostMode; 4] = [
@@ -369,6 +369,7 @@ impl Controller {
 
         let head = stack(mtm, false, 6.0);
         let title = label(mtm, &a.title, 13.0, true, Tone::Primary);
+        title.setToolTip(Some(&ns(&a.title)));
         title.setContentCompressionResistancePriority_forOrientation(
             250.0,
             objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
@@ -402,6 +403,9 @@ impl Controller {
         }
         if !meta.is_empty() {
             let m = label(mtm, &meta.join(" · "), 11.0, false, Tone::Secondary);
+            m.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByWordWrapping);
+            m.setMaximumNumberOfLines(2);
+            m.setToolTip(Some(&ns(&meta.join(" · "))));
             fixed_width(&m, inner);
             body.addArrangedSubview(&m);
         }
@@ -437,7 +441,10 @@ impl Controller {
             // Long labels (Antigravity groups) sit above a full-width bar.
             let long = w.label.chars().count() > if full { 15 } else { 9 };
             if long {
-                body.addArrangedSubview(&label(mtm, &w.label, 11.0, false, Tone::Primary));
+                let name = label(mtm, &w.label, 11.0, false, Tone::Primary);
+                fixed_width(&name, inner);
+                name.setToolTip(Some(&ns(&w.label)));
+                body.addArrangedSubview(&name);
             }
             let lead = if long { 0.0 } else { label_w + 6.0 };
             let bar_w = inner - lead - PCT_W - 6.0;
@@ -532,6 +539,8 @@ impl Controller {
         for (text, tone) in [(&a.note, Tone::Yellow), (&a.hint, Tone::Yellow)] {
             if let Some(t) = text {
                 let x = label(mtm, t, 10.5, false, tone);
+                x.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByWordWrapping);
+                x.setMaximumNumberOfLines(3);
                 fixed_width(&x, inner);
                 body.addArrangedSubview(&x);
             }
@@ -609,7 +618,7 @@ impl Controller {
                 if loading {
                     "Reading your accounts…"
                 } else {
-                    "No signed-in Claude, Codex, Antigravity, Grok or Cursor instance was found."
+                    "No signed-in Claude, Codex, Antigravity or Grok instance was found."
                 },
                 13.0,
                 true,
@@ -630,8 +639,10 @@ impl Controller {
             root.addArrangedSubview(&Panel::wrap(mtm, &body, width, 16.0));
         }
         const GAP: f64 = 10.0;
-        let card_w = ((width - GAP * (cols as f64 - 1.0)) / cols as f64).floor();
         for p in &s.providers {
+            let section_cols = cols.min(p.accounts).max(1);
+            let card_w =
+                ((width - GAP * (section_cols as f64 - 1.0)) / section_cols as f64).floor();
             let section = stack(mtm, true, 8.0);
             let head = stack(mtm, false, 6.0);
             head.addArrangedSubview(&provider_mark(
@@ -649,7 +660,14 @@ impl Controller {
             if let (Some(a), Some(l)) = (&p.best_account, p.best_left) {
                 summary.push_str(&format!(" · most room: {} ({l:.0}% left)", short_title(a)));
             }
-            head.addArrangedSubview(&label(mtm, &summary, 11.0, false, Tone::Secondary));
+            let summary_label = label(mtm, &summary, 11.0, false, Tone::Secondary);
+            summary_label.setToolTip(Some(&ns(&summary)));
+            summary_label.setContentCompressionResistancePriority_forOrientation(
+                250.0,
+                objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
+            );
+            head.addArrangedSubview(&summary_label);
+            fixed_width(&head, width);
             section.addArrangedSubview(&head);
             let cards: Vec<Retained<NSView>> = s
                 .accounts
@@ -657,7 +675,7 @@ impl Controller {
                 .filter(|a| a.provider == p.provider)
                 .map(|a| Retained::into_super(self.card(a, full, card_w)))
                 .collect();
-            section.addArrangedSubview(&grid(mtm, cards, cols, GAP));
+            section.addArrangedSubview(&grid(mtm, cards, section_cols, GAP));
             root.addArrangedSubview(&section);
         }
         root
@@ -897,10 +915,9 @@ impl Controller {
     fn provider_tiles(&self, width: f64) -> Retained<NSStackView> {
         let mtm = self.mtm();
         let s = self.ivars().state.borrow().clone();
-        let n = s.providers.len().max(1) as f64;
-        let tile_w = ((width - 12.0 * (n - 1.0)) / n).floor();
-        let row = stack(mtm, false, 12.0);
-        row.setAlignment(NSLayoutAttribute::Top);
+        let cols = (((width + 12.0) / 212.0).floor() as usize).clamp(1, s.providers.len().max(1));
+        let tile_w = ((width - 12.0 * (cols as f64 - 1.0)) / cols as f64).floor();
+        let mut tiles = Vec::new();
         for p in &s.providers {
             let body = stack(mtm, true, 4.0);
             let head = stack(mtm, false, 6.0);
@@ -933,9 +950,9 @@ impl Controller {
                 false,
                 Tone::Secondary,
             ));
-            row.addArrangedSubview(&Panel::wrap(mtm, &body, tile_w, 14.0));
+            tiles.push(Retained::into_super(Panel::wrap(mtm, &body, tile_w, 14.0)));
         }
-        row
+        grid(mtm, tiles, cols, 12.0)
     }
 
     fn segmented(

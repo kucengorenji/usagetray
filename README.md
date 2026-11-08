@@ -1,6 +1,6 @@
 # UsageTray
 
-See how much of each AI plan you have left: every Claude, Codex and Antigravity account signed in on your machine, plus Grok and Cursor, with no extra login.
+See how much of each AI plan you have left: every Claude, Codex, Antigravity and Grok account signed in on your machine, with no extra login.
 
 - **`usagetray`** is a terminal app for macOS, Linux, WSL and Windows.
   It has an interactive UI plus `--once`, `--json` and `--usage` output.
@@ -83,7 +83,7 @@ All apps open on the last snapshot from the local database, so there is no wait.
 Fresh numbers load in the background: each probe runs in parallel, a spinner (`⟳ syncing` in the terminal) marks the accounts being updated, and each card changes as soon as its own probe returns.
 
 **Provider logos.**
-The apps show each provider's logo using the icon of the matching installed app: on a Mac `Claude.app`, `Codex.app` or `ChatGPT.app`, `Antigravity.app`, `Grok Bot.app` and `Cursor.app`; on Windows the Claude, Codex (ChatGPT) and Antigravity apps from the Start menu.
+The apps show each provider's logo using the icon of the matching installed app: on a Mac `Claude.app`, `Codex.app` or `ChatGPT.app`, `Antigravity.app` and `Grok Bot.app`; on Windows the Claude, Codex (ChatGPT) and Antigravity apps from the Start menu.
 They read them at runtime, so the repository ships no brand artwork.
 If an app is not installed, a colored dot or initial is shown instead.
 
@@ -102,15 +102,13 @@ The pill on the right shows the time until reset.
 | Codex | `~/.codex`, `~/.codex-*` with `auth.json` | same | same, plus `Documents\Codex\Profiles\*\codex-home` and running WSL distros |
 | Antigravity | `agy` on `PATH` or in `~/.local/bin`; `~/.gemini/antigravity*/conversations` | same | `agy` in running WSL distros; IDE conversations for token history |
 | Grok | CLI: `~/.grok*` sessions and billing logs; Bot: `~/Library/Application Support/Grok Bot*/sand-client-persistence` | CLI logs | CLI logs; Bot: `%APPDATA%\Grok Bot*\sand-client-persistence` |
-| Cursor | `Cursor.app` or `~/.cursor` (detected only) | `~/.cursor` | `%LOCALAPPDATA%\Programs\cursor`, `%USERPROFILE%\.cursor` |
 
 - **Claude limits** come from `claude` in stream-json mode with the `get_usage` control request, run once per config dir.
 - **Codex limits** come from `codex app-server` (`account/rateLimits/read`).
   If that fails, they fall back to the newest rollout file.
   On Windows without `codex` on `PATH`, the copy the Codex desktop app keeps in `%USERPROFILE%\.codex` is used.
 - **Antigravity limits** come from `agy -p /usage --output-format json`.
-- **Grok** reads the CLI's logged `creditUsagePercent` and Grok Bot's cached weekly percentage and reset time. Bot caches are selected by the active account slot, with separate quota pools for teams. Readings retain the original timestamp; open Grok Bot to update an old cache. CLI logs without an account identity stay separate from Bot accounts.
-- **Cursor** keeps plan usage on its servers, so its card only shows that Cursor is installed. UsageTray does not read Cursor's login token.
+- **Grok** reads the CLI's logged `creditUsagePercent` and Grok Bot's cached weekly percentage and reset time. Bot caches are selected by the active account slot, with separate quota pools for teams. Readings retain the original timestamp; open Grok Bot to update an old cache. Each CLI profile has its own key. Link clients sharing a quota with `profiles.json` (below).
 - **Token history** comes from `projects/**/*.jsonl` (Claude), `sessions/**/*.jsonl` (Codex), the Antigravity conversation DBs and Grok's `sessions/**/updates.jsonl`.
   Files are scanned incrementally.
 - **WSL from Windows**: only distros that are already running are read, because touching a stopped one would boot it.
@@ -119,6 +117,33 @@ The pill on the right shows the time until reset.
 The same account seen in several places (CLI, desktop, WSL) becomes one card, keyed by organization id (Claude) or account id (Codex).
 Each card lists its instances as chips, for example `CLI ● up` or `Desktop ○ off`.
 A stopped instance gets a **Start** button.
+
+### Account profiles
+
+Providers stay in this order: Claude, Codex, Antigravity, Grok. Usage changes update the bars without moving cards. Inside a card, 5-hour limits precede weekly limits. The header still highlights the lowest remaining quota.
+
+For clients without a common account identifier, create `profiles.json` in UsageTray's data directory (see **Data**). Use the account `key` values from `usagetray --json` to explicitly link clients that share the same quota pool:
+
+```json
+[
+  {
+    "name": "personal",
+    "provider": "grok",
+    "title": "Personal",
+    "subtitle": "your personal account",
+    "account_keys": ["grok:cli:grok-cli:/home/you/.grok", "grok:bot:YOUR_PERSONAL_SCOPE"]
+  },
+  {
+    "name": "work",
+    "provider": "grok",
+    "title": "Work",
+    "subtitle": "your work account",
+    "account_keys": ["grok:bot:YOUR_WORK_SCOPE"]
+  }
+]
+```
+
+Restart UsageTray after editing the file. Profiles appear in file order within each provider; unlisted accounts follow by title. A profile appears only when it has an observation. UsageTray uses the newest reading for a shared pool, keeps the original timestamps and history, and never adds percentages together. Unlisted accounts and team pools stay separate. Account keys may appear only once, and must match the profile's provider; invalid files produce a startup error. This file contains labels and account identifiers, never credentials.
 
 **Privacy**
 

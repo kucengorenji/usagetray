@@ -188,7 +188,7 @@ pub fn reading(
     }
     Reading {
         identity: Identity {
-            key: ACCOUNT_KEY.into(),
+            key: format!("grok:cli:{instance_id}"),
             provider: Provider::Grok,
             title: "Grok".into(),
             subtitle,
@@ -379,5 +379,13 @@ mod tests {
         assert!(last_billing("{\"msg\":\"x\"}\n").is_none());
         let r = reading(None, "grok-cli:x", Utc::now());
         assert!(r.extras.is_empty() && r.note.is_some());
+    }
+
+    #[test]
+    fn cli_profiles_do_not_share_a_default_account() {
+        let now = Utc::now();
+        let personal = reading(None, "grok-cli:/home/u/.grok", now);
+        let work = reading(None, "grok-cli:/home/u/.grok-work", now);
+        assert_ne!(personal.identity.key, work.identity.key);
     }
 }
