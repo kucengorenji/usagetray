@@ -101,7 +101,7 @@ The pill on the right shows the time until reset.
 | Claude desktop | `~/Library/Application Support/Claude*/plan-usage-history.json` | — | `%LOCALAPPDATA%\Claude-Data\claude_*`, `%APPDATA%\Claude`, `%USERPROFILE%\ClaudeProfiles\*\UserData` |
 | Codex | `~/.codex`, `~/.codex-*` with `auth.json` | same | same, plus `Documents\Codex\Profiles\*\codex-home` and running WSL distros |
 | Antigravity | `agy` on `PATH` or in `~/.local/bin`; `~/.gemini/antigravity*/conversations` | same | `agy` in running WSL distros; IDE conversations for token history |
-| Grok | `~/.grok`, `~/.grok-*`: `sessions/**/updates.jsonl`, `logs/unified.jsonl` | same | same |
+| Grok | CLI: `~/.grok*` sessions and billing logs; Bot: `~/Library/Application Support/Grok Bot*/sand-client-persistence` | CLI logs | CLI logs; Bot: `%APPDATA%\Grok Bot*\sand-client-persistence` |
 | Cursor | `Cursor.app` or `~/.cursor` (detected only) | `~/.cursor` | `%LOCALAPPDATA%\Programs\cursor`, `%USERPROFILE%\.cursor` |
 
 - **Claude limits** come from `claude` in stream-json mode with the `get_usage` control request, run once per config dir.
@@ -109,7 +109,7 @@ The pill on the right shows the time until reset.
   If that fails, they fall back to the newest rollout file.
   On Windows without `codex` on `PATH`, the copy the Codex desktop app keeps in `%USERPROFILE%\.codex` is used.
 - **Antigravity limits** come from `agy -p /usage --output-format json`.
-- **Grok** has no limits command. Its card shows the plan and billing period the CLI last logged.
+- **Grok** reads the CLI's logged `creditUsagePercent` and Grok Bot's cached weekly percentage and reset time. Bot caches are selected by the active account slot, with separate quota pools for teams. Readings retain the original timestamp; open Grok Bot to update an old cache. CLI logs without an account identity stay separate from Bot accounts.
 - **Cursor** keeps plan usage on its servers, so its card only shows that Cursor is installed. UsageTray does not read Cursor's login token.
 - **Token history** comes from `projects/**/*.jsonl` (Claude), `sessions/**/*.jsonl` (Codex), the Antigravity conversation DBs and Grok's `sessions/**/updates.jsonl`.
   Files are scanned incrementally.
