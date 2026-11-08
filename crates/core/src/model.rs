@@ -60,6 +60,17 @@ impl WindowKind {
     pub fn is_primary(self) -> bool {
         matches!(self, WindowKind::FiveHour | WindowKind::Weekly)
     }
+
+    /// Display order inside a card: the short window above the long one.
+    pub fn order(self) -> u8 {
+        match self {
+            WindowKind::FiveHour => 0,
+            WindowKind::Weekly => 1,
+            WindowKind::WeeklyScoped => 2,
+            WindowKind::Monthly => 3,
+            WindowKind::Other => 4,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

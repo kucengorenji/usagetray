@@ -30,7 +30,7 @@ use usagetray_core::state::{
 use usagetray_core::{Core, CoreOptions, StateDto};
 
 use crate::appkit::{
-    button, checkbox, fixed_width, grid, icon_button, insets, label, mono, ns, progress,
+    button, checkbox, fixed_width, flow_row, grid, icon_button, insets, label, mono, ns, progress,
     provider_mark, separator, spinner, stack, tone_for_left, DayChart, FlippedView, Panel,
     Sparkline, Tone, UsageBar,
 };
@@ -406,32 +406,9 @@ impl Controller {
             body.addArrangedSubview(&m);
         }
 
-        let chips = stack(mtm, false, 10.0);
-        for c in &a.instances {
-            let (dot, tone) = match (c.known, c.running) {
-                (false, _) => ("◌", Tone::Secondary),
-                (true, true) => ("●", Tone::Green),
-                (true, false) => ("○", Tone::Secondary),
-            };
-            let chip = stack(mtm, false, 3.0);
-            chip.addArrangedSubview(&label(mtm, dot, 9.0, false, tone));
-            chip.addArrangedSubview(&label(mtm, &c.label, 11.0, false, Tone::Secondary));
-            chips.addArrangedSubview(&chip);
-            if c.can_start {
-                let mut ids = self.ivars().start_ids.borrow_mut();
-                ids.push(c.id.clone());
-                let b = button(
-                    mtm,
-                    "Start",
-                    self.target(),
-                    sel!(start:),
-                    (ids.len() - 1) as isize,
-                );
-                b.setControlSize(objc2_app_kit::NSControlSize::Mini);
-                chips.addArrangedSubview(&b);
-            }
+        if !a.instances.is_empty() {
+            body.addArrangedSubview(&self.instance_chips(a, inner));
         }
-        body.addArrangedSubview(&chips);
 
         let label_w: f64 = if full { 92.0 } else { 58.0 };
         const PCT_W: f64 = 66.0;
@@ -560,6 +537,55 @@ impl Controller {
             }
         }
         Panel::wrap(mtm, &body, width, PAD)
+    }
+
+    /// Instance chips, wrapped so a Start button is never clipped to "St…".
+    fn instance_chips(&self, a: &AccountDto, inner: f64) -> Retained<NSStackView> {
+        let mtm = self.mtm();
+        let rows = stack(mtm, true, 4.0);
+        let mut row = flow_row(mtm, 8.0);
+        let mut used = 0.0;
+        for c in &a.instances {
+            let (dot, tone) = match (c.known, c.running) {
+                (false, _) => ("◌", Tone::Secondary),
+                (true, true) => ("●", Tone::Green),
+                (true, false) => ("○", Tone::Secondary),
+            };
+            let chip = stack(mtm, false, 3.0);
+            chip.addArrangedSubview(&label(mtm, dot, 9.0, false, tone));
+            chip.addArrangedSubview(&label(mtm, &c.label, 11.0, false, Tone::Secondary));
+            let mut extra = 0.0;
+            let start = if c.can_start {
+                let mut ids = self.ivars().start_ids.borrow_mut();
+                ids.push(c.id.clone());
+                let b = button(
+                    mtm,
+                    "Start",
+                    self.target(),
+                    sel!(start:),
+                    (ids.len() - 1) as isize,
+                );
+                b.setControlSize(objc2_app_kit::NSControlSize::Mini);
+                extra = 58.0;
+                Some(b)
+            } else {
+                None
+            };
+            // 11pt label, plus the dot. Wrap before the row runs past the card.
+            let need = 18.0 + c.label.chars().count() as f64 * 6.6 + extra;
+            if used > 0.0 && used + 8.0 + need > inner {
+                rows.addArrangedSubview(&row);
+                row = flow_row(mtm, 8.0);
+                used = 0.0;
+            }
+            used += if used > 0.0 { 8.0 } else { 0.0 } + need;
+            row.addArrangedSubview(&chip);
+            if let Some(b) = start {
+                row.addArrangedSubview(&b);
+            }
+        }
+        rows.addArrangedSubview(&row);
+        rows
     }
 
     /// Provider sections, each a heading plus a grid of account cards.

@@ -261,6 +261,13 @@ pub fn tone_for_left(left: f64) -> Tone {
     }
 }
 
+/// Horizontal row that keeps each item's own width. `Fill` would squash the last chip.
+pub fn flow_row(mtm: MainThreadMarker, spacing: f64) -> Retained<NSStackView> {
+    let s = stack(mtm, false, spacing);
+    s.setDistribution(NSStackViewDistribution::EqualSpacing);
+    s
+}
+
 pub fn stack(mtm: MainThreadMarker, vertical: bool, spacing: f64) -> Retained<NSStackView> {
     let s = NSStackView::new(mtm);
     if vertical {

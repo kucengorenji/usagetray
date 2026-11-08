@@ -272,8 +272,21 @@ pub async fn read_agy(inst: &Instance) -> InstanceRead {
     }
 }
 
-/// Grok: plan and billing period from the CLI's log. No CLI is started.
+/// Grok: cached usage from the desktop app or billing log. No CLI is started.
 pub fn read_grok(inst: &Instance) -> InstanceRead {
+    if inst.kind == InstanceKind::Desktop {
+        let Some((scope, path)) = grok::desktop_source(&inst.home) else {
+            return InstanceRead::Note("Grok Bot has no usage cache for its active account".into());
+        };
+        let reading = std::fs::read(path)
+            .ok()
+            .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
+            .and_then(|v| grok::desktop_reading(&v, &scope, &inst.id, Utc::now()));
+        return match reading {
+            Some(r) => InstanceRead::Readings(vec![r]),
+            None => InstanceRead::Note("Grok Bot usage cache is unavailable or unsupported".into()),
+        };
+    }
     let tail = read_tail(&inst.home.join("logs").join("unified.jsonl"), 1024 * 1024);
     let billing = tail.as_deref().and_then(grok::last_billing);
     InstanceRead::Readings(vec![grok::reading(billing, &inst.id, Utc::now())])

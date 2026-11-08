@@ -402,7 +402,7 @@ pub fn build_with(
             .identity(&key)
             .unwrap_or_else(|| best.identity.clone());
         let snaps = store.snapshots(&key, now - Duration::days(31));
-        let windows: Vec<WindowDto> = best
+        let mut windows: Vec<WindowDto> = best
             .windows
             .iter()
             .map(|w| window_dto(w, &snaps, now))
@@ -440,6 +440,8 @@ pub fn build_with(
             instances.push(chip);
         }
         instances.sort_by_key(|c| (c.kind as u8, c.label.clone()));
+        // Stable: 5-hour stays above weekly, and a provider's own order is kept.
+        windows.sort_by(|a, b| a.kind.order().cmp(&b.kind.order()));
         let freshness = Freshness::of(best.observed_at, now);
         let hint =
             (inv_loaded && freshness != Freshness::Fresh && !instances.iter().any(|c| c.running))
@@ -466,9 +468,10 @@ pub fn build_with(
             syncing: false,
         });
     }
-    accounts.sort_by(|a, b| (a.provider, &a.title).cmp(&(b.provider, &b.title)));
+    // Two "Grok Bot" cards are not a list until the plan is in the title.
+    disambiguate_titles(&mut accounts);
 
-    let providers = Provider::ALL
+    let mut providers: Vec<ProviderDto> = Provider::ALL
         .into_iter()
         .filter_map(|p| {
             let accs: Vec<&AccountDto> = accounts.iter().filter(|a| a.provider == p).collect();
@@ -491,6 +494,29 @@ pub fn build_with(
             })
         })
         .collect();
+    // Tightest provider first. A card with no percent (Cursor) stays at the end.
+    providers.sort_by(|a, b| {
+        tightest(&accounts, a.provider)
+            .partial_cmp(&tightest(&accounts, b.provider))
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(provider_index(a.provider).cmp(&provider_index(b.provider)))
+    });
+    let provider_pos: std::collections::HashMap<Provider, usize> = providers
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (p.provider, i))
+        .collect();
+    accounts.sort_by(|a, b| {
+        provider_pos
+            .get(&a.provider)
+            .cmp(&provider_pos.get(&b.provider))
+            .then(
+                room_key(a.left_percent)
+                    .partial_cmp(&room_key(b.left_percent))
+                    .unwrap_or(std::cmp::Ordering::Equal),
+            )
+            .then(a.title.cmp(&b.title))
+    });
 
     let lowest = accounts
         .iter()
@@ -534,6 +560,55 @@ pub fn build_with(
         found,
         settings: settings.clone(),
         ..StateDto::empty()
+    }
+}
+
+/// `None` sorts after every real percent. Lower left (tighter) sorts first.
+fn room_key(left: Option<f64>) -> f64 {
+    left.unwrap_or(f64::INFINITY)
+}
+
+fn tightest(accounts: &[AccountDto], provider: Provider) -> f64 {
+    accounts
+        .iter()
+        .filter(|a| a.provider == provider)
+        .map(|a| room_key(a.left_percent))
+        .fold(f64::INFINITY, f64::min)
+}
+
+fn provider_index(p: Provider) -> usize {
+    Provider::ALL
+        .iter()
+        .position(|x| *x == p)
+        .unwrap_or(usize::MAX)
+}
+
+/// Same title twice in one provider is unreadable. A short subtitle (a plan name)
+/// is appended; a long one (an email's org line) stays under the title.
+fn disambiguate_titles(accounts: &mut [AccountDto]) {
+    let mut groups: BTreeMap<(Provider, String), Vec<usize>> = BTreeMap::new();
+    for (i, a) in accounts.iter().enumerate() {
+        groups
+            .entry((a.provider, a.title.clone()))
+            .or_default()
+            .push(i);
+    }
+    for idxs in groups.into_values() {
+        if idxs.len() < 2 {
+            continue;
+        }
+        for i in idxs {
+            let Some(sub) = accounts[i].subtitle.as_deref() else {
+                continue;
+            };
+            let extra = sub.trim();
+            if extra.is_empty() || extra.chars().count() > 22 || accounts[i].title.contains(extra) {
+                continue;
+            }
+            accounts[i].title = format!("{} · {extra}", accounts[i].title);
+            // The plan is now the title, so the line under it would only repeat it.
+            accounts[i].subtitle = None;
+        }
     }
 }
 
@@ -716,5 +791,107 @@ mod tests {
         assert_eq!(s.providers[0].best_left, Some(30.0));
         // nothing running in an empty inventory → hint only when not fresh
         assert!(a.hint.is_none());
+    }
+
+    fn reading(
+        key: &str,
+        provider: Provider,
+        title: &str,
+        sub: Option<&str>,
+        used: f64,
+    ) -> Reading {
+        Reading {
+            identity: Identity {
+                key: key.into(),
+                provider,
+                title: title.into(),
+                subtitle: sub.map(str::to_string),
+                rank: 1,
+            },
+            instance_id: format!("{key}:inst"),
+            live: false,
+            observed_at: Utc::now(),
+            windows: vec![w(WindowKind::Weekly, used, None)],
+            extras: vec![],
+            note: None,
+        }
+    }
+
+    #[test]
+    fn list_puts_the_tightest_first_and_splits_duplicate_grok_titles() {
+        let store = Store::memory().unwrap();
+        let now = Utc::now();
+        for r in [
+            reading(
+                "claude:a",
+                Provider::Claude,
+                "ada@x.test",
+                Some("Pro plan"),
+                10.0,
+            ),
+            reading(
+                "codex:a",
+                Provider::Codex,
+                "ada@x.test",
+                Some("Team · workspace abc"),
+                90.0,
+            ),
+            reading(
+                "grok:bot:1",
+                Provider::Grok,
+                "Grok Bot",
+                Some("Premium"),
+                52.0,
+            ),
+            reading(
+                "grok:bot:2",
+                Provider::Grok,
+                "Grok Bot",
+                Some("Grok Bot Plan"),
+                1.0,
+            ),
+            reading(
+                "grok:default",
+                Provider::Grok,
+                "Grok",
+                Some("SuperGrok plan"),
+                41.0,
+            ),
+            reading("cursor:default", Provider::Cursor, "Cursor", None, 0.0),
+        ] {
+            // Cursor has no window, so it sorts after every measured provider.
+            let r = if r.identity.provider == Provider::Cursor {
+                Reading {
+                    windows: vec![],
+                    note: Some("no local quota".into()),
+                    ..r
+                }
+            } else {
+                r
+            };
+            store.put_reading(&r).unwrap();
+        }
+        let s = build(&store, &Inventory::default(), &Settings::default(), now);
+        let names: Vec<_> = s.providers.iter().map(|p| p.provider).collect();
+        assert_eq!(
+            names,
+            vec![
+                Provider::Codex,
+                Provider::Grok,
+                Provider::Claude,
+                Provider::Cursor
+            ]
+        );
+        let grok: Vec<_> = s
+            .accounts
+            .iter()
+            .filter(|a| a.provider == Provider::Grok)
+            .map(|a| a.title.as_str())
+            .collect();
+        assert_eq!(
+            grok,
+            vec!["Grok Bot · Premium", "Grok", "Grok Bot · Grok Bot Plan"]
+        );
+        assert_eq!(s.accounts.last().unwrap().provider, Provider::Cursor);
     }
 }
