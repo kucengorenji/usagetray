@@ -11,7 +11,10 @@ use crate::util::home_dir;
 /// does not report it or the machine has not slept since boot.
 #[cfg(target_os = "macos")]
 pub fn secs_since_wake() -> Option<u64> {
-    let mut tv = libc::timeval { tv_sec: 0, tv_usec: 0 };
+    let mut tv = libc::timeval {
+        tv_sec: 0,
+        tv_usec: 0,
+    };
     let mut len = std::mem::size_of::<libc::timeval>();
     // SAFETY: `kern.waketime` is a `struct timeval`; the buffer and its length match it.
     let rc = unsafe {

@@ -12,12 +12,11 @@ pub enum Provider {
 }
 
 impl Provider {
-    pub const ALL: [Provider; 5] = [
+    pub const ALL: [Provider; 4] = [
         Provider::Claude,
         Provider::Codex,
         Provider::Antigravity,
         Provider::Grok,
-        Provider::Cursor,
     ];
 
     pub fn name(self) -> &'static str {
@@ -41,6 +40,10 @@ impl Provider {
     }
 
     pub fn from_id(s: &str) -> Option<Self> {
+        // Recognize old database rows so they can be excluded without becoming Claude rows.
+        if s == "cursor" {
+            return Some(Provider::Cursor);
+        }
         Provider::ALL.into_iter().find(|p| p.id() == s)
     }
 }
