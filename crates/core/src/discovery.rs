@@ -1,4 +1,4 @@
-//! Find every Claude, Codex, Antigravity, Grok and Cursor instance on this machine without configuration.
+//! Find every Claude, Codex, Antigravity and Grok instance without configuration.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -61,6 +61,38 @@ fn dirs_with_prefix(home: &Path, prefix: &str) -> Vec<PathBuf> {
     }
     out.sort();
     out
+}
+
+#[cfg(any(target_os = "macos", windows))]
+fn discover_grok_desktops(inv: &mut Inventory, base: &Path, running: &[String]) {
+    let Ok(entries) = std::fs::read_dir(base) else {
+        return;
+    };
+    let mut dirs: Vec<_> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n == "Grok Bot" || n.starts_with("Grok Bot "))
+                && crate::limits::grok::desktop_source(p).is_some()
+        })
+        .collect();
+    dirs.sort();
+    for dir in dirs {
+        inv.instances.push(Instance {
+            id: format!("grok-desktop:{}", dir.display()),
+            provider: Provider::Grok,
+            kind: InstanceKind::Desktop,
+            label: label("Desktop", suffix(&dir, "Grok Bot")),
+            running: platform::desktop_running(&dir, running),
+            home: dir,
+            bin: None,
+            launcher: None,
+            problem: None,
+            wsl: None,
+        });
+    }
 }
 
 /// `.claude.json` candidates for a config dir. The default `~/.claude` keeps its live copy
@@ -256,7 +288,18 @@ pub fn discover() -> Inventory {
         });
     }
 
-    // Grok: token history from sessions, plan details from the CLI's own log.
+    #[cfg(target_os = "macos")]
+    discover_grok_desktops(
+        &mut inv,
+        &home.join("Library/Application Support"),
+        &running,
+    );
+    #[cfg(windows)]
+    if let Some(base) = std::env::var_os("APPDATA") {
+        discover_grok_desktops(&mut inv, &PathBuf::from(base), &running);
+    }
+
+    // Grok: token history and billing from the CLI's own logs.
     let grok_bin = find_bin("grok");
     for dir in dirs_with_prefix(&home, ".grok") {
         let suf = suffix(&dir, ".grok");
@@ -283,24 +326,6 @@ pub fn discover() -> Inventory {
             problem: None,
             bin,
             launcher: None,
-            wsl: None,
-        });
-    }
-
-    // Cursor: detected only; plan usage lives on Cursor's servers.
-    let cursor_home = home.join(".cursor");
-    let cursor_launcher = platform::cursor_launcher();
-    if cursor_launcher.is_some() || cursor_home.is_dir() {
-        inv.instances.push(Instance {
-            id: "cursor-app".into(),
-            provider: Provider::Cursor,
-            kind: InstanceKind::Desktop,
-            label: "App".into(),
-            running: platform::cursor_running(&running),
-            home: cursor_home,
-            bin: None,
-            launcher: cursor_launcher,
-            problem: None,
             wsl: None,
         });
     }

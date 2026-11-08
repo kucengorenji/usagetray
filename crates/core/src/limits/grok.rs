@@ -1,15 +1,122 @@
-//! Grok plan details from the CLI's own log (`~/.grok/logs/unified.jsonl`). The CLI logs its
-//! billing config but no usage percentage, so a Grok card carries the plan and period only.
+//! Passive Grok billing readings from CLI logs and Grok Bot's active-account cache.
+
+use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-use crate::model::{Extra, Identity, Provider, Reading};
-use crate::util::{parse_time, str_of, title_case};
+use crate::model::{Extra, Identity, LimitWindow, Provider, Reading, WindowKind};
+use crate::util::{num, parse_time, str_of, title_case};
 
 pub const ACCOUNT_KEY: &str = "grok:default";
 pub const NO_LIMITS: &str =
-    "Grok does not report plan limits locally; tokens and cost are in Usage";
+    "No usage percentage in the latest Grok billing log; tokens and cost are in Usage";
+
+// Persistence keys are RFC 4648 base32 filenames, lowercase and without padding.
+fn blob_name(key: &str) -> String {
+    const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyz234567";
+    let (mut bits, mut buffer) = (0, 0u32);
+    let mut out = String::new();
+    for byte in key.bytes() {
+        buffer = (buffer << 8) | u32::from(byte);
+        bits += 8;
+        while bits >= 5 {
+            bits -= 5;
+            out.push(ALPHABET[((buffer >> bits) & 31) as usize] as char);
+        }
+        buffer &= (1 << bits) - 1;
+    }
+    if bits > 0 {
+        out.push(ALPHABET[((buffer << (5 - bits)) & 31) as usize] as char);
+    }
+    out + ".blob"
+}
+
+fn encode_scope(scope: &str) -> String {
+    scope.bytes().fold(String::new(), |mut out, b| {
+        if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
+            out.push(b as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(out, "%{b:02X}");
+        }
+        out
+    })
+}
+
+/// Select only the signed-in account's quota blob, without opening any other app data.
+pub fn desktop_source(home: &Path) -> Option<(String, PathBuf)> {
+    let dir = home.join("sand-client-persistence");
+    let raw =
+        std::fs::read(dir.join(blob_name("sand.client.slice.client-meta.account-slot"))).ok()?;
+    let slot: Value = serde_json::from_slice(&raw).ok()?;
+    if slot.get("schemaVersion")?.as_u64()? != 1 {
+        return None;
+    }
+    let account = slot.get("value")?.as_str().filter(|s| !s.is_empty())?;
+    let scope = encode_scope(account);
+    let key = format!("sand.client.slice.account.{scope}.weekly-usage.cache");
+    let path = dir.join(blob_name(&key));
+    path.is_file().then_some((scope, path))
+}
+
+pub fn desktop_reading(
+    cache: &Value,
+    scope: &str,
+    instance_id: &str,
+    now: DateTime<Utc>,
+) -> Option<Reading> {
+    if cache.get("schemaVersion")?.as_u64()? != 2 {
+        return None;
+    }
+    let value = cache.get("value")?;
+    if value.get("kind")?.as_str()? != "present" {
+        return None;
+    }
+    let reading = value.get("reading")?;
+    let usage = reading.get("usage")?;
+    let observed_at = DateTime::from_timestamp_millis(reading.get("readAtMs")?.as_i64()?)?;
+    let reset = DateTime::from_timestamp_millis(usage.get("nextResetMs")?.as_i64()?)?;
+    let used = num(usage, "percentUsed").filter(|p| p.is_finite() && *p >= 0.0)?;
+    let team = match value.get("selectedTeamId") {
+        Some(Value::Null) => String::new(),
+        Some(Value::String(id)) if !id.is_empty() => format!(":team:{}", encode_scope(id)),
+        _ => return None,
+    };
+    let mut windows = Vec::new();
+    let note = if usage.get("hasNonZeroIncludedLimit")?.as_bool()? {
+        if reset > now {
+            windows.push(
+                LimitWindow::new("Weekly", WindowKind::Weekly, used)
+                    .resets(Some(reset))
+                    .mins(Some(10080)),
+            );
+            None
+        } else {
+            Some("Last usage period ended; open Grok Bot to refresh".into())
+        }
+    } else {
+        Some("No included Grok Bot usage limit in this plan".into())
+    };
+    Some(Reading {
+        identity: Identity {
+            key: format!("grok:bot:{scope}{team}"),
+            provider: Provider::Grok,
+            title: "Grok Bot".into(),
+            subtitle: str_of(usage, "unifiedPlanName").or_else(|| str_of(usage, "grokPlanLabel")),
+            rank: 2,
+        },
+        instance_id: instance_id.into(),
+        live: false,
+        observed_at,
+        windows,
+        extras: vec![Extra::new(
+            "Period",
+            format!("Weekly, resets {}", reset.format("%-d %b %H:%M UTC")),
+        )],
+        note,
+    })
+}
 
 /// Newest `billing: fetched credits config` entry in a log tail: `(logged at, ctx)`.
 pub fn last_billing(tail: &str) -> Option<(DateTime<Utc>, Value)> {
@@ -38,12 +145,14 @@ pub fn reading(
     let mut extras = Vec::new();
     let mut subtitle = None;
     let mut observed_at = now;
+    let mut windows = Vec::new();
     if let Some((at, ctx)) = &billing {
         observed_at = *at;
         if let Some(tier) = str_of(ctx, "subscriptionTier").filter(|t| !t.is_empty()) {
             subtitle = Some(format!("{tier} plan"));
         }
-        let period = ctx.get("config").and_then(|c| c.get("currentPeriod"));
+        let config = ctx.get("config");
+        let period = config.and_then(|c| c.get("currentPeriod"));
         if let Some(p) = period {
             let name = str_of(p, "type")
                 .map(|t| period_name(&t))
@@ -56,10 +165,30 @@ pub fn reading(
             };
             extras.push(Extra::new("Period", detail));
         }
+        if let Some(used) = config
+            .and_then(|c| num(c, "creditUsagePercent"))
+            .filter(|p| p.is_finite() && *p >= 0.0)
+        {
+            let end = period.and_then(|p| p.get("end")).and_then(parse_time);
+            let start = period.and_then(|p| p.get("start")).and_then(parse_time);
+            if end.is_none_or(|e| e > now) && start.is_none_or(|s| s <= now) {
+                let (label, kind) = match period.and_then(|p| p.get("type")).and_then(Value::as_str)
+                {
+                    Some("USAGE_PERIOD_TYPE_WEEKLY") => ("Weekly", WindowKind::Weekly),
+                    Some("USAGE_PERIOD_TYPE_MONTHLY") => ("Monthly", WindowKind::Monthly),
+                    _ => ("Plan", WindowKind::Other),
+                };
+                let mins = start
+                    .zip(end)
+                    .map(|(s, e)| (e - s).num_minutes())
+                    .filter(|m| *m > 0);
+                windows.push(LimitWindow::new(label, kind, used).resets(end).mins(mins));
+            }
+        }
     }
     Reading {
         identity: Identity {
-            key: ACCOUNT_KEY.into(),
+            key: format!("grok:cli:{instance_id}"),
             provider: Provider::Grok,
             title: "Grok".into(),
             subtitle,
@@ -68,15 +197,137 @@ pub fn reading(
         instance_id: instance_id.to_string(),
         live: false,
         observed_at,
-        windows: Vec::new(),
+        note: windows.is_empty().then(|| NO_LIMITS.into()),
+        windows,
         extras,
-        note: Some(NO_LIMITS.into()),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    fn bot_cache() -> Value {
+        json!({"schemaVersion": 2, "value": {
+            "kind": "present", "selectedTeamId": null,
+            "reading": {"readAtMs": 1794121838656_i64, "usage": {
+                "percentUsed": 51.310942578548214, "nextResetMs": 1794198851707_i64,
+                "hasNonZeroIncludedLimit": true, "grokPlanLabel": "Grok Bot Plan",
+                "unifiedPlanName": "Premium"
+            }}, "expiresAtMs": 1794208239066_i64
+        }})
+    }
+
+    #[test]
+    fn bot_percentage_is_already_in_percent_and_keeps_observation_time() {
+        let now = "2026-11-08T00:00:00Z".parse().unwrap();
+        let cache = bot_cache();
+        let r = desktop_reading(&cache, "user-a", "bot:a", now).unwrap();
+        assert_eq!(r.windows[0].used_percent, 51.310942578548214);
+        assert_eq!(r.windows[0].kind, WindowKind::Weekly);
+        assert_eq!(
+            r.windows[0].resets_at.unwrap().timestamp_millis(),
+            1794198851707
+        );
+        assert_eq!(r.observed_at.timestamp_millis(), 1794121838656);
+        assert!(!r.live && r.note.is_none());
+        assert_eq!(r.identity.subtitle.as_deref(), Some("Premium"));
+
+        let store = crate::store::Store::memory().unwrap();
+        store.put_reading(&r).unwrap();
+        let state = crate::state::build(
+            &store,
+            &crate::discovery::Inventory::default(),
+            &crate::state::Settings::default(),
+            r.observed_at + chrono::Duration::hours(1),
+        );
+        assert_eq!(state.accounts[0].freshness, crate::state::Freshness::Aging);
+        assert!((state.accounts[0].windows[0].left_percent - 48.689057421451786).abs() < 1e-9);
+        assert_eq!(state.lowest.unwrap().provider, Provider::Grok);
+
+        let mut small = cache.clone();
+        small["value"]["reading"]["usage"]["percentUsed"] = json!(0.841014);
+        assert_eq!(
+            desktop_reading(&small, "user-a", "bot:a", now)
+                .unwrap()
+                .windows[0]
+                .used_percent,
+            0.841014
+        );
+
+        let other = desktop_reading(&cache, "user-b", "bot:b", now).unwrap();
+        assert_ne!(r.identity.key, other.identity.key);
+        let mut team = cache;
+        team["value"]["selectedTeamId"] = json!("team-1");
+        assert_ne!(
+            r.identity.key,
+            desktop_reading(&team, "user-a", "bot:a", now)
+                .unwrap()
+                .identity
+                .key
+        );
+    }
+
+    #[test]
+    fn bot_expired_period_and_missing_limit_do_not_claim_unused_quota() {
+        let after_reset = "2026-11-10T00:00:00Z".parse().unwrap();
+        let mut cache = bot_cache();
+        let expired = desktop_reading(&cache, "user", "bot", after_reset).unwrap();
+        assert!(expired.windows.is_empty() && expired.note.is_some());
+        cache["value"]["reading"]["usage"]["hasNonZeroIncludedLimit"] = json!(false);
+        let r = desktop_reading(
+            &cache,
+            "user",
+            "bot",
+            "2026-11-08T00:00:00Z".parse().unwrap(),
+        )
+        .unwrap();
+        assert!(r.windows.is_empty() && r.note.is_some());
+    }
+
+    #[test]
+    fn bot_invalid_caches_are_unavailable() {
+        let now = "2026-11-08T00:00:00Z".parse().unwrap();
+        for pointer in [
+            "/schemaVersion",
+            "/value/kind",
+            "/value/reading/readAtMs",
+            "/value/reading/usage/percentUsed",
+            "/value/reading/usage/nextResetMs",
+        ] {
+            let mut cache = bot_cache();
+            *cache.pointer_mut(pointer).unwrap() = Value::Null;
+            assert!(
+                desktop_reading(&cache, "user", "bot", now).is_none(),
+                "{pointer}"
+            );
+        }
+    }
+
+    #[test]
+    fn bot_selects_only_the_active_account_file() {
+        assert_eq!(blob_name("foobar"), "mzxw6ytboi.blob");
+        assert_eq!(encode_scope("provider|user"), "provider%7Cuser");
+        let dir = std::env::temp_dir().join(format!("ut-grok-bot-{}", std::process::id()));
+        let persistence = dir.join("sand-client-persistence");
+        std::fs::create_dir_all(&persistence).unwrap();
+        let slot = persistence.join(blob_name("sand.client.slice.client-meta.account-slot"));
+        let quota = persistence.join(blob_name(
+            "sand.client.slice.account.provider%7Cuser.weekly-usage.cache",
+        ));
+        std::fs::write(&slot, r#"{"schemaVersion":1,"value":"provider|user"}"#).unwrap();
+        std::fs::write(&quota, bot_cache().to_string()).unwrap();
+        assert_eq!(
+            desktop_source(&dir),
+            Some(("provider%7Cuser".into(), quota))
+        );
+        std::fs::write(&slot, r#"{"schemaVersion":1,"value":"other-user"}"#).unwrap();
+        assert!(desktop_source(&dir).is_none());
+        std::fs::write(&slot, "{partial").unwrap();
+        assert!(desktop_source(&dir).is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     const LOG: &str = r#"{"ts": "2026-10-20T03:00:00.000Z", "msg": "process resource limits", "ctx": {}}
 {"ts": "2026-10-20T03:29:32.529Z", "msg": "billing: fetched credits config", "ctx": {"config": {"currentPeriod": {"type": "USAGE_PERIOD_TYPE_WEEKLY", "start": "2026-10-15T00:00:00+00:00", "end": "2026-10-22T00:00:00+00:00"}, "onDemandCap": {"val": 0}}, "subscriptionTier": "Free"}}
@@ -95,9 +346,46 @@ mod tests {
     }
 
     #[test]
+    fn cli_credit_percentage_and_reset() {
+        let mut billing = last_billing(LOG).unwrap();
+        billing.1["config"]["creditUsagePercent"] = json!(41.0);
+        let now = "2026-10-21T00:00:00Z".parse().unwrap();
+        let r = reading(Some(billing.clone()), "grok-cli:x", now);
+        assert_eq!(r.windows[0].used_percent, 41.0);
+        assert_eq!(r.windows[0].kind, WindowKind::Weekly);
+        assert_eq!(r.windows[0].window_mins, Some(10080));
+        assert_eq!(
+            r.windows[0].resets_at.unwrap().to_rfc3339(),
+            "2026-10-22T00:00:00+00:00"
+        );
+        assert!(r.note.is_none() && !r.live);
+        let expired = reading(
+            Some(billing.clone()),
+            "grok-cli:x",
+            "2026-10-23T00:00:00Z".parse().unwrap(),
+        );
+        assert!(expired.windows.is_empty());
+        billing.1["config"]["creditUsagePercent"] = json!(0.0);
+        assert_eq!(
+            reading(Some(billing.clone()), "grok-cli:x", now).windows[0].used_percent,
+            0.0
+        );
+        billing.1["config"]["creditUsagePercent"] = json!(-1.0);
+        assert!(reading(Some(billing), "grok-cli:x", now).windows.is_empty());
+    }
+
+    #[test]
     fn no_billing_line() {
         assert!(last_billing("{\"msg\":\"x\"}\n").is_none());
         let r = reading(None, "grok-cli:x", Utc::now());
         assert!(r.extras.is_empty() && r.note.is_some());
+    }
+
+    #[test]
+    fn cli_profiles_do_not_share_a_default_account() {
+        let now = Utc::now();
+        let personal = reading(None, "grok-cli:/home/u/.grok", now);
+        let work = reading(None, "grok-cli:/home/u/.grok-work", now);
+        assert_ne!(personal.identity.key, work.identity.key);
     }
 }
