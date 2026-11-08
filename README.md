@@ -79,8 +79,8 @@ The notch draws only while something moves, so it uses no CPU when idle.
 `UsageTrayNotch.exe` accepts `--demo`, `--open` (open pinned at launch) and `--snapshot <dir>`, which renders every state to PNG for design review and exits.
 
 **Fast by design.**
-All apps open on the last snapshot from the local database, so there is no wait.
-Fresh numbers load in the background: each probe runs in parallel, a spinner (`⟳ syncing` in the terminal) marks the accounts being updated, and each card changes as soon as its own probe returns.
+All apps open on the last snapshot from the local database, so there is no wait. Opening or focusing the UI does not trigger a refresh.
+At the scheduled interval, or when you press Refresh, fresh numbers load in the background: each probe runs in parallel, a spinner (`⟳ syncing` in the terminal) marks the accounts being updated, and each card changes as soon as its own probe returns.
 
 **Provider logos.**
 The apps show each provider's logo using the icon of the matching installed app: on a Mac `Claude.app`, `Codex.app` or `ChatGPT.app`, `Antigravity.app` and `Grok Bot.app`; on Windows the Claude, Codex (ChatGPT) and Antigravity apps from the Start menu.
@@ -169,10 +169,10 @@ The Windows app also keeps its own switches (hide in full screen, minimal notch)
 Snapshots are kept for 60 days.
 Override the location with `USAGETRAY_DATA_DIR`.
 
-Auto-refresh defaults to every 5 minutes in the background and every minute while the popover, dashboard, notch or terminal UI is open.
-Both are adjustable in Settings: in the apps pick from 1–30 min (background) and 30 s–5 min (open); in the terminal press `b` / `o` on the Settings tab.
+Auto-refresh runs only after the selected interval has elapsed since the last completed refresh, whether the UI is open or closed. A manual refresh starts a new interval; restarting the app preserves the last refresh time. With no previous refresh, the first launch fetches usage automatically.
+Choose 1, 2 or 3 hours in Settings (default: 1 hour); in the terminal press `b` on the Settings tab.
 The header always shows when the last refresh ran and when the next one is due, and while a refresh runs it shows "Updating 3 of 7 sources" with a progress bar.
-Token scans run every 15 minutes.
+Token scans run with the scheduled or manual refresh. Previous minute-based settings migrate to the 1-hour default.
 Notifications fire at 80% and 95% used (once per window cycle) and when an exhausted limit resets.
 
 ## Build
