@@ -113,10 +113,16 @@ impl Core {
         } else {
             Store::open(&opts.data_dir.join("usage-tray.db"))?
         };
-        let settings: Settings = store
+        let mut settings: Settings = store
             .kv_get("settings")
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
+        if !opts.demo {
+            use anyhow::Context;
+            let path = opts.data_dir.join("profiles.json");
+            settings.account_profiles = crate::profiles::load(&path)
+                .with_context(|| format!("Cannot read account profiles from {}", path.display()))?;
+        }
         let idr = settings
             .idr_per_usd
             .or_else(|| store.kv_get("idr_rate").and_then(|s| s.parse().ok()));
@@ -329,6 +335,14 @@ impl Core {
                 InstanceRead::Readings(rs) => {
                     for mut r in rs {
                         self.attach_identity(&mut r);
+                        if r.identity.provider == Provider::Grok
+                            && r.identity.key.starts_with("grok:cli:")
+                        {
+                            // Retire this instance's old shared placeholder; history stays intact.
+                            let _ = self
+                                .store
+                                .forget(crate::limits::grok::ACCOUNT_KEY, &r.instance_id);
+                        }
                         // A live read names the account, so the instance's placeholder card
                         // from earlier passive reads is obsolete.
                         if r.live && !r.identity.key.starts_with("codex:instance:") {
@@ -510,10 +524,16 @@ impl Core {
                 continue;
             }
             if self.store.mark_notified(&key, &window, &cycle, -1) && enabled {
-                let title = self
-                    .store
-                    .identity(&key)
-                    .map(|i| format!("{} {}", i.provider.name(), state::short_title(&i.title)))
+                let title = state
+                    .accounts
+                    .iter()
+                    .find(|a| a.key == key)
+                    .map(|a| format!("{} {}", a.provider.name(), state::short_title(&a.title)))
+                    .or_else(|| {
+                        self.store.identity(&key).map(|i| {
+                            format!("{} {}", i.provider.name(), state::short_title(&i.title))
+                        })
+                    })
                     .unwrap_or(key);
                 (self.notifier)(&title, &format!("{window} limit has reset"));
             }

@@ -12,12 +12,11 @@ pub enum Provider {
 }
 
 impl Provider {
-    pub const ALL: [Provider; 5] = [
+    pub const ALL: [Provider; 4] = [
         Provider::Claude,
         Provider::Codex,
         Provider::Antigravity,
         Provider::Grok,
-        Provider::Cursor,
     ];
 
     pub fn name(self) -> &'static str {
@@ -41,6 +40,10 @@ impl Provider {
     }
 
     pub fn from_id(s: &str) -> Option<Self> {
+        // Recognize old database rows so they can be excluded without becoming Claude rows.
+        if s == "cursor" {
+            return Some(Provider::Cursor);
+        }
         Provider::ALL.into_iter().find(|p| p.id() == s)
     }
 }
@@ -59,6 +62,17 @@ impl WindowKind {
     /// Windows that get pace estimates and drive the "lowest left" indicator first.
     pub fn is_primary(self) -> bool {
         matches!(self, WindowKind::FiveHour | WindowKind::Weekly)
+    }
+
+    /// Display order inside a card: the short window above the long one.
+    pub fn order(self) -> u8 {
+        match self {
+            WindowKind::FiveHour => 0,
+            WindowKind::Weekly => 1,
+            WindowKind::WeeklyScoped => 2,
+            WindowKind::Monthly => 3,
+            WindowKind::Other => 4,
+        }
     }
 }
 
