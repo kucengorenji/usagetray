@@ -21,7 +21,6 @@ use crate::store::Store;
 
 pub type Notifier = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
-pub const SCAN_EVERY: StdDuration = StdDuration::from_secs(15 * 60);
 pub const INVENTORY_EVERY: StdDuration = StdDuration::from_secs(30 * 60);
 pub const PRICES_EVERY: StdDuration = StdDuration::from_secs(24 * 3600);
 
@@ -53,7 +52,6 @@ pub struct Core {
     syncing: Mutex<HashSet<String>>,
     sync_done: AtomicUsize,
     sync_total: AtomicUsize,
-    focused: AtomicBool,
     last_refresh: Mutex<Option<DateTime<Utc>>>,
     last_scan: Mutex<Option<DateTime<Utc>>>,
     status: Mutex<String>,
@@ -147,7 +145,6 @@ impl Core {
             syncing: Mutex::new(HashSet::new()),
             sync_done: AtomicUsize::new(0),
             sync_total: AtomicUsize::new(0),
-            focused: AtomicBool::new(false),
             last_refresh: Mutex::new(None),
             last_scan: Mutex::new(None),
             status: Mutex::new(String::new()),
@@ -195,10 +192,6 @@ impl Core {
 
     pub fn data_dir(&self) -> &std::path::Path {
         &self.data_dir
-    }
-
-    pub fn set_focused(&self, focused: bool) {
-        self.focused.store(focused, Ordering::Relaxed);
     }
 
     fn set_status(&self, s: impl Into<String>) {
@@ -380,27 +373,24 @@ impl Core {
         });
     }
 
-    /// Auto-refresh interval in effect now: the "open" one while a UI is focused.
+    /// One schedule for every frontend, whether its UI is open or closed.
     pub fn refresh_every(&self) -> StdDuration {
         let s = self.settings.read().unwrap_or_else(|e| e.into_inner());
-        let secs = if self.focused.load(Ordering::Relaxed) {
-            s.refresh_open_secs
-        } else {
-            s.refresh_background_secs
-        };
-        StdDuration::from_secs(secs.max(15))
+        StdDuration::from_secs(state::normalize_refresh_secs(s.refresh_interval_secs))
     }
 
-    /// Start a background refresh when the last one is older than `max_age`. Never blocks:
-    /// the caller keeps showing the last snapshot meanwhile.
-    pub fn refresh_if_stale(self: &Arc<Self>, max_age: Duration) {
+    fn refresh_due(&self, now: DateTime<Utc>) -> bool {
         let last = *self.last_refresh.lock().unwrap_or_else(|e| e.into_inner());
-        if last.is_some_and(|t| Utc::now() - t < max_age) || self.refreshing.load(Ordering::Relaxed)
-        {
-            return;
+        !self.refreshing.load(Ordering::Relaxed)
+            && last.is_none_or(|t| (now - t).to_std().unwrap_or_default() >= self.refresh_every())
+    }
+
+    async fn refresh_scheduled(self: &Arc<Self>) {
+        self.last_refresh_from_store();
+        if self.refresh_due(Utc::now()) {
+            self.refresh().await;
+            self.scan_usage().await;
         }
-        let core = self.clone();
-        tokio::spawn(async move { core.refresh().await });
     }
 
     /// Passive readings carry a placeholder key until a live read ties the instance to an account.
@@ -458,7 +448,8 @@ impl Core {
             .clone()
     }
 
-    pub fn set_settings(&self, s: Settings) {
+    pub fn set_settings(&self, mut s: Settings) {
+        s.refresh_interval_secs = state::normalize_refresh_secs(s.refresh_interval_secs);
         if let Ok(j) = serde_json::to_string(&s) {
             let _ = self.store.kv_set("settings", &j);
         }
@@ -682,43 +673,29 @@ impl Core {
         }
     }
 
-    /// Background schedule: refresh 5 min (1 min while focused), scan 15 min,
-    /// inventory 30 min, prices daily.
+    /// Limits and tokens refresh together only when the selected hourly interval is due.
     pub fn spawn_scheduler(self: &Arc<Self>) {
         let core = self.clone();
         tokio::spawn(async move {
-            core.refresh().await;
             let mut ticks = 0u32;
             loop {
-                tokio::time::sleep(StdDuration::from_secs(5)).await;
-                ticks += 1;
-                // Measured from the last refresh of any kind, so a manual one resets the timer.
-                let last = *core.last_refresh.lock().unwrap_or_else(|e| e.into_inner());
-                let due = last.is_none_or(|t| {
-                    (Utc::now() - t).to_std().unwrap_or_default() >= core.refresh_every()
-                });
-                if due {
-                    core.refresh().await;
-                } else if ticks.is_multiple_of(3) {
+                // Reopening the app uses the stored timestamp rather than forcing a refresh.
+                core.refresh_scheduled().await;
+                if ticks.is_multiple_of(3) {
                     // Keeps "2m ago", "next in 3m" and reset flags current.
                     core.publish();
                 }
+                tokio::time::sleep(StdDuration::from_secs(5)).await;
+                ticks = ticks.wrapping_add(1);
             }
         });
         let core = self.clone();
         tokio::spawn(async move {
             loop {
-                core.scan_usage().await;
-                tokio::time::sleep(SCAN_EVERY).await;
-            }
-        });
-        let core = self.clone();
-        tokio::spawn(async move {
-            loop {
-                tokio::time::sleep(INVENTORY_EVERY).await;
                 let c = core.clone();
                 let _ = tokio::task::spawn_blocking(move || c.inventory(true)).await;
                 core.publish();
+                tokio::time::sleep(INVENTORY_EVERY).await;
             }
         });
         let core = self.clone();
@@ -728,5 +705,91 @@ impl Core {
                 tokio::time::sleep(PRICES_EVERY).await;
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_core(name: &str) -> Arc<Core> {
+        let dir = std::env::temp_dir().join(format!("ut-refresh-{}-{name}", std::process::id()));
+        let core = Core::new(CoreOptions {
+            data_dir: dir,
+            notifier: Some(Arc::new(|_, _| {})),
+            demo: false,
+        })
+        .unwrap();
+        // An explicitly empty inventory keeps scheduler tests away from real clients.
+        *core.inventory.write().unwrap() = (Inventory::default(), Some(Instant::now()));
+        core
+    }
+
+    #[test]
+    fn refresh_deadlines_follow_last_completion_and_interval_changes() {
+        let core = test_core("deadlines");
+        let last = Utc::now();
+        *core.last_refresh.lock().unwrap() = Some(last);
+        for secs in state::REFRESH_CHOICES {
+            let mut settings = core.settings();
+            settings.refresh_interval_secs = secs;
+            core.set_settings(settings);
+            assert!(!core.refresh_due(last + Duration::seconds(secs as i64 - 1)));
+            assert!(core.refresh_due(last + Duration::seconds(secs as i64)));
+            assert_eq!(
+                core.state().next_refresh,
+                Some(last + Duration::seconds(secs as i64))
+            );
+        }
+        core.refreshing.store(true, Ordering::Relaxed);
+        assert!(!core.refresh_due(last + Duration::hours(4)));
+        core.refreshing.store(false, Ordering::Relaxed);
+        *core.last_refresh.lock().unwrap() = None;
+        assert!(core.refresh_due(last));
+        let dir = core.data_dir.clone();
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn startup_uses_cached_timestamp_and_manual_refresh_resets_the_schedule() {
+        let core = test_core("startup");
+        let recent = Utc::now() - Duration::minutes(20);
+        core.store
+            .kv_set("last_refresh", &recent.to_rfc3339())
+            .unwrap();
+        core.refresh_scheduled().await;
+        assert_eq!(*core.last_refresh.lock().unwrap(), Some(recent));
+        assert!(core.last_scan.lock().unwrap().is_none());
+
+        // A manual request runs even before the scheduled deadline.
+        core.refresh().await;
+        let completed = core.state().last_refresh.unwrap();
+        assert!(completed > recent);
+        assert_eq!(
+            core.state().next_refresh,
+            Some(completed + Duration::hours(1))
+        );
+        core.refresh_scheduled().await;
+        assert_eq!(core.state().last_refresh, Some(completed));
+
+        // Another process's completed refresh postpones this instance's deadline too.
+        let external = completed + Duration::seconds(1);
+        core.store
+            .kv_set("last_refresh", &external.to_rfc3339())
+            .unwrap();
+        core.refresh_scheduled().await;
+        assert_eq!(*core.last_refresh.lock().unwrap(), Some(external));
+
+        let old = Utc::now() - Duration::hours(2);
+        core.store
+            .kv_set("last_refresh", &old.to_rfc3339())
+            .unwrap();
+        core.refresh_scheduled().await;
+        assert!(core.state().last_refresh.unwrap() > old);
+        assert!(core.state().last_scan.is_some());
+        let dir = core.data_dir.clone();
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

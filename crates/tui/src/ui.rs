@@ -9,9 +9,7 @@ use ratatui::widgets::{
 };
 use ratatui::Frame;
 use usagetray_core::pricing::{format_cost, CostMode, ESTIMATE_LABEL};
-use usagetray_core::state::{
-    interval_label, AccountDto, Freshness, WindowDto, BACKGROUND_CHOICES, OPEN_CHOICES,
-};
+use usagetray_core::state::{interval_label, AccountDto, Freshness, WindowDto, REFRESH_CHOICES};
 
 use crate::app::{App, Hit, Tab, GROUPS, RANGES};
 use usagetray_core::fmt as format;
@@ -185,7 +183,7 @@ fn draw_footer(f: &mut Frame, app: &App, t: &Theme, area: Rect) {
             "t range · g group · c cost mode · ↑↓ scroll · r refresh · ? help · q quit"
         }
         (_, Tab::Settings) => {
-            "b/o refresh interval · n notifications · e IDR rate · r refresh · q quit"
+            "b refresh interval · n notifications · e IDR rate · r refresh · q quit"
         }
     };
     let line = match &app.message {
@@ -624,23 +622,18 @@ fn draw_settings(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
     lines.push(Line::raw(""));
     lines.push(Line::styled(" Auto-refresh", t.bold()));
     lines.push(Line::raw(format!(
-        "   in the background    every {:<8} (b to change: {})",
-        interval_label(s.settings.refresh_background_secs),
-        BACKGROUND_CHOICES
+        "   every {} since the last refresh (b to change: {})",
+        interval_label(s.settings.refresh_interval_secs),
+        REFRESH_CHOICES
             .iter()
             .map(|c| interval_label(*c))
             .collect::<Vec<_>>()
             .join(", ")
     )));
-    lines.push(Line::raw(format!(
-        "   while this is open   every {:<8} (o to change: {})",
-        interval_label(s.settings.refresh_open_secs),
-        OPEN_CHOICES
-            .iter()
-            .map(|c| interval_label(*c))
-            .collect::<Vec<_>>()
-            .join(", ")
-    )));
+    lines.push(Line::styled(
+        "   Opening this UI shows saved usage. Press r to refresh manually.",
+        t.dim(),
+    ));
     if let Some(n) = s.next_refresh.filter(|n| *n > Utc::now()) {
         lines.push(Line::styled(
             format!(
@@ -712,7 +705,10 @@ fn draw_help(f: &mut Frame, t: &Theme) {
         Line::raw("q / Esc       quit"),
         Line::raw(""),
         Line::styled("Mouse: click tabs, cards and [Start].", t.dim()),
-        Line::styled("Refresh: 1 min while focused, 5 min otherwise.", t.dim()),
+        Line::styled(
+            "Auto-refresh: 1, 2 or 3 hours since the last refresh.",
+            t.dim(),
+        ),
         Line::styled("Costs are estimates, not what your plan bills.", t.dim()),
         Line::raw(""),
         Line::styled("Press any key to close", t.dim()),

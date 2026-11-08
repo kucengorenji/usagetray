@@ -12,7 +12,7 @@ use std::time::Instant;
 use chrono::Utc;
 use tokio::sync::watch;
 use usagetray_core::model::Provider;
-use usagetray_core::state::{BACKGROUND_CHOICES, OPEN_CHOICES};
+use usagetray_core::state::REFRESH_CHOICES;
 use usagetray_core::{Core, CoreOptions, StateDto, UsageReport};
 use windows::core::{w, Interface, Result, BOOL, HSTRING};
 use windows::Win32::Foundation::*;
@@ -824,7 +824,6 @@ impl App {
             &self.core,
             &format!("open pinned={pinned} from {:?}", self.mode),
         );
-        let was_open = matches!(self.mode, Mode::Open { .. });
         let keep_pin = matches!(self.mode, Mode::Open { pinned: true });
         self.mode = Mode::Open {
             pinned: pinned || keep_pin,
@@ -844,12 +843,6 @@ impl App {
                 self.hook =
                     unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), hinst, 0).ok() };
             }
-        }
-        if !was_open {
-            self.core.set_focused(true);
-            let _g = self.rt.enter();
-            let secs = self.core.settings().refresh_open_secs as i64;
-            self.core.refresh_if_stale(chrono::Duration::seconds(secs));
         }
         self.ensure_usage();
         self.retarget(false);
@@ -871,7 +864,6 @@ impl App {
         self.mode = Mode::Closed;
         self.closed_at = Instant::now();
         self.pressed = None;
-        self.core.set_focused(false);
         unsafe {
             let _ = KillTimer(Some(self.hwnd), T_CLOSE);
             let _ = KillTimer(Some(self.hwnd), T_PEEK);
@@ -1029,12 +1021,8 @@ impl App {
                 s.notifications = !s.notifications;
                 self.core.set_settings(s);
             }
-            Action::Background(i) => {
-                s.refresh_background_secs = BACKGROUND_CHOICES[i.min(BACKGROUND_CHOICES.len() - 1)];
-                self.core.set_settings(s);
-            }
-            Action::OpenInterval(i) => {
-                s.refresh_open_secs = OPEN_CHOICES[i.min(OPEN_CHOICES.len() - 1)];
+            Action::RefreshInterval(i) => {
+                s.refresh_interval_secs = REFRESH_CHOICES[i.min(REFRESH_CHOICES.len() - 1)];
                 self.core.set_settings(s);
             }
             Action::Autostart => {

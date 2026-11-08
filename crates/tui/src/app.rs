@@ -13,7 +13,7 @@ use crossterm::terminal::SetTitle;
 use ratatui::layout::Rect;
 use tokio::sync::mpsc;
 use usagetray_core::pricing::CostMode;
-use usagetray_core::state::{interval_label, BACKGROUND_CHOICES, OPEN_CHOICES};
+use usagetray_core::state::{interval_label, REFRESH_CHOICES};
 use usagetray_core::{Core, StateDto, UsageReport};
 
 use crate::ui;
@@ -209,20 +209,10 @@ impl App {
             }
             KeyCode::Char('b') if self.tab == Tab::Settings => {
                 let mut s = self.core.settings();
-                s.refresh_background_secs =
-                    next_choice(&BACKGROUND_CHOICES, s.refresh_background_secs);
+                s.refresh_interval_secs = next_choice(&REFRESH_CHOICES, s.refresh_interval_secs);
                 self.message = Some(format!(
-                    "Background refresh every {}",
-                    interval_label(s.refresh_background_secs)
-                ));
-                self.core.set_settings(s);
-            }
-            KeyCode::Char('o') if self.tab == Tab::Settings => {
-                let mut s = self.core.settings();
-                s.refresh_open_secs = next_choice(&OPEN_CHOICES, s.refresh_open_secs);
-                self.message = Some(format!(
-                    "Refresh every {} while open",
-                    interval_label(s.refresh_open_secs)
+                    "Auto-refresh every {} since the last refresh",
+                    interval_label(s.refresh_interval_secs)
                 ));
                 self.core.set_settings(s);
             }
@@ -303,7 +293,6 @@ async fn event_loop(
     terminal: &mut ratatui::DefaultTerminal,
     core: Arc<Core>,
 ) -> anyhow::Result<()> {
-    core.set_focused(true);
     core.spawn_scheduler();
     let mut app = App::new(core.clone());
     let mut states = core.subscribe();
@@ -341,14 +330,7 @@ async fn event_loop(
                         MouseEventKind::ScrollUp => app.key(KeyCode::Up, KeyModifiers::NONE),
                         _ => continue,
                     },
-                    Event::FocusGained => {
-                        core.set_focused(true);
-                        continue;
-                    }
-                    Event::FocusLost => {
-                        core.set_focused(false);
-                        continue;
-                    }
+                    Event::FocusGained | Event::FocusLost => continue,
                     Event::Resize(..) => {}
                     _ => continue,
                 }

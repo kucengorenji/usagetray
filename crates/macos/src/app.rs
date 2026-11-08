@@ -24,9 +24,7 @@ use objc2_foundation::{NSArray, NSDictionary, NSPoint, NSRect, NSRectEdge, NSSiz
 use tokio::sync::watch;
 use usagetray_core::fmt as format;
 use usagetray_core::pricing::{format_cost, CostMode, ESTIMATE_LABEL};
-use usagetray_core::state::{
-    interval_label, short_title, AccountDto, Freshness, BACKGROUND_CHOICES, OPEN_CHOICES,
-};
+use usagetray_core::state::{interval_label, short_title, AccountDto, Freshness, REFRESH_CHOICES};
 use usagetray_core::{Core, CoreOptions, StateDto};
 
 use crate::appkit::{
@@ -87,22 +85,15 @@ define_class!(
                 return;
             }
             let clicked = std::time::Instant::now();
-            // Show the last snapshot right away; a stale one is refreshed in the background
-            // and each card updates (with a spinner) as its probe returns.
+            // Opening updates age labels only; fetching belongs to the schedule or Refresh.
             if self.ivars().popover_dirty.get() || self.ivars().rendered_at.get().elapsed().as_secs() >= 60 {
                 self.render_popover();
-            }
-            {
-                let _rt = self.ivars().rt.enter();
-                let open = self.ivars().core.settings().refresh_open_secs as i64;
-                self.ivars().core.refresh_if_stale(chrono::Duration::seconds(open));
             }
             let item = self.ivars().item.get().expect("item");
             if let Some(button) = item.button(self.mtm()) {
                 pop.showRelativeToRect_ofView_preferredEdge(button.bounds(), &button, NSRectEdge::MinY);
             }
             activate(self.mtm());
-            self.ivars().core.set_focused(true);
             if std::env::var_os("USAGETRAY_TRACE").is_some() {
                 let size = pop.contentSize();
                 eprintln!(
@@ -117,8 +108,6 @@ define_class!(
         #[unsafe(method(tick:))]
         fn tick(&self, _timer: &NSTimer) {
             let changed = self.ivars().rx.borrow().has_changed().unwrap_or(false);
-            let visible = self.popover_shown() || self.window_visible();
-            self.ivars().core.set_focused(visible);
             if !changed {
                 return;
             }
@@ -214,19 +203,11 @@ define_class!(
             self.ivars().core.set_settings(s);
         }
 
-        #[unsafe(method(setBackgroundInterval:))]
-        fn set_background_interval(&self, sender: &NSSegmentedControl) {
-            let i = (sender.selectedSegment().max(0) as usize).min(BACKGROUND_CHOICES.len() - 1);
+        #[unsafe(method(setRefreshInterval:))]
+        fn set_refresh_interval(&self, sender: &NSSegmentedControl) {
+            let i = (sender.selectedSegment().max(0) as usize).min(REFRESH_CHOICES.len() - 1);
             let mut s = self.ivars().core.settings();
-            s.refresh_background_secs = BACKGROUND_CHOICES[i];
-            self.ivars().core.set_settings(s);
-        }
-
-        #[unsafe(method(setOpenInterval:))]
-        fn set_open_interval(&self, sender: &NSSegmentedControl) {
-            let i = (sender.selectedSegment().max(0) as usize).min(OPEN_CHOICES.len() - 1);
-            let mut s = self.ivars().core.settings();
-            s.refresh_open_secs = OPEN_CHOICES[i];
+            s.refresh_interval_secs = REFRESH_CHOICES[i];
             self.ivars().core.set_settings(s);
         }
 
@@ -267,10 +248,6 @@ impl Controller {
         self.render_window_with(true);
         w.makeKeyAndOrderFront(None);
         activate(self.mtm());
-    }
-
-    fn popover_shown(&self) -> bool {
-        self.ivars().popover.get().is_some_and(|p| p.isShown())
     }
 
     fn window_visible(&self) -> bool {
@@ -1222,29 +1199,25 @@ impl Controller {
         let refresh = stack(mtm, true, 8.0);
         let pick =
             |choices: &[u64], current: u64| choices.iter().position(|c| *c == current).unwrap_or(0);
-        for (title, choices, current, action) in [
-            (
-                "In the background",
-                &BACKGROUND_CHOICES[..],
-                s.settings.refresh_background_secs,
-                sel!(setBackgroundInterval:),
-            ),
-            (
-                "While the menu or dashboard is open",
-                &OPEN_CHOICES[..],
-                s.settings.refresh_open_secs,
-                sel!(setOpenInterval:),
-            ),
-        ] {
-            let row = stack(mtm, false, 10.0);
-            let l = label(mtm, title, 12.0, false, Tone::Primary);
-            fixed_width(&l, 260.0);
-            row.addArrangedSubview(&l);
-            let names: Vec<String> = choices.iter().map(|c| interval_label(*c)).collect();
-            let names: Vec<&str> = names.iter().map(String::as_str).collect();
-            row.addArrangedSubview(&self.segmented(&names, pick(choices, current), action));
-            refresh.addArrangedSubview(&row);
-        }
+        let row = stack(mtm, false, 10.0);
+        row.addArrangedSubview(&label(
+            mtm,
+            "Auto-refresh every",
+            12.0,
+            false,
+            Tone::Primary,
+        ));
+        let names: Vec<String> = REFRESH_CHOICES.iter().map(|c| interval_label(*c)).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        row.addArrangedSubview(&self.segmented(
+            &names,
+            pick(&REFRESH_CHOICES, s.settings.refresh_interval_secs),
+            sel!(setRefreshInterval:),
+        ));
+        refresh.addArrangedSubview(&row);
+        refresh.addArrangedSubview(&label(mtm,
+            "Counted from the last refresh. Opening the menu shows saved usage. Refresh manually anytime.",
+            11.0, false, Tone::Secondary));
         let next = match s.next_refresh {
             Some(n) if n > Utc::now() => format!(
                 "Next automatic refresh at {} (in {}). Refresh in the menu updates right away.",
