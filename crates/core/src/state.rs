@@ -40,29 +40,50 @@ pub struct Settings {
     /// Manual override for "Rupiah per US dollar"; `None` uses the fetched rate.
     pub idr_per_usd: Option<f64>,
     pub cost_mode: CostMode,
-    /// Auto-refresh interval while nothing is open, in seconds.
-    #[serde(default = "default_background_secs")]
-    pub refresh_background_secs: u64,
-    /// Auto-refresh interval while the popover, dashboard or terminal UI is open.
-    #[serde(default = "default_open_secs")]
-    pub refresh_open_secs: u64,
+    /// Time since the last completed refresh, independent of UI visibility.
+    #[serde(
+        default = "default_refresh_secs",
+        alias = "refresh_background_secs",
+        deserialize_with = "deserialize_refresh_secs"
+    )]
+    pub refresh_interval_secs: u64,
+    /// Off: limits are read only when asked, never on a timer.
+    #[serde(default = "default_true")]
+    pub auto_refresh: bool,
 }
 
-fn default_background_secs() -> u64 {
-    5 * 60
+fn default_true() -> bool {
+    true
 }
 
-fn default_open_secs() -> u64 {
-    60
+fn default_refresh_secs() -> u64 {
+    REFRESH_CHOICES[0]
+}
+
+fn deserialize_refresh_secs<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
+    u64::deserialize(d).map(normalize_refresh_secs)
 }
 
 /// Choices offered in Settings, in seconds.
-pub const BACKGROUND_CHOICES: [u64; 6] = [60, 120, 300, 600, 900, 1800];
-pub const OPEN_CHOICES: [u64; 4] = [30, 60, 120, 300];
+pub const REFRESH_CHOICES: [u64; 3] = [3600, 7200, 10800];
+
+pub fn normalize_refresh_secs(secs: u64) -> u64 {
+    if REFRESH_CHOICES.contains(&secs) {
+        secs
+    } else {
+        default_refresh_secs()
+    }
+}
 
 /// `30s`, `1 min`, `15 min`.
 pub fn interval_label(secs: u64) -> String {
-    if secs < 60 {
+    if secs >= 3600 && secs.is_multiple_of(3600) {
+        format!(
+            "{} {}",
+            secs / 3600,
+            if secs == 3600 { "hour" } else { "hours" }
+        )
+    } else if secs < 60 {
         format!("{secs}s")
     } else {
         format!("{} min", secs / 60)
@@ -75,8 +96,8 @@ impl Default for Settings {
             notifications: true,
             idr_per_usd: None,
             cost_mode: CostMode::Usd,
-            refresh_background_secs: default_background_secs(),
-            refresh_open_secs: default_open_secs(),
+            refresh_interval_secs: default_refresh_secs(),
+            auto_refresh: true,
         }
     }
 }
@@ -198,7 +219,7 @@ impl StateDto {
             sync_done: 0,
             sync_total: 0,
             next_refresh: None,
-            refresh_every_secs: default_background_secs(),
+            refresh_every_secs: default_refresh_secs(),
             demo: false,
             os: crate::platform::os_label().into(),
             data_dir: String::new(),
@@ -227,11 +248,13 @@ impl StateDto {
 
 /// Live beats passive unless the passive reading is clearly newer.
 fn pick(readings: &[&Reading]) -> Option<usize> {
+    // A source that only names the account must not hide another source's numbers.
+    let with_windows = readings.iter().any(|r| !r.windows.is_empty());
     let newest = |live: bool| {
         readings
             .iter()
             .enumerate()
-            .filter(|(_, r)| r.live == live)
+            .filter(|(_, r)| r.live == live && (!with_windows || !r.windows.is_empty()))
             .max_by_key(|(_, r)| r.observed_at)
             .map(|(i, _)| i)
     };
@@ -405,8 +428,13 @@ pub fn build_with(
         let windows: Vec<WindowDto> = best
             .windows
             .iter()
+            .filter(|w| {
+                !(identity.provider == Provider::Grok && w.resets_at.is_some_and(|r| r <= now))
+            })
             .map(|w| window_dto(w, &snaps, now))
             .collect();
+        let expired_cache =
+            identity.provider == Provider::Grok && windows.len() < best.windows.len();
         let mut instances: Vec<InstanceChip> = Vec::new();
         for r in &rs {
             if instances.iter().any(|c| c.id == r.instance_id) {
@@ -461,7 +489,11 @@ pub fn build_with(
             left_percent: left_of(&windows),
             windows,
             extras: best.extras.clone(),
-            note: best.note.clone(),
+            note: if expired_cache {
+                Some("Cached quota expired. Open Grok Bot Usage & Billing, then refresh.".into())
+            } else {
+                best.note.clone()
+            },
             hint,
             syncing: false,
         });
@@ -578,10 +610,112 @@ mod tests {
     use crate::model::Identity;
 
     #[test]
-    fn settings_from_older_versions_get_default_intervals() {
+    fn expired_bot_cache_does_not_claim_a_reset_or_affect_lowest() {
+        let store = Store::memory().unwrap();
+        let now = Utc::now();
+        store
+            .put_reading(&Reading {
+                identity: Identity {
+                    key: "grok:shared".into(),
+                    provider: Provider::Grok,
+                    title: "Grok".into(),
+                    subtitle: None,
+                    rank: 2,
+                },
+                instance_id: "bot-desktop".into(),
+                live: false,
+                observed_at: now - Duration::days(1),
+                windows: vec![LimitWindow::new("Weekly", WindowKind::Weekly, 70.0)
+                    .resets(Some(now - Duration::seconds(1)))],
+                extras: vec![],
+                note: None,
+            })
+            .unwrap();
+        let state = build(&store, &Inventory::default(), &Settings::default(), now);
+        assert_eq!(state.accounts.len(), 1);
+        assert!(state.accounts[0].windows.is_empty());
+        assert!(state.accounts[0].left_percent.is_none());
+        assert!(state.accounts[0]
+            .note
+            .as_deref()
+            .unwrap()
+            .contains("expired"));
+        assert!(state.lowest.is_none());
+    }
+
+    #[test]
+    fn shared_grok_pool_is_one_card_with_the_bots_numbers() {
+        let store = Store::memory().unwrap();
+        let now = Utc::now();
+        let grok = |title: &str, rank: u8| Identity {
+            key: "grok:shared".into(),
+            provider: Provider::Grok,
+            title: title.into(),
+            subtitle: Some("Premium".into()),
+            rank,
+        };
+        let reading = |identity, inst: &str, live, at, windows| Reading {
+            identity,
+            instance_id: inst.into(),
+            live,
+            observed_at: at,
+            windows,
+            extras: vec![],
+            note: None,
+        };
+        store
+            .put_reading(&reading(
+                grok("Grok", 1),
+                "grokbot-desktop:x",
+                false,
+                now - Duration::minutes(30),
+                vec![LimitWindow::new("Weekly", WindowKind::Weekly, 34.0)
+                    .resets(Some(now + Duration::days(6)))],
+            ))
+            .unwrap();
+        // A newer live reading that only names the account must not hide the quota.
+        store
+            .put_reading(&reading(
+                grok("a@example.test", 2),
+                "cursor-cli:x",
+                true,
+                now,
+                vec![],
+            ))
+            .unwrap();
+        let state = build(&store, &Inventory::default(), &Settings::default(), now);
+        assert_eq!(state.accounts.len(), 1);
+        let card = &state.accounts[0];
+        assert_eq!(card.title, "a@example.test");
+        assert_eq!(card.left_percent, Some(66.0));
+        assert_eq!(card.instances.len(), 2);
+    }
+
+    #[test]
+    fn settings_migrate_old_intervals_and_preserve_hourly_choices() {
         let old = r#"{"notifications":true,"idr_per_usd":null,"cost_mode":"usd"}"#;
         let s: Settings = serde_json::from_str(old).unwrap();
-        assert_eq!((s.refresh_background_secs, s.refresh_open_secs), (300, 60));
+        assert_eq!(s.refresh_interval_secs, 3600);
+        assert!(s.auto_refresh);
+        for secs in [0, 30, 60, 300, 1800, 3600, 7200, 10800, u64::MAX] {
+            let old = serde_json::json!({"notifications":true,"idr_per_usd":null,"cost_mode":"usd",
+                "refresh_background_secs":secs,"refresh_open_secs":30});
+            let s: Settings = serde_json::from_value(old).unwrap();
+            assert_eq!(s.refresh_interval_secs, normalize_refresh_secs(secs));
+            let round_trip: Settings =
+                serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+            assert_eq!(round_trip.refresh_interval_secs, s.refresh_interval_secs);
+        }
+        let disabled = serde_json::json!({"notifications":false,"idr_per_usd":null,"cost_mode":"tokens",
+            "refresh_background_secs":300,"refresh_open_secs":30,"auto_refresh":false});
+        let s: Settings = serde_json::from_value(disabled).unwrap();
+        assert!(!s.auto_refresh);
+        assert!(!s.notifications);
+        assert_eq!(s.cost_mode, CostMode::Tokens);
+        assert_eq!(s.refresh_interval_secs, 3600);
+        assert_eq!(interval_label(3600), "1 hour");
+        assert_eq!(interval_label(7200), "2 hours");
+        assert_eq!(interval_label(10800), "3 hours");
         assert_eq!(interval_label(30), "30s");
         assert_eq!(interval_label(900), "15 min");
     }

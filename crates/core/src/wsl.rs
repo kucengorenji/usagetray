@@ -73,6 +73,8 @@ echo "home=$HOME"
 echo "claude_bin=$(first_exe "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" "$HOME/.npm-global/bin/claude" /usr/local/bin/claude /usr/bin/claude)"
 echo "codex_bin=$(first_exe $(ls -1d "$HOME"/.nvm/versions/node/*/bin/codex 2>/dev/null | sort -V -r) "$HOME/.local/bin/codex" "$HOME/.npm-global/bin/codex" "$HOME/.bun/bin/codex" /usr/local/bin/codex /usr/bin/codex)"
 echo "agy_bin=$(first_exe "$HOME/.local/bin/agy" /usr/local/bin/agy)"
+echo "grok_bin=$(first_exe "$HOME/.grok/bin/grok" "$HOME/.local/bin/grok" /usr/local/bin/grok)"
+echo "cursor_bin=$(first_exe "$HOME/.local/bin/cursor-agent" /usr/local/bin/cursor-agent)"
 for d in "$HOME"/.claude "$HOME"/.claude-* "$HOME"/.claude_*; do [ -d "$d" ] && echo "claude_dir=$d"; done
 for d in "$HOME"/.codex "$HOME"/.codex-* "$HOME"/.codex_*; do [ -d "$d" ] && echo "codex_dir=$d"; done
 for d in "$HOME"/.gemini/antigravity-cli "$HOME"/.gemini/antigravity; do [ -d "$d/conversations" ] && echo "agy_dir=$d"; done
@@ -85,6 +87,8 @@ struct DistroInventory {
     claude_bin: Option<String>,
     codex_bin: Option<String>,
     agy_bin: Option<String>,
+    grok_bin: Option<String>,
+    cursor_bin: Option<String>,
     claude_dirs: Vec<String>,
     codex_dirs: Vec<String>,
     agy_dirs: Vec<String>,
@@ -105,6 +109,8 @@ fn parse_inventory(text: &str) -> Option<DistroInventory> {
             "claude_bin" => inv.claude_bin = Some(v),
             "codex_bin" => inv.codex_bin = Some(v),
             "agy_bin" => inv.agy_bin = Some(v),
+            "grok_bin" => inv.grok_bin = Some(v),
+            "cursor_bin" => inv.cursor_bin = Some(v),
             "claude_dir" => inv.claude_dirs.push(v),
             "codex_dir" => inv.codex_dirs.push(v),
             "agy_dir" => inv.agy_dirs.push(v),
@@ -147,6 +153,26 @@ fn add_distro(inv: &mut Inventory, distro: &str, d: &DistroInventory) {
         distro: distro.to_string(),
         home: home.to_string(),
     };
+    for (source, name, prefix, bin) in [
+        ("grok", "Grok CLI", ".grok", &d.grok_bin),
+        ("cursor", "Cursor", ".cursor", &d.cursor_bin),
+    ] {
+        if let Some(bin) = bin {
+            let home = format!("{}/{prefix}", d.home);
+            inv.instances.push(Instance {
+                id: format!("{source}-wsl:{distro}:{home}"),
+                provider: Provider::Grok,
+                kind: InstanceKind::Wsl,
+                label: format!("{name} · WSL {distro}"),
+                home: unc(distro, &home),
+                bin: Some(PathBuf::from(bin)),
+                launcher: Some(launcher(distro)),
+                running: true,
+                problem: None,
+                wsl: Some(target(&home)),
+            });
+        }
+    }
     for dir in &d.claude_dirs {
         let path = unc(distro, dir);
         let label = label(distro, dir, ".claude");

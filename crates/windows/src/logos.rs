@@ -1,5 +1,5 @@
 //! Provider logos come from the icons of the apps installed on this PC (Claude, Codex,
-//! Antigravity), like the macOS app does; the repository ships no brand artwork. When an app
+//! Antigravity, Grok Bot), like the macOS app does; the repository ships no brand artwork. When an app
 //! is missing, the painter draws a coloured initial instead.
 
 use std::collections::HashMap;
@@ -50,6 +50,25 @@ fn candidates(p: Provider) -> Vec<String> {
         Provider::Antigravity => {
             v.push(r"shell:AppsFolder\Google.AntigravityIDE".into());
             v.extend(exe(r"Programs\Antigravity IDE\Antigravity IDE.exe"));
+        }
+        Provider::Grok => {
+            if let Some(pf) = std::env::var_os("ProgramFiles") {
+                v.push(
+                    PathBuf::from(pf)
+                        .join(r"Grok Bot\Grok Bot.exe")
+                        .display()
+                        .to_string(),
+                );
+            }
+            v.extend(exe(r"Programs\Grok Bot\Grok Bot.exe"));
+            if let Some(home) = std::env::var_os("USERPROFILE") {
+                v.push(
+                    PathBuf::from(home)
+                        .join(r".grok\bin\grok.exe")
+                        .display()
+                        .to_string(),
+                );
+            }
         }
     }
     v

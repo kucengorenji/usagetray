@@ -74,6 +74,27 @@ pub fn inventory() -> Inventory {
                 "CLI",
                 true,
             ),
+            inst(
+                "grok-cli:demo",
+                Provider::Grok,
+                InstanceKind::Cli,
+                "Grok CLI",
+                true,
+            ),
+            inst(
+                "cursor-wsl:demo",
+                Provider::Grok,
+                InstanceKind::Wsl,
+                "Cursor · WSL Ubuntu",
+                true,
+            ),
+            inst(
+                "grokbot-desktop:demo",
+                Provider::Grok,
+                InstanceKind::Desktop,
+                "Grok Bot",
+                true,
+            ),
         ],
         ..Default::default()
     }
@@ -115,7 +136,16 @@ pub fn seed(store: &Store) {
                 week(61.0, 70),
                 LimitWindow::new("Weekly · Opus", WindowKind::WeeklyScoped, 18.0),
             ],
-            vec![Extra::new("Weekly mix", "Claude Code 88% · Chats 12%")],
+            {
+                let mut extras = crate::limits::claude::parse_resets(&serde_json::json!({"grants":[
+                    {"type":"weekly", "gives_back_weekly":true, "resets_left":2,
+                     "ends_at":(now + Duration::days(5)).to_rfc3339(), "usable_now":true},
+                    {"type":"full", "resets_left":1,
+                     "ends_at":(now + Duration::days(12)).to_rfc3339(), "usable_now":true}
+                ]}));
+                extras.push(Extra::new("Weekly mix", "Claude Code 88% · Chats 12%"));
+                extras
+            },
             0,
         ),
         (
@@ -139,7 +169,10 @@ pub fn seed(store: &Store) {
             ),
             "demo-codex-cli",
             vec![five(77.0, 45), week(91.0, 30)],
-            vec![Extra::new("Credits", "12.50")],
+            vec![
+                Extra::new("Credits", "12.50"),
+                Extra::new("Banked resets", "2"),
+            ],
             0,
         ),
         (
@@ -174,6 +207,20 @@ pub fn seed(store: &Store) {
             0,
         ),
     ];
+    let mut accounts = accounts;
+    // One shared pool: only Grok Bot has numbers, the other sources join the same card.
+    let grok = id("demo:grok", Provider::Grok, "Demo data · Grok", "Premium");
+    accounts.extend([
+        (grok.clone(), "grok-cli:demo", vec![], vec![], 0),
+        (grok.clone(), "cursor-wsl:demo", vec![], vec![], 0),
+        (
+            grok,
+            "grokbot-desktop:demo",
+            vec![week(20.0, 120)],
+            vec![Extra::new("Source", "Grok Bot usage cache")],
+            30,
+        ),
+    ]);
     for (identity, inst, windows, extras, age_mins) in accounts {
         // A rising history so sparklines and pace have something to show.
         for step in (1..=12).rev() {
@@ -200,9 +247,11 @@ pub fn seed(store: &Store) {
             instance_id: inst.into(),
             live: true,
             observed_at: now - Duration::minutes(age_mins),
+            note: windows
+                .is_empty()
+                .then(|| "Quota unavailable locally. Open the provider usage screen.".into()),
             windows,
             extras,
-            note: None,
         });
     }
     let _ = store.put_reading(&Reading {

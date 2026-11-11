@@ -8,7 +8,7 @@ use chrono::Utc;
 use serde_json::{json, Value};
 
 use crate::discovery::{is_default_claude_dir, read_claude_account};
-use crate::limits::{agy, claude, codex};
+use crate::limits::{agy, claude, codex, connected};
 use crate::model::{Identity, Instance, InstanceKind, Provider, Reading};
 use crate::probe::{jsonl_exchange, run_capture, ProbeCmd};
 
@@ -76,7 +76,7 @@ pub async fn read_claude_cli(inst: &Instance) -> InstanceRead {
     let lines = [
         json!({"type":"control_request","request_id":"init","request":{"subtype":"initialize"}})
             .to_string(),
-        json!({"type":"control_request","request_id":"usage","request":{"subtype":"get_usage"}})
+        json!({"type":"control_request","request_id":"usage","request":{"subtype":"get_usage","skip_behaviors":true}})
             .to_string(),
     ];
     let res = jsonl_exchange(
@@ -123,7 +123,17 @@ pub async fn read_claude_cli(inst: &Instance) -> InstanceRead {
         {
             InstanceRead::Failed("claude: get_usage returned no limits this time".into())
         }
-        Some(r) => InstanceRead::Readings(vec![r]),
+        Some(mut r) => {
+            if !r.extras.iter().any(|e| e.reset.is_some()) {
+                match crate::limits::claude_resets::read(inst).await {
+                    Ok(resets) => r.extras.extend(resets),
+                    Err(reason) => r.extras.push(crate::model::Extra::new(
+                        "Reset status", format!("Unavailable ({reason})"),
+                    )),
+                }
+            }
+            InstanceRead::Readings(vec![r])
+        }
         None => InstanceRead::Note("Claude account has no id".into()),
     }
 }
@@ -160,7 +170,14 @@ pub async fn read_codex_cli(inst: &Instance) -> InstanceRead {
             .find(|v| v.get("id").and_then(Value::as_i64) == Some(id))
             .and_then(|v| v.get("result"))
     };
-    match codex::parse_app_server(by_id(2), by_id(3), &inst.id, Utc::now()) {
+    let workspace = codex::profile_workspace(&config_home(inst));
+    match codex::parse_app_server(
+        by_id(2),
+        by_id(3),
+        &inst.id,
+        workspace.as_deref(),
+        Utc::now(),
+    ) {
         codex::CodexOutcome::Reading(r) => InstanceRead::Readings(vec![r]),
         codex::CodexOutcome::NotSignedIn => {
             InstanceRead::Note("Codex is not signed in here".into())
@@ -285,5 +302,41 @@ pub async fn read_instance(
         (Provider::Codex, _) if !inst.running => passive_codex(inst, "instance is off".into()),
         (Provider::Codex, _) => read_codex_cli(inst).await,
         (Provider::Antigravity, _) => read_agy(inst).await,
+        (Provider::Grok, _) => match connected::Source::of(inst) {
+            connected::Source::Bot => InstanceRead::Readings(connected::read_bot(inst, Utc::now())),
+            connected::Source::Cursor => read_cursor(inst).await,
+            // The CLI shares the pool but keeps no local copy of it.
+            connected::Source::Cli => InstanceRead::Readings(vec![connected::unavailable(
+                inst,
+                Utc::now(),
+                "Open Grok Bot Usage & Billing to read the shared quota.",
+            )]),
+        },
+    }
+}
+
+async fn read_cursor(inst: &Instance) -> InstanceRead {
+    let Some(cmd) = probe_cmd(inst, &["about", "--format", "json"]) else {
+        return InstanceRead::Readings(vec![connected::unavailable(
+            inst,
+            Utc::now(),
+            "Open Grok Bot Usage & Billing to read the shared quota.",
+        )]);
+    };
+    // This command reports account metadata; print-mode slash commands could send a prompt.
+    match run_capture(finish(cmd, inst), Duration::from_secs(15)).await {
+        Ok(text) => match serde_json::from_str(&text) {
+            Ok(v) => InstanceRead::Readings(vec![connected::cursor_about(&v, inst, Utc::now())]),
+            Err(_) => InstanceRead::Readings(vec![connected::unavailable(
+                inst,
+                Utc::now(),
+                "Cursor account response unreadable. Check cursor-agent about --format json.",
+            )]),
+        },
+        Err(_) => InstanceRead::Readings(vec![connected::unavailable(
+            inst,
+            Utc::now(),
+            "Cursor account unavailable. Sign in with cursor-agent login, then refresh.",
+        )]),
     }
 }

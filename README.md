@@ -1,6 +1,6 @@
 # UsageTray
 
-See how much of each AI plan you have left: every Claude, Codex and Antigravity account signed in on your machine, with no extra login.
+See how much of each AI plan you have left: every Claude, Codex, Antigravity and Grok account signed in on your machine, with no extra login.
 
 - **`usagetray`** is a terminal app for macOS, Linux, WSL and Windows.
   It has an interactive UI plus `--once`, `--json` and `--usage` output.
@@ -37,6 +37,10 @@ The installer needs no administrator rights.
 It adds a Start menu shortcut, an entry in Settings > Apps, and the install folder to your user `PATH` for `usagetray`.
 It replaces the earlier Tauri build of UsageTray if that is installed.
 Update with `git pull; .\install.ps1`.
+
+For a prepared Windows build, `install.ps1 -BinaryDir <folder>` installs the two executables without invoking Cargo.
+When the clone is accessed from WSL and `dist/windows/sha256.json` is present, run `scripts/apply-prebuilt.ps1` from Windows PowerShell.
+It verifies the prepared hashes, installs the app, refreshes quota metadata, captures native UI snapshots and opens the updated notch.
 
 ## Use
 
@@ -79,8 +83,8 @@ The notch draws only while something moves, so it uses no CPU when idle.
 `UsageTrayNotch.exe` accepts `--demo`, `--open` (open pinned at launch) and `--snapshot <dir>`, which renders every state to PNG for design review and exits.
 
 **Fast by design.**
-All apps open on the last snapshot from the local database, so there is no wait.
-Fresh numbers load in the background: each probe runs in parallel, a spinner (`⟳ syncing` in the terminal) marks the accounts being updated, and each card changes as soon as its own probe returns.
+All apps open on the last snapshot from the local database, so there is no wait. Opening or focusing the UI does not trigger a refresh.
+At the scheduled interval, or when you press Refresh, fresh numbers load in the background: each probe runs in parallel, a spinner (`⟳ syncing` in the terminal) marks the accounts being updated, and each card changes as soon as its own probe returns.
 
 **Provider logos.**
 The apps show each provider's logo using the icon of the matching installed app: on a Mac `Claude.app`, `Codex.app` or `ChatGPT.app`, and `Antigravity.app`; on Windows the Claude, Codex (ChatGPT) and Antigravity apps from the Start menu.
@@ -101,12 +105,29 @@ The pill on the right shows the time until reset.
 | Claude desktop | `~/Library/Application Support/Claude*/plan-usage-history.json` | — | `%LOCALAPPDATA%\Claude-Data\claude_*`, `%APPDATA%\Claude`, `%USERPROFILE%\ClaudeProfiles\*\UserData` |
 | Codex | `~/.codex`, `~/.codex-*` with `auth.json` | same | same, plus `Documents\Codex\Profiles\*\codex-home` and running WSL distros |
 | Antigravity | `agy` on `PATH` or in `~/.local/bin`; `~/.gemini/antigravity*/conversations` | same | `agy` in running WSL distros; IDE conversations for token history |
+| Grok: Grok Bot | `~/Library/Application Support/Grok Bot` | `${XDG_CONFIG_HOME:-~/.config}/Grok Bot` | `%APPDATA%\Grok Bot` |
+| Grok: Cursor | `cursor-agent` on `PATH`, `~/Library/Application Support/Cursor` | CLI and `${XDG_CONFIG_HOME:-~/.config}/Cursor` | CLI, `%APPDATA%\Cursor`, plus CLI in running WSL distros |
+| Grok: CLI | `~/.grok`, CLI on `PATH` or in `~/.grok/bin` | same | `%USERPROFILE%\.grok`, plus CLI in running WSL distros |
 
 - **Claude limits** come from `claude` in stream-json mode with the `get_usage` control request, run once per config dir.
+  Reset badges distinguish Fable and full resets, with each grant's expiry shown on hover.
+  Badges with no resets left are hidden.
+  The terminal also prints expiry details below each account and in `--once` output.
+  Reset status is read separately with that profile's existing OAuth login; no reset is consumed.
 - **Codex limits** come from `codex app-server` (`account/rateLimits/read`).
+  Banked-reset tooltips list each credit's expiry, including separate dates when multiple credits are available.
+  If detail data is unavailable, the tooltip says so instead of estimating an expiry.
   If that fails, they fall back to the newest rollout file.
   On Windows without `codex` on `PATH`, the copy the Codex desktop app keeps in `%USERPROFILE%\.codex` is used.
 - **Antigravity limits** come from `agy -p /usage --output-format json`.
+- **Grok limits**: Grok Bot, Cursor and the Grok CLI draw on one shared xAI plan quota, so they show as one Grok card with a chip per source.
+  - The weekly percentage comes from Grok Bot's schema-v2 `weekly-usage.cache` persistence blob, for the account Grok Bot is signed in to.
+    Only filenames decoding to that exact quota key (and the account slot) are opened; other blobs, secrets and conversation data are skipped.
+    It keeps the app's original read time and reset time; open Grok Bot's **Usage & Billing** to refresh its cache.
+    Signed-out, invalid or expired quota data never becomes a zero-percent bar.
+  - Cursor names the account and plan through `cursor-agent about --format json`; it exposes no quota percentage.
+  - The Grok CLI keeps no local copy of the quota (`grok usage <session-id>` reports session tokens, not plan quota).
+  - UsageTray never sends a model prompt to either CLI.
 - **Token history** comes from `projects/**/*.jsonl` (Claude), `sessions/**/*.jsonl` (Codex) and the Antigravity conversation DBs.
   Files are scanned incrementally.
 - **WSL from Windows**: only distros that are already running are read, because touching a stopped one would boot it.
@@ -118,13 +139,16 @@ A stopped instance gets a **Start** button.
 
 **Privacy**
 
-- UsageTray never reads, refreshes or stores OAuth or API tokens, and never touches the Keychain or Credential Manager.
+- Claude reset status uses the existing profile's OAuth token read from its local credentials file or its matching macOS Keychain item.
+  UsageTray never refreshes, copies to disk, or logs that token, and never consumes a reset.
+  Other provider logins continue to be handled by their CLIs.
 - It never sends a prompt, so checking limits uses no quota.
 - From Antigravity databases it decodes only token counts, model names and timestamps.
   Conversation text is never stored or logged; a test checks this.
-- Its only network requests are the LiteLLM price catalog and the USD→IDR rate from frankfurter.dev.
+- Direct network requests read Claude reset status, the LiteLLM price catalog, and the USD→IDR rate from frankfurter.dev.
 
 Costs are estimates, not what your plan bills.
+Grok has no token-history collector yet.
 Modes: USD at API prices (LiteLLM, first-party providers), Codex credits (`crates/core/data/codex-credit-rates.json`), IDR (fetched rate or a manual "Rupiah per US dollar"), or tokens only.
 
 ## Device history and AI Dashboard import
@@ -167,10 +191,10 @@ The Windows app also keeps its own switches (hide in full screen, minimal notch)
 Snapshots are kept for 60 days.
 Override the location with `USAGETRAY_DATA_DIR`.
 
-Auto-refresh defaults to every 5 minutes in the background and every minute while the popover, dashboard, notch or terminal UI is open.
-Both are adjustable in Settings: in the apps pick from 1–30 min (background) and 30 s–5 min (open); in the terminal press `b` / `o` on the Settings tab.
+Auto-refresh runs only after the selected interval has elapsed since the last completed refresh, whether the UI is open or closed. A manual refresh starts a new interval; restarting the app preserves the last refresh time. With no previous refresh, the first launch fetches usage automatically.
+Choose 1, 2 or 3 hours in Settings (default: 1 hour); in the terminal press `b` on the Settings tab.
 The header always shows when the last refresh ran and when the next one is due, and while a refresh runs it shows "Updating 3 of 7 sources" with a progress bar.
-Token scans run every 15 minutes.
+Token scans run with the scheduled or manual refresh. Previous minute-based settings migrate to the 1-hour default.
 Notifications fire at 80% and 95% used (once per window cycle) and when an exhausted limit resets.
 
 ## Build

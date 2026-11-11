@@ -50,6 +50,52 @@ pub fn os_label() -> &'static str {
     }
 }
 
+/// App data dir of a desktop app (`"Grok Bot"`, `"Cursor"`).
+pub fn app_data_dir(name: &str) -> Option<PathBuf> {
+    #[cfg(windows)]
+    let base = std::env::var_os("APPDATA").map(PathBuf::from);
+    #[cfg(target_os = "macos")]
+    let base = Some(crate::util::home_dir().join("Library/Application Support"));
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let base = Some(
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| crate::util::home_dir().join(".config")),
+    );
+    base.map(|p| p.join(name))
+}
+
+pub fn app_launcher(name: &str) -> Option<Launcher> {
+    #[cfg(target_os = "macos")]
+    {
+        let app = PathBuf::from(format!("/Applications/{name}.app"));
+        app.is_dir().then(|| Launcher::MacApp {
+            app: app.display().to_string(),
+        })
+    }
+    #[cfg(windows)]
+    {
+        // Per-user installs live under LOCALAPPDATA, machine-wide ones (Grok Bot) under
+        // Program Files.
+        let local = std::env::var_os("LOCALAPPDATA").map(|b| PathBuf::from(b).join("Programs"));
+        let machine = std::env::var_os("ProgramFiles").map(PathBuf::from);
+        [local, machine]
+            .into_iter()
+            .flatten()
+            .map(|base| base.join(name).join(format!("{name}.exe")))
+            .find(|exe| exe.is_file())
+            .map(|exe| Launcher::Command {
+                program: exe.display().to_string(),
+                args: vec![],
+            })
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = name;
+        None
+    }
+}
+
 /// Command lines of running processes, joined with spaces.
 pub fn process_cmdlines() -> Vec<String> {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};

@@ -3,21 +3,37 @@
 #   .\install.ps1              the notch app (UsageTrayNotch.exe) and the terminal app (usagetray.exe)
 #   .\install.ps1 -Uninstall   remove both (keeps your data; add -Purge to delete it)
 #
-# Options: -InstallDir <dir> (default %LOCALAPPDATA%\Programs\UsageTray), -NoLaunch.
+# Options: -InstallDir <dir>, -NoLaunch, -BinaryDir <prebuilt executable folder>.
 # Update with: git pull; .\install.ps1
 #
 # Installs per user, no administrator rights needed: Start menu shortcut, an entry in
 # Settings > Apps, and the install folder on your user PATH for `usagetray`.
 # An earlier UsageTray build (the Tauri app) is removed first; its data is not reused.
+# WSL/network clones are mirrored to %USERPROFILE%\.usagetray-build before compiling.
 
 param(
     [switch]$Uninstall,
     [switch]$Purge,
     [switch]$NoLaunch,
-    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\UsageTray')
+    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\UsageTray'),
+    [string]$BinaryDir
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Cargo runs generated build helpers, so keep both source and output on a local drive.
+if (-not $Uninstall -and -not $BinaryDir -and $PSScriptRoot.StartsWith('\\')) {
+    $buildRoot = Join-Path $env:USERPROFILE '.usagetray-build'
+    if ($buildRoot.StartsWith('\\')) {
+        throw 'Building UsageTray requires a local Windows user profile directory.'
+    }
+    Write-Host "Copying UsageTray source to $buildRoot for a local Windows build..."
+    & robocopy.exe $PSScriptRoot $buildRoot /MIR /XD .git target dist /XJ /R:2 /W:1 /NFL /NDL /NJH /NJS /NP
+    if ($LASTEXITCODE -ge 8) { throw "Source copy failed ($LASTEXITCODE)" }
+    & (Join-Path $buildRoot 'install.ps1') @PSBoundParameters
+    exit 0
+}
+
 Set-Location -LiteralPath $PSScriptRoot
 
 $DataDir = if ($env:USAGETRAY_DATA_DIR) { $env:USAGETRAY_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'UsageTray' }
@@ -85,13 +101,24 @@ if ($Uninstall) {
     exit 0
 }
 
-if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
-    throw 'needs Rust. Install it from https://rustup.rs (with the MSVC toolchain), then run this again.'
+if ($BinaryDir) {
+    $BinaryDir = (Resolve-Path -LiteralPath $BinaryDir).Path
+    foreach ($exe in 'UsageTrayNotch.exe', 'usagetray.exe') {
+        if (-not (Test-Path -LiteralPath (Join-Path $BinaryDir $exe) -PathType Leaf)) {
+            throw "Missing prebuilt executable: $BinaryDir\$exe"
+        }
+    }
+    Say "Using prebuilt executables from $BinaryDir"
+} else {
+    if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+        throw 'needs Rust. Install it from https://rustup.rs (with the MSVC toolchain), then run this again.'
+    }
+    Say 'Building UsageTray (release)...'
+    $targetDir = Join-Path $PSScriptRoot 'target'
+    cargo build --release --locked --target-dir $targetDir -p usagetray-windows -p usagetray-tui
+    if ($LASTEXITCODE -ne 0) { throw "cargo build failed ($LASTEXITCODE)" }
+    $BinaryDir = Join-Path $targetDir 'release'
 }
-
-Say 'Building UsageTray (release)...'
-cargo build --release --locked -p usagetray-windows -p usagetray-tui
-if ($LASTEXITCODE -ne 0) { throw "cargo build failed ($LASTEXITCODE)" }
 
 Remove-TauriBuild
 Stop-UsageTray
@@ -99,7 +126,7 @@ New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 # Copy to a temporary name first, so a failed copy never leaves a half-written exe.
 foreach ($exe in 'UsageTrayNotch.exe', 'usagetray.exe') {
     $tmp = Join-Path $InstallDir ".$exe.new"
-    Copy-Item -LiteralPath (Join-Path 'target\release' $exe) -Destination $tmp -Force
+    Copy-Item -LiteralPath (Join-Path $BinaryDir $exe) -Destination $tmp -Force
     Move-Item -LiteralPath $tmp -Destination (Join-Path $InstallDir $exe) -Force
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install.ps1') -Destination (Join-Path $InstallDir 'install.ps1') -Force

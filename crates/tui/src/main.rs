@@ -9,7 +9,8 @@ use std::process::ExitCode;
 use usagetray_core::pricing::{format_cost, CostMode};
 use usagetray_core::{Core, CoreOptions, StateDto};
 
-const HELP: &str = "usagetray: AI plan limits and token usage for Claude, Codex and Antigravity
+const HELP: &str =
+    "usagetray: AI plan limits and token usage for Claude, Codex, Antigravity and Grok
 
 USAGE:
   usagetray                 interactive terminal UI
@@ -152,7 +153,11 @@ fn print_once(s: &StateDto) {
                     format::reset_text(w, now)
                 );
             }
-            for e in &a.extras {
+            for badge in format::reset_badges(a, now) {
+                println!("    ↻ {}", badge.text);
+                for line in badge.tooltip.lines() { println!("      {line}"); }
+            }
+            for e in a.extras.iter().filter(|e| e.reset.is_none() && e.label != "Banked resets") {
                 println!("    {:<32} {}", e.label, e.detail);
             }
             if let Some(n) = &a.note {

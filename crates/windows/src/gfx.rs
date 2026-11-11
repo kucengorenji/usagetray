@@ -1060,6 +1060,23 @@ impl<'a> Canvas<'a> {
         };
     }
 
+    /// Draw the `src` part of `bmp` (in its DIPs) into `dst`.
+    pub fn image_part(&self, bmp: &ID2D1Bitmap, src: Rect, dst: Rect) {
+        if self.dry {
+            return;
+        }
+        let rt: &ID2D1RenderTarget = self.dc;
+        unsafe {
+            rt.DrawBitmap(
+                bmp,
+                Some(&dst.d2d()),
+                self.opacity,
+                D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                Some(&src.d2d()),
+            )
+        };
+    }
+
     pub fn clip(&self, r: Rect) {
         if !self.dry {
             unsafe {
@@ -1094,6 +1111,29 @@ impl<'a> Canvas<'a> {
             };
             unsafe { self.dc.SetTransform(&m) };
         }
+    }
+
+    /// Paint `draw` scaled by `s` about (`cx`, `cy`), on top of the current transform.
+    pub fn scaled(&mut self, s: f32, cx: f32, cy: f32, draw: impl FnOnce(&mut Self)) {
+        if self.dry || (s - 1.0).abs() < 1e-3 {
+            draw(self);
+            return;
+        }
+        let mut m = Matrix3x2::default();
+        unsafe { self.dc.GetTransform(&mut m) };
+        // Local scale about the centre, then the current transform (row vectors: S * M).
+        let (tx, ty) = (cx * (1.0 - s), cy * (1.0 - s));
+        let local = Matrix3x2 {
+            M11: s * m.M11,
+            M12: s * m.M12,
+            M21: s * m.M21,
+            M22: s * m.M22,
+            M31: tx * m.M11 + ty * m.M21 + m.M31,
+            M32: tx * m.M12 + ty * m.M22 + m.M32,
+        };
+        unsafe { self.dc.SetTransform(&local) };
+        draw(self);
+        unsafe { self.dc.SetTransform(&m) };
     }
 
     pub fn reset_transform(&self) {

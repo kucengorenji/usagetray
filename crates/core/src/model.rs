@@ -7,16 +7,24 @@ pub enum Provider {
     Claude,
     Codex,
     Antigravity,
+    /// One xAI plan quota shared by Grok Bot, Cursor and the Grok CLI.
+    Grok,
 }
 
 impl Provider {
-    pub const ALL: [Provider; 3] = [Provider::Claude, Provider::Codex, Provider::Antigravity];
+    pub const ALL: [Provider; 4] = [
+        Provider::Claude,
+        Provider::Codex,
+        Provider::Antigravity,
+        Provider::Grok,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Provider::Claude => "Claude",
             Provider::Codex => "Codex",
             Provider::Antigravity => "Antigravity",
+            Provider::Grok => "Grok",
         }
     }
 
@@ -25,10 +33,15 @@ impl Provider {
             Provider::Claude => "claude",
             Provider::Codex => "codex",
             Provider::Antigravity => "antigravity",
+            Provider::Grok => "grok",
         }
     }
 
     pub fn from_id(s: &str) -> Option<Self> {
+        // Earlier builds stored the shared Grok pool's sources as separate providers.
+        if matches!(s, "cursor" | "grokbot") {
+            return Some(Provider::Grok);
+        }
         Provider::ALL.into_iter().find(|p| p.id() == s)
     }
 }
@@ -85,6 +98,19 @@ impl LimitWindow {
 pub struct Extra {
     pub label: String,
     pub detail: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset: Option<ResetGrant>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ResetGrant {
+    pub count: u64,
+    pub starts_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub no_expiry: bool,
+    pub paused: bool,
+    pub usable_now: bool,
 }
 
 impl Extra {
@@ -92,6 +118,7 @@ impl Extra {
         Extra {
             label: label.into(),
             detail: detail.into(),
+            reset: None,
         }
     }
 }

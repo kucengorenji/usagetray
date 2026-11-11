@@ -13,7 +13,7 @@ use crossterm::terminal::SetTitle;
 use ratatui::layout::Rect;
 use tokio::sync::mpsc;
 use usagetray_core::pricing::CostMode;
-use usagetray_core::state::{interval_label, BACKGROUND_CHOICES, OPEN_CHOICES};
+use usagetray_core::state::{interval_label, REFRESH_CHOICES};
 use usagetray_core::{Core, StateDto, UsageReport};
 
 use crate::ui;
@@ -62,6 +62,8 @@ pub struct App {
     pub editing_idr: Option<String>,
     pub hits: Vec<(Rect, Hit)>,
     pub color: bool,
+    pub mouse: Option<(u16, u16)>,
+    pub tooltips: Vec<(Rect, String)>,
     quit: bool,
 }
 
@@ -84,6 +86,8 @@ impl App {
             editing_idr: None,
             hits: Vec::new(),
             color: std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty()),
+            mouse: None,
+            tooltips: Vec::new(),
             quit: false,
         }
     }
@@ -207,22 +211,22 @@ impl App {
                 self.group = (self.group + 1) % GROUPS.len();
                 self.report = None;
             }
-            KeyCode::Char('b') if self.tab == Tab::Settings => {
+            KeyCode::Char('a') if self.tab == Tab::Settings => {
                 let mut s = self.core.settings();
-                s.refresh_background_secs =
-                    next_choice(&BACKGROUND_CHOICES, s.refresh_background_secs);
-                self.message = Some(format!(
-                    "Background refresh every {}",
-                    interval_label(s.refresh_background_secs)
-                ));
+                s.auto_refresh = !s.auto_refresh;
+                self.message = Some(if s.auto_refresh {
+                    "Auto-refresh on".into()
+                } else {
+                    "Auto-refresh off: r refreshes".into()
+                });
                 self.core.set_settings(s);
             }
-            KeyCode::Char('o') if self.tab == Tab::Settings => {
+            KeyCode::Char('b') if self.tab == Tab::Settings => {
                 let mut s = self.core.settings();
-                s.refresh_open_secs = next_choice(&OPEN_CHOICES, s.refresh_open_secs);
+                s.refresh_interval_secs = next_choice(&REFRESH_CHOICES, s.refresh_interval_secs);
                 self.message = Some(format!(
-                    "Refresh every {} while open",
-                    interval_label(s.refresh_open_secs)
+                    "Auto-refresh every {} since the last refresh",
+                    interval_label(s.refresh_interval_secs)
                 ));
                 self.core.set_settings(s);
             }
@@ -303,7 +307,6 @@ async fn event_loop(
     terminal: &mut ratatui::DefaultTerminal,
     core: Arc<Core>,
 ) -> anyhow::Result<()> {
-    core.set_focused(true);
     core.spawn_scheduler();
     let mut app = App::new(core.clone());
     let mut states = core.subscribe();
@@ -336,19 +339,14 @@ async fn event_loop(
                 match ev {
                     Event::Key(k) if k.kind != KeyEventKind::Release => app.key(k.code, k.modifiers),
                     Event::Mouse(m) => match m.kind {
+                        MouseEventKind::Moved => app.mouse = Some((m.column, m.row)),
                         MouseEventKind::Down(MouseButton::Left) => app.click(m.column, m.row),
                         MouseEventKind::ScrollDown => app.key(KeyCode::Down, KeyModifiers::NONE),
                         MouseEventKind::ScrollUp => app.key(KeyCode::Up, KeyModifiers::NONE),
                         _ => continue,
                     },
-                    Event::FocusGained => {
-                        core.set_focused(true);
-                        continue;
-                    }
-                    Event::FocusLost => {
-                        core.set_focused(false);
-                        continue;
-                    }
+                    Event::FocusLost => app.mouse = None,
+                    Event::FocusGained => continue,
                     Event::Resize(..) => {}
                     _ => continue,
                 }
@@ -371,4 +369,33 @@ async fn event_loop(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::{backend::TestBackend, Terminal};
+    use usagetray_core::CoreOptions;
+
+    #[test]
+    fn reset_badges_render_and_hover_at_terminal_sizes() {
+        let core = Core::new(CoreOptions { demo: true, ..Default::default() }).unwrap();
+        let mut app = App::new(core);
+        for width in [48, 80, 160] {
+            let mut terminal = Terminal::new(TestBackend::new(width, 45)).unwrap();
+            app.mouse = None;
+            terminal.draw(|f| ui::draw(f, &mut app)).unwrap();
+            let tips = app.tooltips.clone();
+            assert!(!tips.is_empty());
+            for (r, text) in tips {
+                if !text.contains("expires") { continue; }
+                app.mouse = Some((r.x, r.y));
+                terminal.draw(|f| ui::draw(f, &mut app)).unwrap();
+                let buffer = terminal.backend().buffer();
+                let rendered = buffer.content.iter().map(|c| c.symbol()).collect::<String>();
+                assert!(rendered.contains("Reset status"));
+                assert!(rendered.contains("expires"));
+            }
+        }
+    }
 }

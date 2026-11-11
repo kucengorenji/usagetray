@@ -12,13 +12,14 @@ use std::time::Instant;
 use chrono::Utc;
 use tokio::sync::watch;
 use usagetray_core::model::Provider;
-use usagetray_core::state::{BACKGROUND_CHOICES, OPEN_CHOICES};
+use usagetray_core::state::REFRESH_CHOICES;
 use usagetray_core::{Core, CoreOptions, StateDto, UsageReport};
 use windows::core::{w, Interface, Result, BOOL, HSTRING};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::{
-    ID2D1Bitmap, ID2D1Bitmap1, ID2D1Geometry, ID2D1GeometrySink,
+    ID2D1Bitmap, ID2D1Bitmap1, ID2D1DeviceContext, ID2D1Geometry, ID2D1GeometrySink,
+    D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE,
 };
 use windows::Win32::Graphics::Dwm::{
     DwmFlush, DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED,
@@ -33,7 +34,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use crate::anim::{smoothstep, Fade, Feel, Spring};
+use crate::anim::{ease_out, smoothstep, Fade, Feel, Motion, Spring};
 use crate::gfx::{
     v2, Canvas, Color, Device, Factories, Offscreen, Rect, ShadowSprite, Surface, TextCache,
 };
@@ -52,6 +53,11 @@ const WM_PEEK: u32 = WM_APP + 2;
 const WM_SHOW: u32 = WM_APP + 4;
 const WM_ACTIVATE_LATER: u32 = WM_APP + 5;
 const WM_CLICK_OUTSIDE: u32 = WM_APP + 6;
+
+/// How far a page slides in from the side it comes from, in DIPs.
+const PAGE_SLIDE: f32 = 18.0;
+/// Page switch length; the curve does the rest.
+const PAGE_SWITCH_S: f32 = 0.26;
 
 const T_OPEN: usize = 1;
 const T_CLOSE: usize = 2;
@@ -220,7 +226,8 @@ fn shape(
 struct Layers<'a> {
     shadow: Option<&'a ShadowSprite>,
     cached: Option<&'a ID2D1Bitmap>,
-    outgoing: Option<(&'a ID2D1Bitmap, f32, f32)>,
+    /// The page being left: image, switch progress 0–1, its height, and the signed slide.
+    outgoing: Option<(&'a ID2D1Bitmap, f32, f32, f32)>,
 }
 
 fn compose(
@@ -277,19 +284,43 @@ fn compose(
         let (ox, dy, sc) = g.content();
         c.transform(sc, ox, dy);
         let mut local = Vec::new();
-        // Switching pages crossfades the previous page out over the new one.
-        let incoming = match layers.outgoing {
-            Some((bmp, a, h)) => {
-                c.opacity = base * g.open_a * a;
-                c.image(bmp, Rect::new(0.0, 0.0, OPEN_W, h));
-                1.0 - a
+        // Switching pages: the old page slides out toward where it sits in the page order
+        // and is gone within the first 40%; the new one slides in from the other side a
+        // beat later, so two dense pages are never double-exposed. The header stays put.
+        match (layers.outgoing, layers.cached) {
+            (Some((old, p, old_h, slide)), Some(new)) => {
+                let e = ease_out(p);
+                let hh = paint::HEADER_H;
+                c.opacity = base * g.open_a;
+                c.image_part(
+                    new,
+                    Rect::new(0.0, 0.0, OPEN_W, hh),
+                    Rect::new(0.0, 0.0, OPEN_W, hh),
+                );
+                c.clip(Rect::new(0.0, hh, OPEN_W, g.open_h.max(old_h) - hh));
+                c.transform(sc, ox - slide * e * sc, dy);
+                c.opacity = base * g.open_a * (1.0 - ease_out(p * 2.5));
+                c.image_part(
+                    old,
+                    Rect::new(0.0, hh, OPEN_W, old_h - hh),
+                    Rect::new(0.0, hh, OPEN_W, old_h - hh),
+                );
+                c.transform(sc, ox + slide * (1.0 - e) * sc, dy);
+                c.opacity = base * g.open_a * ease_out((p - 0.08) / 0.92);
+                c.image_part(
+                    new,
+                    Rect::new(0.0, hh, OPEN_W, g.open_h - hh),
+                    Rect::new(0.0, hh, OPEN_W, g.open_h - hh),
+                );
+                c.unclip();
+                c.transform(sc, ox, dy);
             }
-            None => 1.0,
-        };
-        c.opacity = base * g.open_a * incoming;
-        match layers.cached {
-            Some(bmp) => c.image(bmp, Rect::new(0.0, 0.0, OPEN_W, g.open_h)),
-            None => {
+            (_, Some(bmp)) => {
+                c.opacity = base * g.open_a;
+                c.image(bmp, Rect::new(0.0, 0.0, OPEN_W, g.open_h));
+            }
+            (_, None) => {
+                c.opacity = base * g.open_a;
                 paint::expanded(c, v, &mut local, OPEN_W, g.open_h);
             }
         }
@@ -407,7 +438,12 @@ struct App {
     /// Height of the open notch; animates when the page or its content changes.
     height: Spring,
     /// The page being switched away from, fading out: image, fade, its height.
-    outgoing: Option<(ID2D1Bitmap1, Fade, f32)>,
+    /// Progress runs 0 → 1; the last value is the signed slide distance.
+    outgoing: Option<(ID2D1Bitmap1, Fade, f32, f32)>,
+    /// Hover, press and glide values the painter asks for.
+    motion: Motion,
+    /// Where the page is scrolled to now, chasing `scroll`.
+    scroll_pos: Spring,
     /// Whether the previous frame asked for another one (the first frame of a motion
     /// steps one frame's time, not the time since the last motion ended).
     in_motion: bool,
@@ -510,7 +546,8 @@ impl App {
             pressed: self.pressed.as_ref(),
             time: self.start.elapsed().as_secs_f32(),
             now: Utc::now(),
-            scroll: self.scroll,
+            scroll: self.scroll_pos.value,
+            motion: Some(&self.motion),
         }
     }
 
@@ -531,6 +568,7 @@ impl App {
                 time: 0.0,
                 now: Utc::now(),
                 scroll: 0.0,
+                motion: None,
             };
             let mut text = std::mem::take(&mut self.text);
             let h = match Canvas::new(&self.surface.dc, &self.f, &mut text, true) {
@@ -598,6 +636,8 @@ impl App {
     fn animating(&self) -> bool {
         !(self.reveal.settled() && self.peek_reveal.settled() && self.height.settled())
             || self.outgoing.is_some()
+            || !self.scroll_pos.settled()
+            || !self.motion.settled()
             || self.state.refreshing
             || (matches!(self.mode, Mode::Open { .. })
                 && self.state.accounts.iter().any(|a| a.syncing))
@@ -622,7 +662,15 @@ impl App {
         for s in [&mut self.reveal, &mut self.peek_reveal, &mut self.height] {
             s.step(dt);
         }
-        if let Some((_, fade, _)) = &mut self.outgoing {
+        if self.reduced_motion {
+            self.scroll_pos.jump(self.scroll);
+        } else {
+            self.scroll_pos.set(self.scroll, Feel::GLIDE);
+            self.scroll_pos.step(dt);
+        }
+        self.motion.instant = self.reduced_motion;
+        self.motion.step(dt);
+        if let Some((_, fade, _, _)) = &mut self.outgoing {
             fade.step(dt);
             if fade.settled() {
                 self.outgoing = None;
@@ -633,6 +681,7 @@ impl App {
             // screen changes while it shrinks.
             self.page = Page::Overview;
             self.scroll = 0.0;
+            self.scroll_pos.jump(0.0);
         }
         if self.mode == Mode::Closed && self.peek_reveal.value == 0.0 {
             self.peek = None;
@@ -695,11 +744,12 @@ impl App {
                 let key = (
                     self.page,
                     g.open_h.round() as i32,
-                    self.scroll.round() as i32,
+                    self.scroll_pos.value.round() as i32,
                 );
                 if cache.as_ref().map(|c| c.1) != Some(key) {
                     let still = View {
                         mouse: None,
+                        motion: None,
                         ..self.view()
                     };
                     let bmp = self.surface.render_to_bitmap((OPEN_W, g.open_h), |dc| {
@@ -714,8 +764,8 @@ impl App {
                 Some((b, _)) => Some(b.cast()?),
                 None => None,
             };
-            let out: Option<(ID2D1Bitmap, f32, f32)> = match &self.outgoing {
-                Some((b, fade, h)) => Some((b.cast()?, smoothstep(0.0, 1.0, fade.value), *h)),
+            let out: Option<(ID2D1Bitmap, f32, f32, f32)> = match &self.outgoing {
+                Some((b, fade, h, slide)) => Some((b.cast()?, fade.value, *h, *slide)),
                 None => None,
             };
             let mut c = Canvas::new(&dc, &self.f, &mut text, false)?;
@@ -730,7 +780,7 @@ impl App {
                 Layers {
                     shadow: self.shadow.as_ref(),
                     cached: cached.as_ref(),
-                    outgoing: out.as_ref().map(|(b, a, h)| (b, *a, *h)),
+                    outgoing: out.as_ref().map(|(b, p, h, d)| (b, *p, *h, *d)),
                 },
             );
             unsafe { dc.EndDraw(None, None)? };
@@ -824,7 +874,6 @@ impl App {
             &self.core,
             &format!("open pinned={pinned} from {:?}", self.mode),
         );
-        let was_open = matches!(self.mode, Mode::Open { .. });
         let keep_pin = matches!(self.mode, Mode::Open { pinned: true });
         self.mode = Mode::Open {
             pinned: pinned || keep_pin,
@@ -844,12 +893,6 @@ impl App {
                 self.hook =
                     unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), hinst, 0).ok() };
             }
-        }
-        if !was_open {
-            self.core.set_focused(true);
-            let _g = self.rt.enter();
-            let secs = self.core.settings().refresh_open_secs as i64;
-            self.core.refresh_if_stale(chrono::Duration::seconds(secs));
         }
         self.ensure_usage();
         self.retarget(false);
@@ -871,7 +914,6 @@ impl App {
         self.mode = Mode::Closed;
         self.closed_at = Instant::now();
         self.pressed = None;
-        self.core.set_focused(false);
         unsafe {
             let _ = KillTimer(Some(self.hwnd), T_CLOSE);
             let _ = KillTimer(Some(self.hwnd), T_PEEK);
@@ -899,6 +941,7 @@ impl App {
             let mut text = std::mem::take(&mut self.text);
             let still = View {
                 mouse: None,
+                motion: None,
                 ..self.view()
             };
             let h = self.open_h;
@@ -909,14 +952,25 @@ impl App {
             });
             self.text = text;
             if let Ok(bmp) = shot {
-                let mut fade = Fade::new(1.0, 1.0 / 0.18);
-                fade.target = 0.0;
-                self.outgoing = Some((bmp, fade, h));
+                let mut progress = Fade::new(0.0, 1.0 / PAGE_SWITCH_S);
+                progress.target = 1.0;
+                let dir = if p.index() > self.page.index() {
+                    1.0
+                } else {
+                    -1.0
+                };
+                let slide = if self.reduced_motion {
+                    0.0
+                } else {
+                    dir * PAGE_SLIDE
+                };
+                self.outgoing = Some((bmp, progress, h, slide));
             }
         }
         if self.page != p {
             self.page = p;
             self.scroll = 0.0;
+            self.scroll_pos.jump(0.0);
             self.ensure_usage();
             self.retarget(false);
         }
@@ -992,7 +1046,7 @@ impl App {
     fn perform(&mut self, a: Action) {
         let mut s = self.core.settings();
         match a {
-            Action::Hover => {}
+            Action::Hover | Action::Tooltip(_) => {}
             Action::Page(p) => self.set_page(p),
             Action::Refresh => {
                 self.state.refreshing = true;
@@ -1029,12 +1083,12 @@ impl App {
                 s.notifications = !s.notifications;
                 self.core.set_settings(s);
             }
-            Action::Background(i) => {
-                s.refresh_background_secs = BACKGROUND_CHOICES[i.min(BACKGROUND_CHOICES.len() - 1)];
+            Action::AutoRefresh => {
+                s.auto_refresh = !s.auto_refresh;
                 self.core.set_settings(s);
             }
-            Action::OpenInterval(i) => {
-                s.refresh_open_secs = OPEN_CHOICES[i.min(OPEN_CHOICES.len() - 1)];
+            Action::RefreshInterval(i) => {
+                s.refresh_interval_secs = REFRESH_CHOICES[i.min(REFRESH_CHOICES.len() - 1)];
                 self.core.set_settings(s);
             }
             Action::Autostart => {
@@ -1590,6 +1644,8 @@ fn run(args: Args) -> Result<()> {
             peek_reveal: Spring::unit(0.0),
             height: Spring::dips(300.0),
             outgoing: None,
+            motion: Motion::default(),
+            scroll_pos: Spring::dips(0.0),
             in_motion: false,
             page: Page::Overview,
             scroll: 0.0,
@@ -1694,6 +1750,9 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
             scroll: f32,
             /// Pointer over the page bar.
             footer_hover: bool,
+            reset_hover: Option<usize>,
+            /// Mid page switch: the page being left and the switch progress.
+            from: Option<(Page, f32)>,
         }
         let scene = |name, page, reveal, peek| Scene {
             name,
@@ -1703,6 +1762,8 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
             max_h: 900.0,
             scroll: 0.0,
             footer_hover: false,
+            reset_hover: None,
+            from: None,
         };
         let scenes = vec![
             scene("closed", Page::Overview, 0.0, 0.0),
@@ -1713,6 +1774,10 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
             scene("opening-75", Page::Overview, 0.75, 0.0),
             scene("overview", Page::Overview, 1.0, 0.0),
             scene("accounts", Page::Accounts, 1.0, 0.0),
+            Scene { reset_hover: Some(0), ..scene("reset-fable", Page::Overview, 1.0, 0.0) },
+            Scene { reset_hover: Some(1), ..scene("reset-full", Page::Overview, 1.0, 0.0) },
+            Scene { reset_hover: Some(0), ..scene("reset-codex", Page::Overview, 1.0, 0.0) },
+            Scene { reset_hover: Some(0), ..scene("reset-account", Page::Accounts, 1.0, 0.0) },
             scene("usage", Page::Usage, 1.0, 0.0),
             scene("settings", Page::Settings, 1.0, 0.0),
             Scene {
@@ -1720,6 +1785,19 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
                 scroll: 180.0,
                 footer_hover: true,
                 ..scene("accounts-scrolled", Page::Accounts, 1.0, 0.0)
+            },
+            // The page switch as a filmstrip: Overview → Accounts.
+            Scene {
+                from: Some((Page::Overview, 0.15)),
+                ..scene("switch-15", Page::Accounts, 1.0, 0.0)
+            },
+            Scene {
+                from: Some((Page::Overview, 0.35)),
+                ..scene("switch-35", Page::Accounts, 1.0, 0.0)
+            },
+            Scene {
+                from: Some((Page::Overview, 0.6)),
+                ..scene("switch-60", Page::Accounts, 1.0, 0.0)
             },
         ];
         for sc in scenes {
@@ -1748,6 +1826,7 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
                     time: 0.4,
                     now: Utc::now(),
                     scroll: 0.0,
+                    motion: None,
                 }
             }
             let open_h = {
@@ -1759,6 +1838,18 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
                 )
                 .min(sc.max_h)
             };
+            let reset_mouse = sc.reset_hover.and_then(|index| {
+                let mut c = Canvas::new(&probe.dc, &f, &mut text, true).ok()?;
+                let mut hits = Vec::new();
+                let mut v = view(&state, sc.page, &usage, &prefs, &logos);
+                v.scroll = sc.scroll;
+                paint::expanded(&mut c, &v, &mut hits, OPEN_W, open_h);
+                let mut tips = hits.iter().filter(|h| matches!(h.action, Action::Tooltip(_)));
+                let hit = if sc.name == "reset-codex" {
+                    tips.find(|h| matches!(&h.action, Action::Tooltip(t) if t.contains("Banked reset")))
+                } else { tips.nth(index) };
+                hit.map(|h| (h.r.cx(), h.r.cy()))
+            });
             let g = geo_for(CLOSED, sc.reveal, sc.peek, open_h, open_h, win_w, false);
             let canvas_h = g.h.max(open_h * sc.reveal) + MARGIN + 60.0;
             let px = (
@@ -1770,6 +1861,36 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
             let (name, page) = (sc.name, sc.page);
             let peek = Peek::from_notification("Claude work", "5-hour limit 82% used");
             let sp = ShadowSprite::new(&off.dc, &f, &mut text, OPEN_R, 26.0).ok();
+            let switch = match sc.from {
+                Some((from, p)) => {
+                    let old_h = {
+                        let mut c = Canvas::new(&probe.dc, &f, &mut text, true)?;
+                        paint::expanded_height(
+                            &mut c,
+                            &view(&state, from, &usage, &prefs, &logos),
+                            OPEN_W,
+                        )
+                        .min(sc.max_h)
+                    };
+                    let mut shot = |pg: Page, h: f32| {
+                        still(&off.dc, (OPEN_W, h), |dc| {
+                            let mut c = Canvas::new(dc, &f, &mut text, false)?;
+                            paint::expanded(
+                                &mut c,
+                                &view(&state, pg, &usage, &prefs, &logos),
+                                &mut Vec::new(),
+                                OPEN_W,
+                                h,
+                            );
+                            Ok(())
+                        })
+                    };
+                    let old = shot(from, old_h)?;
+                    let new = shot(sc.page, open_h)?;
+                    Some((old, new, p, old_h))
+                }
+                None => None,
+            };
             {
                 let mut c = Canvas::new(&off.dc, &f, &mut text, false)?;
                 unsafe { off.dc.BeginDraw() };
@@ -1784,16 +1905,18 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
                     &g,
                     &View {
                         scroll: sc.scroll,
+                        motion: None,
                         mouse: sc
                             .footer_hover
-                            .then_some((OPEN_W / 2.0 - 20.0, g.h - paint::FOOTER_H / 2.0 - 2.0)),
+                            .then_some((OPEN_W / 2.0 - 20.0, g.h - paint::FOOTER_H / 2.0 - 2.0)).or(reset_mouse),
                         ..view(&state, page, &usage, &prefs, &logos)
                     },
                     Some(&peek),
                     tone,
                     Layers {
                         shadow: sp.as_ref(),
-                        ..Default::default()
+                        cached: switch.as_ref().map(|s| &s.1),
+                        outgoing: switch.as_ref().map(|s| (&s.0, s.2, s.3, PAGE_SLIDE)),
                     },
                 );
                 unsafe { off.dc.EndDraw(None, None)? };
@@ -1802,6 +1925,32 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Draw into a fresh bitmap compatible with `dc`, for snapshot layers.
+fn still(
+    dc: &ID2D1DeviceContext,
+    size: (f32, f32),
+    draw: impl FnOnce(&ID2D1DeviceContext) -> Result<()>,
+) -> Result<ID2D1Bitmap> {
+    unsafe {
+        let rt = dc.CreateCompatibleRenderTarget(
+            Some(&D2D_SIZE_F {
+                width: size.0,
+                height: size.1,
+            }),
+            None,
+            None,
+            D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE,
+        )?;
+        let inner: ID2D1DeviceContext = rt.cast()?;
+        inner.BeginDraw();
+        inner.Clear(Some(&D2D1_COLOR_F::default()));
+        let drawn = draw(&inner);
+        inner.EndDraw(None, None)?;
+        drawn?;
+        rt.GetBitmap()
+    }
 }
 
 fn werr(e: impl std::fmt::Display) -> windows::core::Error {

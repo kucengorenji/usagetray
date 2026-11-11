@@ -24,6 +24,26 @@ impl Feel {
         stiffness: 380.0,
         damping_ratio: 0.95,
     };
+    /// Pointer arriving on a control: settles in about 125 ms, so it reads as instant.
+    pub const HOVER_IN: Feel = Feel {
+        stiffness: 1400.0,
+        damping_ratio: 1.0,
+    };
+    /// Pointer leaving: about 190 ms, so sweeping across controls leaves a soft trail.
+    pub const HOVER_OUT: Feel = Feel {
+        stiffness: 600.0,
+        damping_ratio: 1.0,
+    };
+    /// Press feedback: about 105 ms down.
+    pub const PRESS: Feel = Feel {
+        stiffness: 2000.0,
+        damping_ratio: 1.0,
+    };
+    /// Things that move on screen (page indicator, switch knob, scrolling): about 240 ms.
+    pub const GLIDE: Feel = Feel {
+        stiffness: 520.0,
+        damping_ratio: 1.0,
+    };
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -119,6 +139,70 @@ impl Fade {
     }
 }
 
+/// Animated values for the immediate-mode painter. Painting asks for a value with its target;
+/// the first request starts it at the target, later ones retarget the spring, and
+/// `step` advances every value and forgets those no painted frame asked for.
+#[derive(Default)]
+pub struct Motion {
+    /// Reduced motion: every value lands on its target at once.
+    pub instant: bool,
+    values: std::cell::RefCell<std::collections::HashMap<MotionKey, (Spring, bool)>>,
+}
+
+pub type MotionKey = (&'static str, u64);
+
+impl Motion {
+    pub fn to(&self, key: MotionKey, target: f32, feel: Feel) -> f32 {
+        let mut map = self.values.borrow_mut();
+        let (s, seen) = map
+            .entry(key)
+            .or_insert_with(|| (Spring::new(target, 0.002), true));
+        s.set(target, feel);
+        if self.instant {
+            s.jump(target);
+        }
+        *seen = true;
+        s.value
+    }
+
+    pub fn step(&mut self, dt: f32) {
+        self.values.get_mut().retain(|_, (s, seen)| {
+            s.step(dt);
+            std::mem::replace(seen, false)
+        });
+    }
+
+    pub fn settled(&self) -> bool {
+        self.values.borrow().values().all(|(s, _)| s.settled())
+    }
+}
+
+/// The strong UI ease-out, `cubic-bezier(0.23, 1, 0.32, 1)`: fast start, long soft landing.
+pub fn ease_out(t: f32) -> f32 {
+    cubic_bezier(0.23, 1.0, 0.32, 1.0, t)
+}
+
+fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, x: f32) -> f32 {
+    if x <= 0.0 || x >= 1.0 {
+        return x.clamp(0.0, 1.0);
+    }
+    let at = |a: f32, b: f32, t: f32| {
+        let u = 1.0 - t;
+        3.0 * u * u * t * a + 3.0 * u * t * t * b + t * t * t
+    };
+    // Solve x(t) = x by bisection: monotonic in t, and exact enough in 20 steps.
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    for _ in 0..20 {
+        let mid = (lo + hi) / 2.0;
+        if at(x1, x2, mid) < x {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    at(y1, y2, (lo + hi) / 2.0)
+}
+
 pub fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -163,6 +247,47 @@ mod tests {
         s.set(600.0, Feel::RESIZE);
         s.step(0.5);
         assert!(s.value.is_finite() && s.value < 700.0);
+    }
+
+    #[test]
+    fn ease_out_is_fast_early_and_lands_exactly() {
+        assert_eq!(ease_out(0.0), 0.0);
+        assert!((ease_out(1.0) - 1.0).abs() < 1e-4);
+        assert!(ease_out(0.25) > 0.75, "{}", ease_out(0.25));
+        let mut prev = 0.0;
+        for i in 1..=100 {
+            let v = ease_out(i as f32 / 100.0);
+            assert!(v >= prev);
+            prev = v;
+        }
+    }
+
+    #[test]
+    fn motion_starts_at_target_then_animates_and_forgets_unpainted() {
+        let mut m = Motion::default();
+        assert_eq!(m.to(("hot", 1), 0.0, Feel::HOVER_IN), 0.0);
+        assert_eq!(m.to(("hot", 1), 1.0, Feel::HOVER_IN), 0.0);
+        m.step(1.0 / 60.0);
+        let v = m.to(("hot", 1), 1.0, Feel::HOVER_IN);
+        assert!(v > 0.0 && v < 1.0, "{v}");
+        assert!(!m.settled());
+        for _ in 0..30 {
+            m.step(1.0 / 60.0);
+            m.to(("hot", 1), 1.0, Feel::HOVER_IN);
+        }
+        assert!(m.settled());
+        // Not painted for a frame: dropped, and back at its target when seen again.
+        m.step(1.0 / 60.0);
+        m.step(1.0 / 60.0);
+        assert_eq!(m.to(("hot", 1), 0.0, Feel::HOVER_OUT), 0.0);
+    }
+
+    #[test]
+    fn hover_in_settles_within_about_150ms() {
+        let mut s = Spring::unit(0.0);
+        s.set(1.0, Feel::HOVER_IN);
+        run(&mut s, 9);
+        assert!(s.value > 0.95, "{}", s.value);
     }
 
     #[test]

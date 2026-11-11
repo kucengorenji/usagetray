@@ -2,19 +2,24 @@
 //! records click targets in one pass. Coordinates are DIPs from the panel's top-left.
 
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 
 use chrono::{DateTime, Utc};
 use usagetray_core::fmt as format;
-use usagetray_core::model::Provider;
+use usagetray_core::model::{Provider, WindowKind};
 use usagetray_core::pricing::{format_cost, CostMode, ESTIMATE_LABEL};
 use usagetray_core::state::{
-    interval_label, short_title, AccountDto, Freshness, WindowDto, BACKGROUND_CHOICES, OPEN_CHOICES,
+    interval_label, short_title, AccountDto, Freshness, WindowDto, REFRESH_CHOICES,
 };
 use usagetray_core::{StateDto, UsageReport};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap;
 
-use crate::gfx::{Align, Canvas, Color, Font, Rect};
+use crate::anim::{Feel, Motion, MotionKey};
+use crate::gfx::{v2, Align, Canvas, Color, Font, Rect};
 use crate::prefs::Prefs;
+use windows::Win32::Graphics::Direct2D::Common::{
+    D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
+};
 
 pub mod theme {
     use crate::gfx::Color;
@@ -81,10 +86,11 @@ pub const MODES: [CostMode; 4] = [
     CostMode::Tokens,
 ];
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
     /// A region that only highlights under the pointer.
     Hover,
+    Tooltip(String),
     Page(Page),
     Refresh,
     Start(String),
@@ -95,8 +101,8 @@ pub enum Action {
     Autostart,
     HideFullscreen,
     Minimal,
-    Background(usize),
-    OpenInterval(usize),
+    AutoRefresh,
+    RefreshInterval(usize),
     OpenDataDir,
     Quit,
 }
@@ -121,7 +127,8 @@ impl Peek {
     pub fn from_notification(title: &str, body: &str) -> Self {
         let provider = Provider::ALL
             .into_iter()
-            .find(|p| title.starts_with(p.name()));
+            .filter(|p| title.starts_with(p.name()))
+            .max_by_key(|p| p.name().len());
         let left = body
             .split_whitespace()
             .find_map(|w| w.strip_suffix('%').and_then(|n| n.parse::<f64>().ok()))
@@ -151,11 +158,56 @@ pub struct View<'a> {
     pub time: f32,
     pub now: DateTime<Utc>,
     pub scroll: f32,
+    /// Live animated values; `None` paints every state at rest (stills, snapshots).
+    pub motion: Option<&'a Motion>,
 }
 
 impl View<'_> {
     fn over(&self, r: Rect) -> bool {
         self.mouse.is_some_and(|(x, y)| r.contains(x, y))
+    }
+
+    /// `target`, reached by a spring when painting live.
+    fn ease(&self, key: MotionKey, target: f32, feel: Feel) -> f32 {
+        match self.motion {
+            Some(m) => m.to(key, target, feel),
+            None => target,
+        }
+    }
+
+    /// How hovered the control `id` at `r` is, 0–1: quick in, softer out.
+    fn hot(&self, tag: &'static str, id: u64, r: Rect) -> f32 {
+        let on = self.over(r);
+        let (t, feel) = if on {
+            (1.0, Feel::HOVER_IN)
+        } else {
+            (0.0, Feel::HOVER_OUT)
+        };
+        self.ease((tag, id), t, feel)
+    }
+
+    /// How pressed the control is, 0–1: snaps down, eases back.
+    fn down(&self, action: &Action, r: Rect) -> f32 {
+        let on = self.pressed == Some(action) && self.over(r);
+        let (t, feel) = if on {
+            (1.0, Feel::PRESS)
+        } else {
+            (0.0, Feel::HOVER_OUT)
+        };
+        self.ease(("down", id(action)), t, feel)
+    }
+}
+
+fn id(x: impl Hash) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    x.hash(&mut h);
+    h.finish()
+}
+
+/// A hover wash at strength `t`; nothing at rest.
+fn wash(c: &mut Canvas, r: Rect, radius: f32, col: Color, t: f32) {
+    if t > 0.004 {
+        c.fill_rrect(r, radius, col.alpha(t));
     }
 }
 
@@ -174,6 +226,7 @@ pub fn provider_color(p: Provider) -> Color {
         Provider::Claude => Color::hex(0xD97757),
         Provider::Codex => Color::hex(0x64D2FF),
         Provider::Antigravity => Color::hex(0xBF5AF2),
+        Provider::Grok => Color::hex(0xD6D6D6),
     }
 }
 
@@ -214,6 +267,143 @@ fn gauge(c: &mut Canvas, cx: f32, cy: f32, r: f32, left: Option<f64>, width: f32
     }
 }
 
+/// How close an account is to running dry: red under 20% left, orange when a window
+/// under half left is on pace to run out before it resets. `None` while it lasts.
+fn risk(a: &AccountDto) -> Option<Color> {
+    if a.left_percent.is_some_and(|l| l < 20.0) {
+        return Some(RED);
+    }
+    a.windows
+        .iter()
+        .any(|w| w.left_percent < 50.0 && w.pace.as_ref().is_some_and(|p| p.runs_out_at.is_some()))
+        .then_some(ORANGE)
+}
+
+/// Accounts about to run dry, the most urgent first.
+fn at_risk(s: &StateDto) -> Vec<(&AccountDto, Color)> {
+    let mut v: Vec<(&AccountDto, Color)> = s
+        .accounts
+        .iter()
+        .filter_map(|a| risk(a).map(|c| (a, c)))
+        .collect();
+    v.sort_by(|(a, ca), (b, cb)| {
+        (*cb == RED).cmp(&(*ca == RED)).then(
+            a.left_percent
+                .unwrap_or(100.0)
+                .partial_cmp(&b.left_percent.unwrap_or(100.0))
+                .unwrap_or(std::cmp::Ordering::Equal),
+        )
+    });
+    v
+}
+
+/// A filled warning triangle with a dark `!`, centred on (`cx`, `cy`).
+fn warn_sign(c: &mut Canvas, cx: f32, cy: f32, size: f32, col: Color) {
+    if c.dry {
+        return;
+    }
+    let (hw, h) = (size * 0.5, size * 0.88);
+    let top = cy - h / 2.0;
+    let tri = c.path(|s| unsafe {
+        s.BeginFigure(v2(cx, top), D2D1_FIGURE_BEGIN_FILLED);
+        s.AddLine(v2(cx + hw, top + h));
+        s.AddLine(v2(cx - hw, top + h));
+        s.EndFigure(D2D1_FIGURE_END_CLOSED);
+    });
+    if let Some(g) = tri {
+        c.fill_geometry(&g, col);
+    }
+    c.text(
+        "!",
+        Font::display(size * 0.62, 800),
+        cx - hw,
+        cy + h * 0.12,
+        size,
+        BG,
+        Align::Center,
+    );
+}
+
+/// Width of one `risk_chips` chip with a logo of `size`.
+fn risk_chip_w(size: f32) -> f32 {
+    size + 2.0 + size * 0.7
+}
+
+/// Provider logos, each with a warning sign in its urgency colour, from `x` while they fit
+/// in `room`; the rest become `+N`. Returns the width used.
+fn risk_chips(
+    c: &mut Canvas,
+    v: &View,
+    risks: &[(&AccountDto, Color)],
+    x: f32,
+    cy: f32,
+    size: f32,
+    room: f32,
+) -> f32 {
+    let (gap, chip) = (size * 0.45, risk_chip_w(size));
+    let more_w = size * 1.4;
+    let mut cx = x;
+    for (i, (a, col)) in risks.iter().enumerate() {
+        let rest = risks.len() - i;
+        let need = chip + if rest > 1 { gap + more_w } else { 0.0 };
+        if cx + need - x > room {
+            c.text(
+                &format!("+{rest}"),
+                Font::semibold(size * 0.68).num(),
+                cx,
+                cy,
+                more_w,
+                TEXT2,
+                Align::Left,
+            );
+            return cx + more_w - x;
+        }
+        logo(c, v, a.provider, cx + size / 2.0, cy, size);
+        warn_sign(c, cx + size + 2.0 + size * 0.35, cy, size * 0.7, *col);
+        cx += chip + gap;
+    }
+    (cx - gap - x).max(0.0)
+}
+
+fn banked_badge_w(c: &mut Canvas, n: &str) -> f32 {
+    let (tw, _) = c.measure(n, Font::semibold(11.0).num());
+    6.0 + 12.0 + 3.0 + tw + 7.0
+}
+
+/// A small pill with a reset clock and the banked count. Returns its width.
+fn banked_badge(c: &mut Canvas, x: f32, cy: f32, n: &str) -> f32 {
+    let w = banked_badge_w(c, n);
+    let r = Rect::new(x, cy - 9.0, w, 18.0);
+    c.fill_rrect(r, 9.0, ACCENT.alpha(0.18));
+    c.text(
+        "\u{E81C}",
+        Font::icons(11.0),
+        r.x + 6.0,
+        cy,
+        12.0,
+        ACCENT,
+        Align::Center,
+    );
+    c.text(
+        n,
+        Font::semibold(11.0).num(),
+        r.x + 6.0 + 12.0 + 3.0,
+        cy,
+        w,
+        ACCENT,
+        Align::Left,
+    );
+    w
+}
+
+fn reset_badges(c: &mut Canvas, hits: &mut Vec<Hit>, badges: &[format::ResetBadge], mut x: f32, cy: f32) {
+    for b in badges {
+        let width = banked_badge(c, x, cy, &b.text);
+        hits.push(Hit { r: Rect::new(x, cy - 9.0, width, 18.0), action: Action::Tooltip(b.tooltip.clone()) });
+        x += width + 6.0;
+    }
+}
+
 fn icon_button(
     c: &mut Canvas,
     v: &View,
@@ -223,23 +413,24 @@ fn icon_button(
     action: Action,
     spin: bool,
 ) {
-    let hot = v.over(r);
-    if hot {
-        c.fill_rrect(r, r.h / 2.0, HOVER);
-    }
-    if spin {
-        spinner(c, v, r.cx(), r.cy(), r.h * 0.26, TEXT);
-    } else {
-        c.text(
-            glyph,
-            Font::icons(r.h * 0.46),
-            r.x,
-            r.cy(),
-            r.w,
-            if hot { TEXT } else { TEXT2 },
-            Align::Center,
-        );
-    }
+    let t = v.hot("icon", id(&action), r);
+    let down = v.down(&action, r);
+    c.scaled(1.0 - 0.08 * down, r.cx(), r.cy(), |c| {
+        wash(c, r, r.h / 2.0, HOVER, t);
+        if spin {
+            spinner(c, v, r.cx(), r.cy(), r.h * 0.26, TEXT);
+        } else {
+            c.text(
+                glyph,
+                Font::icons(r.h * 0.46),
+                r.x,
+                r.cy(),
+                r.w,
+                TEXT2.mix(TEXT, t),
+                Align::Center,
+            );
+        }
+    });
     hits.push(Hit { r, action });
 }
 
@@ -257,21 +448,16 @@ fn pill_button(
     let font = Font::semibold(11.0);
     let (tw, _) = c.measure(label, font);
     let r = Rect::new(x, cy - 11.0, tw + 20.0, 22.0);
-    let hot = v.over(r);
-    let pressed = v.pressed == Some(&action) && hot;
+    let t = v.hot("pill", id(&action), r);
+    let down = v.down(&action, r);
     let base = if accent { ACCENT } else { Color::white(0.12) };
-    c.fill_rrect(
-        r,
-        11.0,
-        if pressed {
-            base.alpha(0.7)
-        } else if hot {
-            base.mix(Color::white(1.0), 0.12)
-        } else {
-            base
-        },
-    );
-    c.text(label, font, r.x, cy, r.w, TEXT, Align::Center);
+    let fill = base
+        .mix(Color::white(1.0), 0.12 * t)
+        .alpha(1.0 - 0.3 * down);
+    c.scaled(1.0 - 0.04 * down, r.cx(), r.cy(), |c| {
+        c.fill_rrect(r, 11.0, fill);
+        c.text(label, font, r.x, cy, r.w, TEXT, Align::Center);
+    });
     hits.push(Hit { r, action });
     r.w
 }
@@ -288,14 +474,23 @@ fn segmented(
     c.fill_rrect(r, 8.0, Color::white(0.07));
     let n = labels.len().max(1) as f32;
     let w = (r.w - 4.0) / n;
+    let group = id(action(0));
+    // The selection is one thumb that glides to the chosen segment.
+    let at = v.ease(("seg", group), selected as f32, Feel::GLIDE);
+    for (i, _) in labels.iter().enumerate() {
+        let seg = Rect::new(r.x + 2.0 + i as f32 * w, r.y + 2.0, w, r.h - 4.0);
+        let t = v.hot("seg-hot", id((group, i)), seg);
+        wash(c, seg, 6.0, Color::white(0.06), t);
+    }
+    c.fill_rrect(
+        Rect::new(r.x + 2.0 + at * w, r.y + 2.0, w, r.h - 4.0),
+        6.0,
+        Color::white(0.17),
+    );
     for (i, l) in labels.iter().enumerate() {
         let seg = Rect::new(r.x + 2.0 + i as f32 * w, r.y + 2.0, w, r.h - 4.0);
-        if i == selected {
-            c.fill_rrect(seg, 6.0, Color::white(0.17));
-        } else if v.over(seg) {
-            c.fill_rrect(seg, 6.0, Color::white(0.06));
-        }
-        let col = if i == selected { TEXT } else { TEXT2 };
+        let near = 1.0 - (at - i as f32).abs().min(1.0);
+        let col = TEXT2.mix(TEXT, near);
         c.text(
             l,
             Font::text(12.5),
@@ -312,10 +507,11 @@ fn segmented(
     }
 }
 
-fn switch(c: &mut Canvas, x: f32, cy: f32, on: bool) {
+fn switch(c: &mut Canvas, v: &View, key: u64, x: f32, cy: f32, on: bool) {
     let r = Rect::new(x, cy - 10.0, 34.0, 20.0);
-    c.fill_rrect(r, 10.0, if on { GREEN } else { Color::white(0.18) });
-    let kx = if on { r.right() - 10.0 } else { r.x + 10.0 };
+    let t = v.ease(("switch", key), if on { 1.0 } else { 0.0 }, Feel::GLIDE);
+    c.fill_rrect(r, 10.0, Color::white(0.18).mix(GREEN, t));
+    let kx = r.x + 10.0 + t * (r.w - 20.0);
     c.circle(kx, cy, 8.0, Color::white(1.0));
 }
 
@@ -333,14 +529,24 @@ fn usage_bar(c: &mut Canvas, r: Rect, w: &WindowDto, pill: Option<&str>) {
             tone(w.left_percent).alpha(0.9),
         );
     }
-    if let Some(e) = w.elapsed_percent {
-        let x = (r.x + r.w * (e / 100.0) as f32).clamp(r.x + 1.0, r.right() - 1.0);
+    let marker = w
+        .elapsed_percent
+        .map(|e| (r.x + r.w * (e / 100.0) as f32).clamp(r.x + 1.0, r.right() - 1.0));
+    if let Some(x) = marker {
         c.fill_rect(Rect::new(x - 1.0, r.y - 2.0, 2.0, r.h + 4.0), TEXT);
     }
     if let Some(p) = pill.filter(|p| !p.is_empty()) {
         let font = Font::text(10.0).num();
         let (tw, _) = c.measure(p, font);
-        let pr = Rect::new(r.right() - tw - 12.0, r.y + 2.0, tw + 10.0, r.h - 4.0);
+        let pw = tw + 10.0;
+        let mut px = r.right() - pw - 2.0;
+        // Keep the pace marker readable: slide the pill to its left instead of over it.
+        if let Some(m) = marker {
+            if m + 3.0 > px && m - 3.0 - pw >= r.x + 2.0 {
+                px = m - 3.0 - pw;
+            }
+        }
+        let pr = Rect::new(px, r.y + 2.0, pw, r.h - 4.0);
         c.fill_rrect(pr, 4.0, Color(0.0, 0.0, 0.0, 0.62));
         c.text(p, font, pr.x, pr.cy(), pr.w, TEXT, Align::Center);
     }
@@ -422,7 +628,18 @@ pub fn collapsed(c: &mut Canvas, v: &View, w: f32, h: f32) {
         TEXT,
         Align::Left,
     );
-    // One bar per account, height = percent left; they ripple while a refresh runs.
+    // Accounts about to run dry, as logos with a warning sign, right-aligned.
+    let risks = at_risk(s);
+    if !s.refreshing && !risks.is_empty() {
+        let size = 14.0;
+        let room = 3.0 * risk_chip_w(size) + 2.0 * size * 0.45;
+        let dry = std::mem::replace(&mut c.dry, true);
+        let used = risk_chips(c, v, &risks, 0.0, cy, size, room);
+        c.dry = dry;
+        risk_chips(c, v, &risks, w - 16.0 - used, cy, size, room);
+        return;
+    }
+    // Otherwise one bar per account, height = percent left; they ripple while a refresh runs.
     let accounts: Vec<&AccountDto> = s.accounts.iter().take(7).collect();
     let n = accounts.len().max(if s.refreshing { 5 } else { 0 });
     let (bw, gap, bh) = (3.0, 3.5, 14.0);
@@ -533,6 +750,21 @@ pub fn expanded(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32, h: f32) -
         let ty = area.y + (area.h - th) * (v.scroll / (content - area.h)).clamp(0.0, 1.0);
         c.fill_rrect(Rect::new(w - 6.0, ty, 3.0, th), 1.5, Color::white(0.22));
     }
+    if let Some(hit) = hits.iter().rev().find(|hit| v.over(hit.r) && matches!(hit.action, Action::Tooltip(_))) {
+        if let Action::Tooltip(text) = &hit.action {
+            let lines: Vec<_> = text.lines().collect();
+            let tw = lines.iter().map(|line| c.measure(line, Font::text(11.0)).0).fold(0.0f32, f32::max);
+            let width = (tw + 20.0).min(w - 20.0);
+            let height = lines.len() as f32 * 17.0 + 14.0;
+            let x = hit.r.x.min(w - width - 10.0).max(10.0);
+            let y = (hit.r.bottom() + 5.0).min(h - FOOTER_H - height).max(HEADER_H);
+            let r = Rect::new(x, y, width, height);
+            c.fill_rrect(r, 7.0, Color::hex(0x242424));
+            for (i, line) in lines.iter().enumerate() {
+                c.text(line, Font::text(11.0), x + 10.0, y + 15.0 + i as f32 * 17.0, width - 20.0, TEXT, Align::Left);
+            }
+        }
+    }
     content
 }
 
@@ -553,17 +785,13 @@ fn header(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32) {
                 tone(l.percent_left),
                 Align::Left,
             );
-            x += 5.0;
-            let detail = format!("left · {} {} · {}", l.provider.name(), l.account, l.window);
-            c.text(
-                &detail,
-                Font::text(13.5),
-                x,
-                cy + 1.0,
-                w * 0.55 - x,
-                TEXT2,
-                Align::Left,
-            );
+            let risks = at_risk(s);
+            if !risks.is_empty() {
+                x += 12.0;
+                c.fill_rect(Rect::new(x, cy - 8.0, 1.0, 16.0), SEP);
+                x += 12.0;
+                risk_chips(c, v, &risks, x, cy, 18.0, w * 0.55 - x);
+            }
         }
         None => {
             gauge(c, x + 10.0, cy, 9.0, None, 2.8);
@@ -676,16 +904,34 @@ pub fn footer(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32, h: f32) {
     let showing = v
         .mouse
         .is_some_and(|(x, y)| y >= base.y - 2.0 && y < h && (x - w / 2.0).abs() < 130.0);
+    // Dots and icons are one bar in two states: crossfade between them, never swap.
+    let shown = v.ease(
+        ("bar", 0),
+        if showing { 1.0 } else { 0.0 },
+        if showing {
+            Feel::HOVER_IN
+        } else {
+            Feel::HOVER_OUT
+        },
+    );
     if showing {
         // The bar's hover region goes first: later hits win, and the pills sit on top.
         hits.push(Hit {
             r: Rect::new(w / 2.0 - 130.0, base.y - 2.0, 260.0, h - base.y + 2.0),
             action: Action::Hover,
         });
+    } else {
+        hits.push(Hit {
+            r: base,
+            action: Action::Hover,
+        });
+    }
+    let faded = c.opacity;
+    if shown > 0.004 {
         // Which pill is named depends on the layout it changes, so settle it in two passes.
         let label_of = |c: &mut Canvas, i: usize| c.measure(Page::ALL[i].name(), name_font).0;
         let mut widths: Vec<f32> = vec![30.0; n];
-        let pointer_x = v.mouse.map(|m| m.0).unwrap_or(-1.0);
+        let pointer_x = v.mouse.filter(|_| showing).map(|m| m.0).unwrap_or(-1.0);
         let mut named = idx;
         let total = |ws: &[f32]| ws.iter().sum::<f32>() + (n - 1) as f32 * 4.0;
         for _ in 0..2 {
@@ -706,52 +952,76 @@ pub fn footer(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32, h: f32) {
                 x += wd + 4.0;
             }
         }
+        // Pills widen and narrow in place as the name moves between them.
+        let widths: Vec<f32> = widths
+            .iter()
+            .enumerate()
+            .map(|(i, &t)| v.ease(("bar-w", i as u64), t, Feel::GLIDE))
+            .collect();
+        c.opacity = faded * shown;
         let mut x = w / 2.0 - total(&widths) / 2.0;
         for (i, p) in Page::ALL.iter().enumerate() {
             let r = Rect::new(x, cy - 11.0, widths[i], 22.0);
-            let hot = v.over(r);
-            if i == idx {
-                c.fill_rrect(r, 8.0, Color::white(0.18));
-            } else if hot {
-                c.fill_rrect(r, 8.0, Color::white(0.09));
-            }
-            let col = if i == idx || hot { TEXT } else { TEXT2 };
+            let t = v.hot("bar-pill", i as u64, r);
+            let sel = v.ease(
+                ("bar-sel", i as u64),
+                if i == idx { 1.0 } else { 0.0 },
+                Feel::GLIDE,
+            );
+            wash(c, r, 8.0, Color::white(0.09), t * (1.0 - sel));
+            wash(c, r, 8.0, Color::white(0.18), sel);
+            let col = TEXT2.mix(TEXT, t.max(sel));
             c.text(p.icon(), icon_font, r.x, r.cy(), 30.0, col, Align::Center);
-            if i == named {
+            let room = r.w - 30.0;
+            if room > 4.0 {
+                // The name is revealed by its pill growing, not squeezed into it.
+                let full = label_of(c, i) + 8.0;
+                c.clip(Rect::new(r.x + 26.0, r.y, room, r.h));
                 c.text(
                     p.name(),
                     name_font,
                     r.x + 28.0,
                     r.cy(),
-                    r.w - 32.0,
-                    col,
+                    full,
+                    col.alpha((room / full).clamp(0.0, 1.0)),
                     Align::Left,
                 );
+                c.unclip();
             }
-            hits.push(Hit {
-                r,
-                action: Action::Page(*p),
-            });
+            if showing {
+                hits.push(Hit {
+                    r,
+                    action: Action::Page(*p),
+                });
+            }
             x += widths[i] + 4.0;
         }
-    } else {
-        let icons = base;
-        hits.push(Hit {
-            r: icons,
-            action: Action::Hover,
-        });
-        let dots_w = 18.0 + (n - 1) as f32 * 6.0 + (n - 1) as f32 * 6.0;
+    }
+    if shown < 0.996 {
+        c.opacity = faded * (1.0 - shown);
+        // The current page's dot stretches; neighbours hand the width over as pages change.
+        let dws: Vec<f32> = (0..n)
+            .map(|i| {
+                v.ease(
+                    ("dot", i as u64),
+                    if i == idx { 18.0 } else { 6.0 },
+                    Feel::GLIDE,
+                )
+            })
+            .collect();
+        let dots_w = dws.iter().sum::<f32>() + (n - 1) as f32 * 6.0;
         let mut x = w / 2.0 - dots_w / 2.0;
-        for i in 0..n {
-            let dw = if i == idx { 18.0 } else { 6.0 };
+        for dw in dws {
+            let on = ((dw - 6.0) / 12.0).clamp(0.0, 1.0);
             c.fill_rrect(
                 Rect::new(x, cy - 3.0, dw, 6.0),
                 3.0,
-                Color::white(if i == idx { 0.9 } else { 0.32 }),
+                Color::white(0.32 + 0.58 * on),
             );
             x += dw + 6.0;
         }
     }
+    c.opacity = faded;
     for (dir, glyph, x) in [
         (-1i32, "\u{E76B}", band.x),
         (1, "\u{E76C}", band.right() - 26.0),
@@ -761,23 +1031,22 @@ pub fn footer(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32, h: f32) {
             continue;
         }
         let r = Rect::new(x, cy - 12.0, 26.0, 24.0);
-        let hot = v.over(r);
-        if hot {
-            c.fill_rrect(r, 12.0, HOVER);
-        }
-        c.text(
-            glyph,
-            Font::icons(11.0),
-            r.x,
-            r.cy(),
-            r.w,
-            if hot { TEXT } else { TEXT2 },
-            Align::Center,
-        );
-        hits.push(Hit {
-            r,
-            action: Action::Page(Page::ALL[target as usize]),
+        let action = Action::Page(Page::ALL[target as usize]);
+        let t = v.hot("arrow", dir as u64, r);
+        let down = v.down(&action, r);
+        c.scaled(1.0 - 0.1 * down, r.cx(), r.cy(), |c| {
+            wash(c, r, 12.0, HOVER, t);
+            c.text(
+                glyph,
+                Font::icons(11.0),
+                r.x + 2.0 * dir as f32 * down,
+                r.cy(),
+                r.w,
+                TEXT2.mix(TEXT, t),
+                Align::Center,
+            );
         });
+        hits.push(Hit { r, action });
     }
 }
 
@@ -808,8 +1077,8 @@ fn empty_state(c: &mut Canvas, v: &View, area: Rect) -> f32 {
         )
     } else {
         (
-            "No signed-in Claude, Codex or Antigravity instance was found.",
-            "Sign in with claude, codex or agy (on Windows or in WSL), then press Refresh.",
+            "No supported AI app or CLI was found.",
+            "Sign in to your AI app (on Windows or in WSL), then press Refresh.",
         )
     };
     c.text(
@@ -854,9 +1123,8 @@ fn overview(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
         }
         last = Some(a.provider);
         let row = Rect::new(area.x, y, area.w, ROW_H);
-        if v.over(row) {
-            c.fill_rrect(row, 12.0, Color::white(0.05));
-        }
+        let t = v.hot("row", id((&a.provider, &a.title, &a.subtitle)), row);
+        wash(c, row, 12.0, Color::white(0.05), t);
         hits.push(Hit {
             r: row,
             action: Action::Page(Page::Accounts),
@@ -864,15 +1132,18 @@ fn overview(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
         logo(c, v, a.provider, row.x + 22.0, row.cy(), 24.0);
         let nx = row.x + 44.0;
         let nw = name_w - 44.0;
-        c.text(
+        let badges = format::reset_badges(a, v.now);
+        let bw: f32 = badges.iter().map(|b| banked_badge_w(c, &b.text) + 6.0).sum();
+        let tw = c.text(
             &a.title,
             Font::semibold(14.0),
             nx,
             row.y + 19.0,
-            nw,
+            nw - bw,
             TEXT,
             Align::Left,
         );
+        reset_badges(c, hits, &badges, nx + tw + 6.0, row.y + 19.0);
         let (shown, hidden) = compact_windows(a);
         // Second line: what tells accounts apart (plan, workspace), plus freshness when it
         // matters. Parts that repeat the title, like "a@b.c's Organization", are dropped.
@@ -916,6 +1187,12 @@ fn overview(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
             );
         }
         let mut mx = row.x + name_w + 12.0;
+        // A lone weekly limit (Grok) lines up under the other rows' Weekly column.
+        if let [w] = shown.as_slice() {
+            if matches!(w.kind, WindowKind::Weekly | WindowKind::WeeklyScoped) {
+                mx += meter_w + 14.0;
+            }
+        }
         for w in shown.iter().take(2) {
             meter(c, v, Rect::new(mx, row.y, meter_w, ROW_H), w);
             mx += meter_w + 14.0;
@@ -1078,7 +1355,9 @@ fn card(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, a: &AccountDto, r: Rect) 
         fcol,
         Align::Left,
     );
-    let tw_max = inner - fw - if a.syncing { 26.0 } else { 10.0 };
+    let badges = format::reset_badges(a, v.now);
+    let bw: f32 = badges.iter().map(|b| banked_badge_w(c, &b.text) + 6.0).sum();
+    let tw_max = inner - fw - bw - if a.syncing { 26.0 } else { 10.0 };
     tx += c.text(
         &a.title,
         Font::semibold(14.0),
@@ -1088,7 +1367,7 @@ fn card(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, a: &AccountDto, r: Rect) 
         TEXT,
         Align::Left,
     );
-    let _ = tx;
+    reset_badges(c, hits, &badges, tx + 6.0, y + 9.0);
     y += 21.0;
     if let Some(sub) = &a.subtitle {
         c.text(sub, Font::text(12.5), x, y + 8.0, inner, TEXT2, Align::Left);
@@ -1215,7 +1494,7 @@ fn card(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, a: &AccountDto, r: Rect) 
         }
         y += 5.0;
     }
-    for e in &a.extras {
+    for e in a.extras.iter().filter(|e| e.reset.is_none()) {
         c.text(
             &format!("{}: {}", e.label, e.detail),
             Font::text(12.0),
@@ -1413,11 +1692,8 @@ fn usage(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
                 action: Action::Hover,
             });
             let hot = v.over(slot_r);
-            c.fill_rrect(
-                br,
-                (bw / 2.0).min(3.0),
-                if hot { TEXT } else { ACCENT.alpha(0.85) },
-            );
+            let t = v.hot("bar", id(&d.day), slot_r);
+            c.fill_rrect(br, (bw / 2.0).min(3.0), ACCENT.alpha(0.85).mix(TEXT, t));
             if hot {
                 let label = format!("{} · {}", d.day, format::tokens(d.tokens));
                 c.text(
@@ -1504,9 +1780,8 @@ fn usage(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
             r: rr,
             action: Action::Hover,
         });
-        if v.over(rr) {
-            c.fill_rrect(rr, 8.0, Color::white(0.05));
-        }
+        let t = v.hot("usage-row", id((&row.provider, &row.group)), rr);
+        wash(c, rr, 8.0, Color::white(0.05), t);
         let mut nx = area.x + 10.0;
         if let Some(p) = Provider::from_id(&row.provider) {
             logo(c, v, p, nx + 7.0, rr.cy(), 14.0);
@@ -1581,7 +1856,7 @@ fn settings(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
 
     // Left column: behaviour.
     let mut y = left.y;
-    let toggles: [(&str, &str, bool, Action); 4] = [
+    let toggles: [(&str, &str, bool, Action); 5] = [
         (
             "Notifications",
             "At 80% and 95% used, and when a limit resets",
@@ -1606,14 +1881,19 @@ fn settings(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
             v.prefs.minimal,
             Action::Minimal,
         ),
+        (
+            "Refresh automatically",
+            "Off: limits update only from the refresh button",
+            s.settings.auto_refresh,
+            Action::AutoRefresh,
+        ),
     ];
     let box_h = toggles.len() as f32 * 48.0;
     c.fill_rrect(Rect::new(left.x, y, left.w, box_h), 14.0, CARD);
     for (i, (title, sub, on, action)) in toggles.into_iter().enumerate() {
         let r = Rect::new(left.x, y, left.w, 48.0);
-        if v.over(r) {
-            c.fill_rrect(r.inset(3.0, 3.0), 11.0, Color::white(0.04));
-        }
+        let t = v.hot("toggle", id(&action), r);
+        wash(c, r.inset(3.0, 3.0), 11.0, Color::white(0.04), t);
         c.text(
             title,
             Font::text(13.5),
@@ -1632,22 +1912,21 @@ fn settings(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
             TEXT3,
             Align::Left,
         );
-        switch(c, r.right() - 48.0, r.cy(), on);
+        switch(c, v, id(&action), r.right() - 48.0, r.cy(), on);
         if i > 0 {
             c.fill_rect(Rect::new(r.x + 14.0, r.y, r.w - 28.0, 1.0), SEP);
         }
         hits.push(Hit { r, action });
         y += 48.0;
     }
+    if !s.settings.auto_refresh {
+        return (y - area.y).max(settings_right(c, v, hits, right, area)) + 6.0;
+    }
     y += 14.0;
-    let bg_labels: Vec<String> = BACKGROUND_CHOICES
-        .iter()
-        .map(|s| interval_label(*s))
-        .collect();
-    let open_labels: Vec<String> = OPEN_CHOICES.iter().map(|s| interval_label(*s)).collect();
+    let labels: Vec<String> = REFRESH_CHOICES.iter().map(|s| interval_label(*s)).collect();
     let pick = |choices: &[u64], cur: u64| choices.iter().position(|x| *x == cur).unwrap_or(0);
     c.text(
-        "Refresh in the background every",
+        "Auto-refresh since the last refresh",
         Font::text(12.5),
         left.x + 2.0,
         y + 7.0,
@@ -1661,34 +1940,28 @@ fn settings(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
         v,
         hits,
         Rect::new(left.x, y, left.w, 28.0),
-        &bg_labels,
-        pick(&BACKGROUND_CHOICES, s.settings.refresh_background_secs),
-        Action::Background,
+        &labels,
+        pick(&REFRESH_CHOICES, s.settings.refresh_interval_secs),
+        Action::RefreshInterval,
     );
     y += 38.0;
     c.text(
-        "Refresh while the notch is open every",
-        Font::text(12.5),
+        "Opening shows saved usage. Refresh manually anytime.",
+        Font::text(11.5),
         left.x + 2.0,
         y + 7.0,
         left.w,
         TEXT2,
         Align::Left,
     );
-    y += 16.0;
-    segmented(
-        c,
-        v,
-        hits,
-        Rect::new(left.x, y, left.w, 28.0),
-        &open_labels,
-        pick(&OPEN_CHOICES, s.settings.refresh_open_secs),
-        Action::OpenInterval,
-    );
     y += 30.0;
     let left_h = y - area.y;
+    left_h.max(settings_right(c, v, hits, right, area)) + 6.0
+}
 
-    // Right column: what was found, and about.
+/// Right column of Settings: what was found, and about. Returns its height.
+fn settings_right(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, right: Rect, area: Rect) -> f32 {
+    let s = v.state;
     let mut y = right.y;
     let found_h = (s.found.len().max(1) as f32) * 34.0 + 34.0;
     c.fill_rrect(Rect::new(right.x, y, right.w, found_h), 14.0, CARD);
@@ -1785,8 +2058,7 @@ fn settings(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
         false,
     );
     y += 24.0;
-    let right_h = y - area.y;
-    left_h.max(right_h) + 6.0
+    y - area.y
 }
 
 #[cfg(test)]
@@ -1801,8 +2073,56 @@ mod tests {
         let p = Peek::from_notification("Codex work", "Weekly limit has reset");
         assert_eq!(p.provider, Some(Provider::Codex));
         assert_eq!(p.left, Some(100.0));
+        let p = Peek::from_notification("Grok mikel", "Weekly limit 82% used");
+        assert_eq!(p.provider, Some(Provider::Grok));
         let p = Peek::from_notification("Something", "else");
         assert_eq!((p.provider, p.left), (None, None));
+    }
+
+    fn account(windows: &[(f64, bool)]) -> AccountDto {
+        let windows: Vec<WindowDto> = windows
+            .iter()
+            .map(|&(left, runs_out)| WindowDto {
+                label: "Weekly".into(),
+                kind: WindowKind::Weekly,
+                used_percent: 100.0 - left,
+                left_percent: left,
+                resets_at: None,
+                reset_since_check: false,
+                elapsed_percent: None,
+                pace: Some(usagetray_core::state::PaceDto {
+                    per_hour: 1.0,
+                    runs_out_at: runs_out.then(Utc::now),
+                    lasts_until_reset: !runs_out,
+                }),
+                history: vec![],
+            })
+            .collect();
+        AccountDto {
+            key: "k".into(),
+            provider: Provider::Codex,
+            title: "t".into(),
+            subtitle: None,
+            freshness: Freshness::Fresh,
+            observed_at: Utc::now(),
+            live: true,
+            instances: vec![],
+            left_percent: windows.iter().map(|w| w.left_percent).reduce(f64::min),
+            windows,
+            extras: vec![],
+            note: None,
+            hint: None,
+            syncing: false,
+        }
+    }
+
+    #[test]
+    fn risk_flags_only_what_is_about_to_run_dry() {
+        assert_eq!(risk(&account(&[(17.0, false)])), Some(RED));
+        assert_eq!(risk(&account(&[(80.0, false), (40.0, true)])), Some(ORANGE));
+        // On pace to run out, but most of it is still there.
+        assert_eq!(risk(&account(&[(73.0, true)])), None);
+        assert_eq!(risk(&account(&[(30.0, false)])), None);
     }
 
     #[test]

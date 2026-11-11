@@ -3,12 +3,35 @@
 use chrono::{DateTime, Duration, Utc};
 use serde_json::Value;
 
-use crate::model::{Extra, Identity, LimitWindow, Provider, Reading, WindowKind};
+use crate::model::{Extra, Identity, LimitWindow, Provider, Reading, ResetGrant, WindowKind};
 use crate::util::{num, parse_time, str_of, title_case, window_label};
 
 pub enum CodexOutcome {
     Reading(Reading),
     NotSignedIn,
+}
+
+/// A named CLI profile can identify the workspace when account/read omits its name.
+pub fn profile_workspace(home: &str) -> Option<String> {
+    // Accept native Windows, UNC and Linux paths regardless of the host running tests.
+    let mut parts = home.trim_end_matches(['/', '\\']).rsplit(['/', '\\']);
+    let dir = parts.next()?;
+    let profile = if dir.eq_ignore_ascii_case("codex-home") {
+        let profile = parts.next()?;
+        if !parts.next()?.eq_ignore_ascii_case("Profiles") {
+            return None;
+        }
+        profile
+    } else {
+        dir.strip_prefix(".codex-")?
+    };
+    let name = profile.replace(['-', '_'], " ");
+    let name = match name.to_lowercase().as_str() {
+        "borndigital" | "born digital" => "Born Digital".to_string(),
+        "work" | "work" => "work".to_string(),
+        _ => title_case(&name),
+    };
+    (!name.trim().is_empty()).then_some(name)
 }
 
 fn kind_for(mins: i64) -> WindowKind {
@@ -64,6 +87,7 @@ pub fn parse_app_server(
     account_result: Option<&Value>,
     limits_result: Option<&Value>,
     instance_id: &str,
+    workspace_hint: Option<&str>,
     now: DateTime<Utc>,
 ) -> CodexOutcome {
     let account = account_result
@@ -91,7 +115,17 @@ pub fn parse_app_server(
                 .and_then(|r| r.get("workspaceRouting"))
                 .and_then(|w| str_of(w, "chatgptAccountId"))
         });
-    let workspace = account_result.and_then(|r| str_of(r, "workspaceName"));
+    let reported_workspace = account_result
+        .and_then(|r| str_of(r, "workspaceName"))
+        .filter(|name| !name.trim().is_empty());
+    let rank = if reported_workspace.is_some() {
+        5
+    } else if workspace_hint.is_some() {
+        4
+    } else {
+        3
+    };
+    let workspace = reported_workspace.or_else(|| workspace_hint.map(str::to_string));
     let key = match (&account_id, &email) {
         (Some(id), _) => format!("codex:{id}"),
         (None, Some(e)) => format!("codex:email:{e}"),
@@ -123,7 +157,7 @@ pub fn parse_app_server(
             provider: Provider::Codex,
             title,
             subtitle: (!sub.is_empty()).then(|| sub.join(" · ")),
-            rank: 3,
+            rank,
         },
         instance_id: instance_id.to_string(),
         live: true,
@@ -172,16 +206,64 @@ pub fn parse_app_server(
             add_snapshot(&mut reading, s, plan.as_deref(), Some(&name));
         }
     }
-    if let Some(n) = snapshot_root
-        .and_then(|r| r.get("rateLimitResetCredits"))
-        .and_then(|c| num(c, "availableCount"))
-        .filter(|n| *n > 0.0)
-    {
-        reading
-            .extras
-            .push(Extra::new("Banked resets", format!("{n:.0}")));
+    if let Some(credits) = snapshot_root.and_then(|r| r.get("rateLimitResetCredits")) {
+        reading.extras.extend(reset_credits(credits));
     }
     CodexOutcome::Reading(reading)
+}
+
+fn reset_credits(summary: &Value) -> Vec<Extra> {
+    let count = summary
+        .get("availableCount")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let mut extras = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for credit in summary
+        .get("credits")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        if extras.len() as u64 >= count {
+            break;
+        }
+        if credit.get("status").and_then(Value::as_str) != Some("available") {
+            continue;
+        }
+        let Some(id) = credit.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        if !seen.insert(id) {
+            continue;
+        }
+        let mut extra = Extra::new("Banked resets", "1");
+        extra.reset = Some(ResetGrant {
+            count: 1,
+            starts_at: None,
+            expires_at: credit.get("expiresAt").and_then(parse_time),
+            // The protocol distinguishes a non-expiring credit from absent details.
+            no_expiry: credit.get("expiresAt") == Some(&Value::Null),
+            paused: false,
+            usable_now: true,
+        });
+        extras.push(extra);
+    }
+    // Detail lists may be capped; preserve the count without inventing deadlines.
+    let unknown = count.saturating_sub(extras.len() as u64);
+    if unknown > 0 {
+        let mut extra = Extra::new("Banked resets", unknown.to_string());
+        extra.reset = Some(ResetGrant {
+            count: unknown,
+            starts_at: None,
+            expires_at: None,
+            no_expiry: false,
+            paused: false,
+            usable_now: true,
+        });
+        extras.push(extra);
+    }
+    extras
 }
 
 fn add_snapshot(reading: &mut Reading, s: &Value, plan: Option<&str>, suffix: Option<&str>) {
@@ -243,7 +325,7 @@ mod tests {
             "accountId": "acc-1"
         });
         let CodexOutcome::Reading(r) =
-            parse_app_server(Some(&account), Some(&limits), "i", Utc::now())
+            parse_app_server(Some(&account), Some(&limits), "i", None, Utc::now())
         else {
             panic!("expected reading");
         };
@@ -261,13 +343,183 @@ mod tests {
         assert_eq!(r.windows[1].used_percent, 47.0);
         assert_eq!(r.windows[2].used_percent, 20.0);
         assert!(r.extras.contains(&Extra::new("Credits", "12.5")));
-        assert!(r.extras.contains(&Extra::new("Banked resets", "2")));
+        assert_eq!(
+            r.extras
+                .iter()
+                .find(|e| e.label == "Banked resets")
+                .unwrap()
+                .reset
+                .as_ref()
+                .unwrap()
+                .count,
+            2
+        );
+    }
+
+    #[test]
+    fn reset_expiries_survive_storage_and_reach_hover_text() {
+        use crate::{discovery::Inventory, fmt, state, store::Store};
+        let now = Utc::now();
+        let first = now + Duration::days(3);
+        let second = now + Duration::days(4);
+        let limits = json!({"accountId":"resets-test", "rateLimits":{},
+        "rateLimitResetCredits":{"availableCount":2,"credits":[
+            {"id":"one","status":"available","expiresAt":first.timestamp()},
+            {"id":"two","status":"available","expiresAt":second.timestamp()}
+        ]}});
+        let CodexOutcome::Reading(r) = parse_app_server(None, Some(&limits), "cli", None, now)
+        else {
+            panic!()
+        };
+        let store = Store::memory().unwrap();
+        store.put_reading(&r).unwrap();
+        let s = state::build(
+            &store,
+            &Inventory::default(),
+            &state::Settings::default(),
+            now,
+        );
+        let badges = fmt::reset_badges(&s.accounts[0], now);
+        assert_eq!(badges.len(), 1);
+        assert_eq!(badges[0].text, "2");
+        assert_eq!(badges[0].tooltip.lines().count(), 2);
+        for t in [first, second] {
+            assert!(badges[0].tooltip.contains(
+                &t.with_timezone(&chrono::Local)
+                    .format("%Y-%m-%d %H:%M")
+                    .to_string()
+            ));
+        }
+        let later = fmt::reset_badges(&s.accounts[0], first + Duration::seconds(1));
+        assert_eq!(later[0].text, "1");
+    }
+
+    #[test]
+    fn reset_credit_details_can_be_partial_or_unavailable() {
+        let extras = reset_credits(&json!({"availableCount":3,"credits":[
+            {"id":"one","status":"available","expiresAt":null},
+            {"id":"one","status":"available","expiresAt":null},
+            {"id":"spent","status":"redeemed","expiresAt":123}
+        ]}));
+        assert_eq!(extras.len(), 2);
+        assert!(extras[0].reset.as_ref().unwrap().no_expiry);
+        assert_eq!(extras[1].reset.as_ref().unwrap().count, 2);
+        assert!(!extras[1].reset.as_ref().unwrap().no_expiry);
+        assert_eq!(
+            reset_credits(&json!({"availableCount":2,"credits":null}))[0]
+                .reset
+                .as_ref()
+                .unwrap()
+                .count,
+            2
+        );
+        assert!(reset_credits(&json!({"availableCount":0})).is_empty());
+    }
+
+    #[test]
+    fn named_profiles_stay_distinct_after_default_profile_refresh() {
+        use crate::{discovery::Inventory, state, store::Store};
+
+        let store = Store::memory().unwrap();
+        let now = Utc::now();
+        let account = json!({"account": {
+            "type": "chatgpt", "email": "same@example.com", "planType": "team"
+        }});
+        for (id, home, expected, used) in [
+            (
+                "born-account",
+                "/home/me/.codex-borndigital",
+                "Born Digital",
+                82.0,
+            ),
+            (
+                "work-account",
+                r"C:\Users\me\Documents\Codex\Profiles\work\codex-home",
+                "work",
+                16.0,
+            ),
+        ] {
+            let limits = json!({"accountId": id, "rateLimits": {
+                "secondary": {"usedPercent": used, "windowDurationMins": 10080}
+            }});
+            let hint = profile_workspace(home);
+            let CodexOutcome::Reading(named) =
+                parse_app_server(Some(&account), Some(&limits), home, hint.as_deref(), now)
+            else {
+                panic!("expected named account");
+            };
+            assert_eq!(named.identity.title, expected);
+            assert_eq!(
+                named.identity.subtitle.as_deref(),
+                Some("same@example.com · Team")
+            );
+            store.put_reading(&named).unwrap();
+
+            let CodexOutcome::Reading(unnamed) =
+                parse_app_server(Some(&account), Some(&limits), "default-profile", None, now)
+            else {
+                panic!("expected default account");
+            };
+            store.put_reading(&unnamed).unwrap();
+            assert_eq!(
+                store.identity(&format!("codex:{id}")).unwrap().title,
+                expected
+            );
+        }
+        let state = state::build(
+            &store,
+            &Inventory::default(),
+            &state::Settings::default(),
+            now,
+        );
+        assert_eq!(state.accounts.len(), 2);
+        for (title, used) in [("Born Digital", 82.0), ("work", 16.0)] {
+            let account = state.accounts.iter().find(|a| a.title == title).unwrap();
+            assert_eq!(account.windows[0].used_percent, used);
+        }
+    }
+
+    #[test]
+    fn server_workspace_name_takes_precedence_over_profile_hint() {
+        let account = json!({
+            "account": {"email": "same@example.com", "planType": "team"},
+            "workspaceName": "Renamed Workspace"
+        });
+        let CodexOutcome::Reading(r) = parse_app_server(
+            Some(&account),
+            None,
+            "named-profile",
+            Some("Born Digital"),
+            Utc::now(),
+        ) else {
+            panic!("expected account");
+        };
+        assert_eq!(r.identity.title, "Renamed Workspace");
+        assert_eq!(r.identity.rank, 5);
+    }
+
+    #[test]
+    fn profile_paths() {
+        for path in [
+            "/home/me/.codex-work",
+            r"\\wsl.localhost\Ubuntu\home\me\.codex-work",
+            r"C:\Users\me\Documents\Codex\Profiles\work\codex-home\",
+        ] {
+            assert_eq!(profile_workspace(path).as_deref(), Some("work"));
+        }
+        assert_eq!(
+            profile_workspace("/home/me/.codex-borndigital").as_deref(),
+            Some("Born Digital")
+        );
+        assert_eq!(profile_workspace("/home/me/.codex"), None);
+        assert_eq!(profile_workspace("/home/me/.codex-"), None);
+        assert_eq!(profile_workspace("/unrelated/project/codex-home"), None);
     }
 
     #[test]
     fn positions_without_duration() {
         let limits = json!({"rateLimits": {"planType": "free", "primary": {"usedPercent": 3}, "secondary": {"usedPercent": 4}}});
-        let CodexOutcome::Reading(r) = parse_app_server(None, Some(&limits), "i", Utc::now())
+        let CodexOutcome::Reading(r) = parse_app_server(None, Some(&limits), "i", None, Utc::now())
         else {
             panic!();
         };
@@ -279,7 +531,7 @@ mod tests {
     fn not_signed_in() {
         let account = json!({"account": null, "requiresOpenaiAuth": true});
         assert!(matches!(
-            parse_app_server(Some(&account), None, "i", Utc::now()),
+            parse_app_server(Some(&account), None, "i", None, Utc::now()),
             CodexOutcome::NotSignedIn
         ));
     }

@@ -255,7 +255,78 @@ pub fn discover() -> Inventory {
     }
 
     platform::discover_extra(&mut inv, &running);
+    discover_connected(&home, &running, &mut inv);
     inv
+}
+
+/// Grok CLI, Cursor and Grok Bot all draw on one xAI plan quota, so they are sources of
+/// the single Grok provider; the id prefix tells `connected::Source` which one it is.
+fn discover_connected(home: &Path, running: &[String], inv: &mut Inventory) {
+    let grok_bin = find_bin("grok").or_else(|| {
+        let p = home.join(if cfg!(windows) {
+            ".grok/bin/grok.exe"
+        } else {
+            ".grok/bin/grok"
+        });
+        p.is_file().then_some(p)
+    });
+    for (source, name, prefix, bin) in [
+        ("grok", "Grok CLI", ".grok", grok_bin),
+        ("cursor", "Cursor CLI", ".cursor", find_bin("cursor-agent")),
+    ] {
+        // Cursor's about command reports its active CLI account, not arbitrary profile dirs.
+        let mut dirs = if source == "cursor" {
+            vec![home.join(prefix)]
+        } else {
+            dirs_with_prefix(home, prefix)
+        };
+        if dirs.is_empty() && bin.is_some() {
+            dirs.push(home.join(prefix));
+        }
+        for dir in dirs {
+            if bin.is_none()
+                && !dir.join("config.toml").is_file()
+                && !dir.join("cli-config.json").is_file()
+            {
+                continue;
+            }
+            inv.instances.push(Instance {
+                id: format!("{source}-cli:{}", dir.display()),
+                provider: Provider::Grok,
+                kind: InstanceKind::Cli,
+                label: label(name, suffix(&dir, prefix)),
+                home: dir,
+                bin: bin.clone(),
+                launcher: None,
+                running: bin.is_some(),
+                problem: None,
+                wsl: None,
+            });
+        }
+    }
+    for (source, name) in [("grokbot", "Grok Bot"), ("cursor", "Cursor")] {
+        let Some(dir) = platform::app_data_dir(name).filter(|d| d.is_dir()) else {
+            continue;
+        };
+        let exe = format!("{}.exe", name.to_lowercase());
+        let app = format!("{}.app", name.to_lowercase());
+        let app_running = running.iter().any(|cmd| {
+            let cmd = cmd.to_lowercase();
+            cmd.contains(&exe) || cmd.contains(&app)
+        });
+        inv.instances.push(Instance {
+            id: format!("{source}-desktop:{}", dir.display()),
+            provider: Provider::Grok,
+            kind: InstanceKind::Desktop,
+            label: name.into(),
+            launcher: platform::app_launcher(name),
+            home: dir,
+            bin: None,
+            running: app_running,
+            problem: None,
+            wsl: None,
+        });
+    }
 }
 
 #[cfg(test)]

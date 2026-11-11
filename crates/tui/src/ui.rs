@@ -9,9 +9,7 @@ use ratatui::widgets::{
 };
 use ratatui::Frame;
 use usagetray_core::pricing::{format_cost, CostMode, ESTIMATE_LABEL};
-use usagetray_core::state::{
-    interval_label, AccountDto, Freshness, WindowDto, BACKGROUND_CHOICES, OPEN_CHOICES,
-};
+use usagetray_core::state::{interval_label, AccountDto, Freshness, WindowDto, REFRESH_CHOICES};
 
 use crate::app::{App, Hit, Tab, GROUPS, RANGES};
 use usagetray_core::fmt as format;
@@ -51,6 +49,7 @@ impl Theme {
 
 pub fn draw(f: &mut Frame, app: &mut App) {
     app.hits.clear();
+    app.tooltips.clear();
     let t = Theme { color: app.color };
     let [header, tabs, body, footer] = Layout::vertical([
         Constraint::Length(1),
@@ -69,6 +68,15 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     draw_footer(f, app, &t, footer);
     if app.help {
         draw_help(f, &t);
+    } else if let Some((x, y)) = app.mouse {
+        if let Some((_, text)) = app.tooltips.iter().find(|(r, _)| r.contains((x, y).into())) {
+            let width = 80.min(f.area().width);
+            let content = Paragraph::new(text.as_str()).wrap(Wrap { trim: false });
+            let height = (text.lines().map(|line| line.chars().count().max(1).div_ceil(width.saturating_sub(2).max(1) as usize)).sum::<usize>() as u16 + 2).min(f.area().height);
+            let area = Rect::new(x.min(f.area().width.saturating_sub(width)), (y + 1).min(f.area().height.saturating_sub(height)), width, height);
+            f.render_widget(Clear, area);
+            f.render_widget(content.block(Block::bordered().title(" Reset status ")), area);
+        }
     }
 }
 
@@ -185,7 +193,7 @@ fn draw_footer(f: &mut Frame, app: &App, t: &Theme, area: Rect) {
             "t range · g group · c cost mode · ↑↓ scroll · r refresh · ? help · q quit"
         }
         (_, Tab::Settings) => {
-            "b/o refresh interval · n notifications · e IDR rate · r refresh · q quit"
+            "b refresh interval · n notifications · e IDR rate · r refresh · q quit"
         }
     };
     let line = match &app.message {
@@ -281,13 +289,14 @@ fn draw_limits(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
     let mut card_rows: Vec<(usize, usize)> = Vec::new();
     // Start buttons as (line index, column, width, instance id).
     let mut starts: Vec<(usize, u16, u16, String)> = Vec::new();
+    let mut tips: Vec<(usize, u16, u16, String)> = Vec::new();
     let s = app.state.clone();
     if s.accounts.is_empty() {
         lines.push(Line::raw(""));
         lines.push(Line::raw(if s.refreshing || s.last_refresh.is_none() {
-            "  Looking for signed-in Claude, Codex and Antigravity instances…"
+            "  Looking for supported AI apps and CLIs…"
         } else {
-            "  No signed-in Claude, Codex or Antigravity instance was found on this machine."
+            "  No supported AI app or CLI was found on this machine."
         }));
         lines.push(Line::styled(
             "  See the Settings tab for what was found.",
@@ -341,6 +350,13 @@ fn draw_limits(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
                     },
                 ),
             ];
+            let badges = format::reset_badges(a, Utc::now());
+            for b in &badges {
+                let col = title.iter().map(Span::width).sum::<usize>() as u16;
+                let badge = Span::styled(format!("  ↻ {}", b.text), t.fg(Color::Cyan));
+                tips.push((lines.len(), col, badge.width() as u16, b.tooltip.clone()));
+                title.push(badge);
+            }
             if let Some(sub) = &a.subtitle {
                 title.push(Span::styled(format!("  {sub}"), t.dim()));
             }
@@ -377,7 +393,12 @@ fn draw_limits(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
             for w in &a.windows {
                 lines.extend(window_lines(w, width, t));
             }
-            for e in &a.extras {
+            for b in &badges {
+                for detail in b.tooltip.lines() {
+                    lines.push(Line::styled(format!("    {detail}"), t.dim()));
+                }
+            }
+            for e in a.extras.iter().filter(|e| e.reset.is_none() && e.label != "Banked resets") {
                 lines.push(Line::from(vec![
                     Span::styled(format!("    {:<20} ", e.label), t.dim()),
                     Span::raw(e.detail.clone()),
@@ -406,6 +427,11 @@ fn draw_limits(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
         app.scroll = scroll as u16;
     }
     let scroll = app.scroll as usize;
+    for (line, col, w, text) in tips {
+        if line >= scroll && line < scroll + h && col < area.width {
+            app.tooltips.push((Rect::new(area.x + col, area.y + (line - scroll) as u16, w.min(area.width - col), 1), text));
+        }
+    }
     for (line, col, w, id) in starts {
         if line >= scroll && line < scroll + h {
             app.hits.push((
@@ -624,23 +650,26 @@ fn draw_settings(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
     lines.push(Line::raw(""));
     lines.push(Line::styled(" Auto-refresh", t.bold()));
     lines.push(Line::raw(format!(
-        "   in the background    every {:<8} (b to change: {})",
-        interval_label(s.settings.refresh_background_secs),
-        BACKGROUND_CHOICES
-            .iter()
-            .map(|c| interval_label(*c))
-            .collect::<Vec<_>>()
-            .join(", ")
+        "   automatically        {:<14} (a to toggle)",
+        if s.settings.auto_refresh {
+            "on"
+        } else {
+            "off, r only"
+        }
     )));
     lines.push(Line::raw(format!(
-        "   while this is open   every {:<8} (o to change: {})",
-        interval_label(s.settings.refresh_open_secs),
-        OPEN_CHOICES
+        "   every {} since the last refresh (b to change: {})",
+        interval_label(s.settings.refresh_interval_secs),
+        REFRESH_CHOICES
             .iter()
             .map(|c| interval_label(*c))
             .collect::<Vec<_>>()
             .join(", ")
     )));
+    lines.push(Line::styled(
+        "   Opening this UI shows saved usage. Press r to refresh manually.",
+        t.dim(),
+    ));
     if let Some(n) = s.next_refresh.filter(|n| *n > Utc::now()) {
         lines.push(Line::styled(
             format!(
@@ -676,7 +705,7 @@ fn draw_settings(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
     lines.push(Line::raw(format!("   UsageTray {} · {}", s.version, s.os)));
     lines.push(Line::raw(format!("   Data: {}", s.data_dir)));
     lines.push(Line::styled(
-        "   Reads limits through the signed-in CLIs; never reads tokens or sends prompts.",
+        "   Claude reset status uses the existing login; tokens are never saved or logged.",
         t.dim(),
     ));
     lines.push(Line::styled(
@@ -712,7 +741,10 @@ fn draw_help(f: &mut Frame, t: &Theme) {
         Line::raw("q / Esc       quit"),
         Line::raw(""),
         Line::styled("Mouse: click tabs, cards and [Start].", t.dim()),
-        Line::styled("Refresh: 1 min while focused, 5 min otherwise.", t.dim()),
+        Line::styled(
+            "Auto-refresh: 1, 2 or 3 hours since the last refresh.",
+            t.dim(),
+        ),
         Line::styled("Costs are estimates, not what your plan bills.", t.dim()),
         Line::raw(""),
         Line::styled("Press any key to close", t.dim()),
