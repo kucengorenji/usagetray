@@ -12,6 +12,35 @@ See how much of each AI plan you have left: every Claude, Codex, Antigravity and
 
 All three are pure Rust and share one core (`crates/core`) and one local database.
 
+The macOS app is being merged with Dropsini, a SwiftUI notch app now in `apps/macos/`, into one notch app; see `docs/merge-plan.md`.
+
+## Platforms
+
+What each app does today.
+"planned" marks what the merged macOS app (`apps/macos`) gains during the merge; the old menu bar app (`crates/macos`) is removed once its column is covered.
+
+| Feature | macOS (merged notch app) | macOS (menu bar app, until the merge) | Windows | Terminal |
+|---|---|---|---|---|
+| **Usage and limits** | | | | |
+| Limits for every account | planned (notch Usage tab) | ✅ popover and window | ✅ notch | ✅ |
+| Closed-notch quota warning | planned | — | ✅ | — |
+| Menu bar or tray icon with the lowest percentage | planned | ✅ | ✅ | — |
+| Token usage and cost report | planned | ✅ | ✅ | ✅ |
+| Notifications at 80% / 95% and on reset | planned | ✅ | ✅ | ✅ |
+| Auto-refresh interval | planned | ✅ | ✅ | ✅ |
+| Start a stopped instance | planned | ✅ | ✅ | ✅ |
+| **From Dropsini** | | | | |
+| Tray for files in the notch | ✅ | — | — | — |
+| Now Playing | ✅ | — | — | — |
+| Shake shelf and ⌥Space | ✅ | — | — | — |
+| Quick Look | ✅ | — | — | — |
+| **System** | | | | |
+| Launch at login | ✅ | — | ✅ | — |
+| Hide in full screen | ✅ | — | ✅ | — |
+| Accounts in WSL | — | — | ✅ running distros | ✅ inside WSL |
+
+Update this table in every PR that changes a feature.
+
 ## Install
 
 Needs [Rust](https://rustup.rs) (stable 1.87+) and the CLIs you already use (`claude`, `codex`, `agy`).
@@ -200,11 +229,12 @@ crates/tui       the `usagetray` binary (ratatui + crossterm)
 crates/macos     the menu bar app (objc2 + AppKit)
 crates/windows   the notch app (windows-rs: Win32, Direct2D, DirectWrite, DirectComposition)
 xtask            app bundling and signing, Windows icon
+apps/macos       the notch app (Swift, SwiftUI and AppKit), still called Dropsini; see its README
 ```
 
 ## Next steps
 
-- Bring the notch design to the macOS app.
+- Merge the macOS menu bar app into the notch app in `apps/macos` (`docs/merge-plan.md`).
 - Detect Windows desktop instances from inside WSL (`/mnt/c/Users/<user>`, `tasklist.exe`).
 
 ## License

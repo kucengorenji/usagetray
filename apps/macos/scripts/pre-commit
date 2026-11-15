@@ -11,8 +11,14 @@
 
 set -uo pipefail
 
+# The app lives in apps/macos of the UsageTray workspace; the Rust crates
+# have their own checks, so a commit that leaves the app alone skips this.
 REPO_ROOT="$(git rev-parse --show-toplevel)"
-cd "$REPO_ROOT" || exit 1
+APP_DIR="$REPO_ROOT/apps/macos"
+if git diff --cached --quiet -- "$APP_DIR"; then
+  exit 0
+fi
+cd "$APP_DIR" || exit 1
 
 fail() {
   echo ""
