@@ -106,6 +106,17 @@ nonisolated struct UsageWarning: Equatable, Sendable {
         })
     }
 
+    /// Each alert as account, limit and how bad: a warning the user has
+    /// seen comes back only when one of these is new.
+    var keys: Set<String> {
+        Set(alerts.map { "\($0.id)|\($0.window)|\($0.isExhausted ? "out" : "low")" })
+    }
+
+    /// Whether every alert in it is one of `seen`.
+    func isCovered(by seen: Set<String>) -> Bool {
+        keys.isSubset(of: seen)
+    }
+
     /// The account the closed notch shows.
     var tightest: UsageAlert {
         alerts[0]
@@ -142,24 +153,15 @@ nonisolated struct UsageWarning: Equatable, Sendable {
 /// 5-hour limit the inner ring is the account's tightest; without a weekly
 /// one there is only the inner ring.
 nonisolated struct UsageGauge: Equatable, Sendable, Identifiable {
-    /// One ring: what is left of a limit, and how far through its window
-    /// the clock is, for the mark where steady use would be by now.
+    /// One ring: what is left of a limit.
     struct Ring: Equatable, Sendable {
         /// e.g. "5-hour" or "Weekly".
         let window: String
         let percentLeft: Double
-        let elapsedPercent: Double?
 
         init(_ limit: LimitWindow) {
             window = limit.label
             percentLeft = max(0, min(100, limit.leftPercent))
-            elapsedPercent = limit.elapsedPercent.map { max(0, min(100, $0)) }
-        }
-
-        /// Where the fill would end if the limit were used evenly, as a
-        /// fraction of the ring: a fill short of it is running ahead.
-        var expectedFraction: Double? {
-            elapsedPercent.map { 1 - $0 / 100 }
         }
     }
 
@@ -182,8 +184,14 @@ nonisolated struct UsageGauge: Equatable, Sendable, Identifiable {
         inner.percentLeft
     }
 
+    /// The inner ring's colour, and its number's: its own level, except red
+    /// whenever the weekly limit is red. What is left of five hours can't be
+    /// used past what is left of the week.
     var level: UsageLevel {
-        UsageLevel(left: percentLeft)
+        if let outer, UsageLevel(left: outer.percentLeft) == .critical {
+            return .critical
+        }
+        return UsageLevel(left: percentLeft)
     }
 
     /// Every account with a limit, in `AccountOrder`.

@@ -102,6 +102,15 @@ final class NotchCoordinator {
         activityChanged()
     }
 
+    /// Opening the notch is seeing its usage warning: the closed notch goes
+    /// back to what else it has (media, the Tray) or to plain, until a new
+    /// warning comes up.
+    private func notchOpened() {
+        guard usage.unseenWarning != nil else { return }
+        usage.markWarningSeen()
+        activityChanged()
+    }
+
     private func activityChanged() {
         let active = NotchModel.activity(tray: tray, media: media, usage: usage) != nil
         for controller in controllers {
@@ -148,7 +157,9 @@ final class NotchCoordinator {
         let placements = NotchGeometry.placements(for: screens, mode: NotchPreferences.displayMode)
         let behaviour = NotchPreferences.behaviour
         controllers = placements.map { placement in
-            NotchWindowController(model: NotchModel(placement: placement, tray: tray, media: media, usage: usage, behaviour: behaviour))
+            let controller = NotchWindowController(model: NotchModel(placement: placement, tray: tray, media: media, usage: usage, behaviour: behaviour))
+            controller.onOpen = { [weak self] in self?.notchOpened() }
+            return controller
         }
         Log.app.info("Notch on \(placements.count, privacy: .public) display(s).")
         updateVisibility()

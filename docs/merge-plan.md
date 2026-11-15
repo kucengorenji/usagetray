@@ -56,24 +56,29 @@ The features are the ones above; the reference sets only how they look and move.
 
 ### Tab switcher
 
-- In a row right under the open panel's top band, which stays empty, level with the hardware notch.
-  The tabs are centred, so they sit under the camera on every display and every tab, and the gear is at the row's end.
-  (The first version floated them in a glass pill under the panel; the second put them in the band, either side of the camera.)
-- Icons only, except the active tab, which is a filled capsule with icon and label.
-- The gear opens Settings.
+- In the open panel's top band, level with the hardware notch, which is otherwise empty.
+  On a hardware notch the tabs sit left of the camera and the gear right of it, each hugging the camera so they stay put as the panel resizes; on a simulated notch they sit together in the middle.
+  (The first version floated them in a glass pill under the panel; a later one put them in a row under the band, which left too much empty space above the content.)
+- Icons only, every tab the same width, the active one in a filled capsule: switching tabs moves only the highlight, never the row.
+  The active tab's name sits right of the camera, and the gear at the far end, which opens Settings (on a simulated notch: the tabs left, the name and the gear right).
 - Switching tabs springs the panel to the new tab's size; each tab has its own size instead of one fixed size, never narrower than the tab bar needs.
   The old tab's content slides out and the new one's in, the way the tabs went, with no blur (blurring a whole tab every frame made switching lag).
 - Shift-scrolling over the open notch steps through the tabs: a wheel click is one tab, trackpad scrolling one tab per short stretch, and never two tabs closer together than a switch takes (`NotchTabScroll`).
+- Two fingers sideways over the open notch switch tabs too, left for the next: over Home and Usage anywhere, over Music and a full Tray only in the top band, since there the gesture already skips tracks or scrolls the files.
+  A gesture keeps the axis and direction it started with, and a turn back just after a step (a wheel's bounce, fingers settling) is ignored, so it never jumps back and forth.
 
 ### Home
 
 One card of rings, one per account, nothing else: what is playing has the Music tab, and a drag onto the notch opens the Tray on its own.
 
-- Each account has two rings round the provider's logo, coloured by level: inside, what is left of its 5-hour limit (its tightest limit when it has none); outside, thinner, its tightest weekly limit.
+- Each account has two rings round the provider's logo: inside, what is left of its 5-hour limit (its tightest limit when it has none); outside, thinner, its tightest weekly limit.
   An account with only one of them has one ring.
-- Each ring has a white tick where the fill would end if the limit were used evenly, like the bars' mark in Usage: a fill short of the tick is running out ahead of the window.
+- Colour is the only signal on a ring: green with plenty left, yellow when it is getting low, red when it is nearly or fully used up. No pace mark; that is the Usage tab's.
+- A red weekly ring turns the 5-hour ring and its number red too: what is left of five hours can't be used past what is left of the week.
 - Under it, the account's short name (`AccountNames`): an email's name part, or the profile it is signed in from when two accounts of one provider share an email (`~/.codex-work` is "work").
 - A weekly limit at or below 5% puts the notch's warning sign on the ring: an orange triangle while some is left, a red octagon once it is gone.
+- The closed notch shows that warning only until the notch is opened: then it goes back to whatever else it has (media, the Tray) or to plain.
+  It warns again when something new comes up: another account, or a limit going from nearly to fully used up.
 - Rings keep their place: by provider (Codex, Claude, Grok, Antigravity, Cursor), then by name.
 - Clicking the card opens Usage.
 

@@ -60,7 +60,7 @@ final class NotchModel {
 
     /// What the closed notch widens to show, if anything (`NotchActivity`).
     static func activity(tray: TrayModel, media: MediaModel, usage: UsageModel) -> NotchActivity? {
-        NotchActivity.choose(warning: usage.warning, isMediaLive: media.isLive, trayCount: tray.store.items.count)
+        NotchActivity.choose(warning: usage.unseenWarning, isMediaLive: media.isLive, trayCount: tray.store.items.count)
     }
 
     var activity: NotchActivity? {
@@ -157,11 +157,10 @@ final class NotchModel {
 
     // MARK: - Geometry
 
-    /// Each tab's content, below the band level with the hardware notch and
-    /// the tab bar under it.
+    /// Each tab's content, below the band level with the hardware notch.
     /// Sized per tab rather than one size for all (`docs/merge-plan.md`, UI
     /// direction): the player is small, Home is a row of rings. Never
-    /// narrower than the tab bar above it needs.
+    /// narrower than the tab bar in the band above it needs.
     ///
     /// Usage is as big as every account in it (`UsageLayout`), so nothing
     /// there needs a scroll; a message instead of accounts gets the old size.
@@ -192,11 +191,11 @@ final class NotchModel {
         return UsageLayout.plan(for: groups, maxWidth: room)
     }
 
-    /// The narrowest the open notch can be: room for the tab bar centred
-    /// under the notch with Settings at its end, and never narrower than the
-    /// notch itself.
+    /// The narrowest the open notch can be: the tab bar sits in the band
+    /// level with the hardware notch, either side of the camera where there
+    /// is one, in the middle where there isn't.
     var minimumOpenWidth: CGFloat {
-        max(Self.tabBarWidth, notchSize.width + 2 * Self.tabPadding)
+        placement.isHardware ? notchSize.width + 2 * Self.tabBarSide : Self.tabBarSide + 2 * Self.tabPadding
     }
 
     /// Space either side of a tab's content, inside the body.
@@ -212,11 +211,9 @@ final class NotchModel {
     static let quickPeekHeight: CGFloat = 24
     /// How far each side of the closed notch widens to show live content.
     static let activityWing: CGFloat = 34
-    /// Room for the tabs (one with its label showing) centred, and Settings
-    /// clear of them at the row's end.
-    static let tabBarWidth: CGFloat = 320
-    /// The row of tabs, right under the band level with the hardware notch.
-    static let tabBarHeight: CGFloat = 34
+    /// Room for the tabs (one with its label showing) beside the camera,
+    /// or for the tabs and Settings together where there is no camera.
+    static let tabBarSide: CGFloat = 200
 
     /// Room around the shape for its shadow, inside the panel.
     static let shadowMargin: CGFloat = 28
@@ -230,7 +227,7 @@ final class NotchModel {
     /// The open body for a tab, not counting the concave flare.
     func openSize(for tab: NotchTab) -> CGSize {
         let content = contentSize(for: tab)
-        return CGSize(width: content.width, height: headerHeight + Self.tabBarHeight + content.height + Self.contentBottomInset)
+        return CGSize(width: content.width, height: headerHeight + content.height + Self.contentBottomInset)
     }
 
     /// The body's size in the current phase.
@@ -355,8 +352,7 @@ final class NotchModel {
     }
 
     /// The open notch's top band, level with the hardware notch: nothing is
-    /// drawn in it, so the camera housing and the menu bar beside it stay
-    /// clean, and the tabs start right under it.
+    /// drawn under the camera.
     var headerHeight: CGFloat {
         max(notchSize.height, 30)
     }

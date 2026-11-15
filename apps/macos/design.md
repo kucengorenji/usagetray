@@ -841,6 +841,8 @@ The press spring is quicker than Alcove's (0.3 s instead of about 0.5 s), becaus
 The QuickPeek line is 24 pt rather than Alcove's 32 pt on a 40 pt notch: it holds one line and nothing else.
 A press now opens on release rather than on the way down, which is what lets it squash first; the rule is `NotchState`'s (`pressed`, `released(inside:)`), and a press released off the notch does nothing.
 The simulated notch (item 10) follows the hardware rather than Alcove's pill: same proportions as the built-in notch, flat top, the hardware's bottom radius (§13.4).
+Later the springs were calmed down from Alcove's numbers: on a panel as big as the open notch, the hover's bounce (fraction 0.44) and the springier shrink (0.66) read as wobble, so every size change now damps at 0.68 or more (hover) and 0.85 or more (everything else).
+The blur on content arriving was dropped too: blurring a whole tab every frame dropped frames while the shape grew, so content fades and scales in, and a tab switch slides the way the tabs went.
 Not adopted: Alcove's lock screen widgets, HUDs, notifications and notch outlines are features, not style, and UsageTray has no counterpart for them.
 The Liquid Glass / Classic choice stays; Alcove's own glass option is close to our Liquid Glass.
 

@@ -1296,6 +1296,16 @@
         }
       }
     },
+    "Swipe sideways or Shift-scroll to switch tabs": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geser ke samping atau Shift + scroll untuk ganti tab"
+          }
+        }
+      }
+    },
     "The main display and any with a notch": {
       "localizations": {
         "id": {
@@ -3274,16 +3284,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tampilkan Di"
-          }
-        }
-      }
-    },
-    "Shift-scroll to switch tabs": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shift + scroll untuk ganti tab"
           }
         }
       }

@@ -145,12 +145,9 @@ private struct NotchOpenView: View {
     var body: some View {
         let content = model.contentSize(for: model.state.tab)
         VStack(spacing: 0) {
-            // Level with the hardware notch: nothing, so the camera housing
-            // stays clean. The tabs sit right under it.
-            Color.clear
-                .frame(height: model.headerHeight)
+            // Level with the hardware notch: the tabs, never under the camera.
             NotchTabBar(model: model)
-                .frame(height: NotchModel.tabBarHeight)
+                .frame(height: model.headerHeight)
 
             Group {
                 switch model.state.tab {
@@ -174,109 +171,6 @@ private struct NotchOpenView: View {
                 NotchToast(status: status)
                     .padding(.bottom, 10)
             }
-        }
-    }
-}
-
-/// The tabs, in a row right under the band level with the hardware notch:
-/// icons only, except the current tab, which shows its name. The tabs are
-/// centred, so they sit under the camera whatever the tab's width, and
-/// Settings is at the row's end.
-private struct NotchTabBar: View {
-    let model: NotchModel
-    /// The selection's highlight slides from tab to tab.
-    @Namespace private var selection
-
-    var body: some View {
-        ZStack {
-            tabs
-            HStack(spacing: 0) {
-                Spacer(minLength: 0)
-                settings
-            }
-            .padding(.trailing, NotchModel.tabPadding - 4)
-        }
-        .frame(maxWidth: .infinity)
-        .help(Text("Shift-scroll to switch tabs"))
-    }
-
-    private var tabs: some View {
-        HStack(spacing: 2) {
-            ForEach(NotchTab.allCases, id: \.self) { tab in
-                NotchTabButton(tab: tab, isSelected: model.state.tab == tab, selection: selection) {
-                    withAnimation(Motion.notchTab) { model.send(.tabSelected(tab)) }
-                }
-            }
-        }
-        .padding(2)
-        .background(Capsule().fill(.white.opacity(0.06)))
-        .fixedSize()
-    }
-
-    private var settings: some View {
-        NotchIconButton(systemName: "gearshape.fill", help: "Settings") {
-            AppDelegate.shared?.openSettings()
-        }
-    }
-}
-
-private struct NotchTabButton: View {
-    let tab: NotchTab
-    let isSelected: Bool
-    let selection: Namespace.ID
-    let action: () -> Void
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 12, weight: .semibold))
-                if isSelected {
-                    Text(title)
-                        .font(.system(size: 12, weight: .semibold))
-                        .fixedSize()
-                        .transition(.opacity)
-                }
-            }
-            .padding(.horizontal, isSelected ? 10 : 8)
-            .frame(height: 26)
-            .foregroundStyle(isSelected ? .white : .white.opacity(isHovered ? 0.9 : 0.55))
-            .background {
-                if isSelected {
-                    Capsule()
-                        .fill(LinearGradient(colors: [.white.opacity(0.24), .white.opacity(0.14)], startPoint: .top, endPoint: .bottom))
-                        .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
-                        .matchedGeometryEffect(id: "selection", in: selection)
-                } else if isHovered {
-                    Capsule().fill(.white.opacity(0.08))
-                }
-            }
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .animation(Motion.snappy, value: isHovered)
-        .help(Text(title))
-        .accessibilityLabel(Text(title))
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    private var title: LocalizedStringKey {
-        switch tab {
-        case .home: "Home"
-        case .music: "Music"
-        case .usage: "Usage"
-        case .tray: "Tray"
-        }
-    }
-
-    private var icon: String {
-        switch tab {
-        case .home: "square.grid.2x2.fill"
-        case .music: "play.fill"
-        case .usage: "gauge.with.dots.needle.67percent"
-        case .tray: "tray.full.fill"
         }
     }
 }
