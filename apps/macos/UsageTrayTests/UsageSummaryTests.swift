@@ -18,33 +18,50 @@ final class UsageSummaryTests: XCTestCase {
 
     // MARK: - Warning
 
-    func testNoWarningAboveTwentyPercent() {
-        XCTAssertNil(UsageWarning(lowest: lowest(20.1)))
-        XCTAssertNil(UsageWarning(lowest: nil))
+    func testNoWarningAboveFivePercentOfAWeeklyLimit() {
+        XCTAssertNil(UsageWarning(accounts: [account("a", windows: [window("Weekly", kind: .weekly, left: 5.1)])]))
+        XCTAssertNil(UsageWarning(accounts: []))
     }
 
-    func testWarningAtTwentyPercentAndBelow() throws {
-        let warning = try XCTUnwrap(UsageWarning(lowest: lowest(20)))
+    func testShortLimitsNeverWarn() {
+        XCTAssertNil(UsageWarning(accounts: [account("a", windows: [window("5h", left: 0)])]))
+    }
+
+    func testWeeklyLimitAtFivePercentAndBelowWarns() throws {
+        let warning = try XCTUnwrap(UsageWarning(accounts: [account("a", windows: [window("Weekly", kind: .weekly, left: 5)])]))
         XCTAssertFalse(warning.isExhausted)
-        XCTAssertEqual(warning.provider, .claude)
+        XCTAssertEqual(warning.provider, .codex)
+        XCTAssertEqual(warning.count, 1)
     }
 
-    func testExhaustedIsWhatRoundsToZero() throws {
-        XCTAssertTrue(try XCTUnwrap(UsageWarning(lowest: lowest(0))).isExhausted)
-        XCTAssertTrue(try XCTUnwrap(UsageWarning(lowest: lowest(0.4))).isExhausted)
-        XCTAssertFalse(try XCTUnwrap(UsageWarning(lowest: lowest(0.6))).isExhausted)
-        XCTAssertEqual(try XCTUnwrap(UsageWarning(lowest: lowest(-3))).percentLeft, 0)
+    func testTheTightestWeeklyLimitSpeaksAndTheOthersAreCounted() throws {
+        let accounts = [
+            account("a", windows: [window("Weekly", kind: .weekly, left: 4)]),
+            account("b", windows: [window("5h", left: 90), window("Weekly · Opus", kind: .weeklyScoped, left: 1)]),
+            account("c", windows: [window("Weekly", kind: .weekly, left: 60)])
+        ]
+        let warning = try XCTUnwrap(UsageWarning(accounts: accounts))
+        XCTAssertEqual(warning.account, "B")
+        XCTAssertEqual(warning.window, "Weekly · Opus")
+        XCTAssertEqual(warning.count, 2)
+    }
+
+    func testExhaustedIsWhatRoundsToZero() {
+        XCTAssertTrue(warning(0).isExhausted)
+        XCTAssertTrue(warning(0.4).isExhausted)
+        XCTAssertFalse(warning(0.6).isExhausted)
+        XCTAssertEqual(warning(-3).percentLeft, 0)
     }
 
     // MARK: - Closed notch
 
-    func testUsedUpLimitBeatsMedia() throws {
-        let used = try XCTUnwrap(UsageWarning(lowest: lowest(0)))
+    func testUsedUpLimitBeatsMedia() {
+        let used = warning(0)
         XCTAssertEqual(NotchActivity.choose(warning: used, isMediaLive: true, trayCount: 3), .usage(used))
     }
 
-    func testMediaBeatsALowLimit() throws {
-        let low = try XCTUnwrap(UsageWarning(lowest: lowest(12)))
+    func testMediaBeatsALowLimit() {
+        let low = warning(3)
         XCTAssertEqual(NotchActivity.choose(warning: low, isMediaLive: true, trayCount: 3), .media)
         XCTAssertEqual(NotchActivity.choose(warning: low, isMediaLive: false, trayCount: 3), .usage(low))
     }
@@ -64,7 +81,7 @@ final class UsageSummaryTests: XCTestCase {
             account("d", windows: [window("5h", left: 60)]),
             account("e", windows: [])
         ]
-        let gauges = UsageGauge.lowest(in: accounts)
+        let gauges = UsageGauge.lowest(in: accounts, limit: 3)
         XCTAssertEqual(gauges.map(\.id), ["b", "a", "d"])
         XCTAssertEqual(gauges[1].window, "Weekly", "an account shows its tightest limit")
         XCTAssertEqual(gauges[1].percentLeft, 40)
@@ -91,10 +108,14 @@ final class UsageSummaryTests: XCTestCase {
         Lowest(percentLeft: left, account: "Personal", provider: .claude, window: "5h")
     }
 
-    private func window(_ label: String, left: Double) -> LimitWindow {
+    private func warning(_ left: Double) -> UsageWarning {
+        UsageWarning(provider: .claude, account: "Personal", window: "Weekly", percentLeft: left)
+    }
+
+    private func window(_ label: String, kind: WindowKind = .fiveHour, left: Double) -> LimitWindow {
         LimitWindow(
             label: label,
-            kind: .fiveHour,
+            kind: kind,
             usedPercent: 100 - left,
             leftPercent: left,
             resetsAt: nil,

@@ -2,8 +2,9 @@ import SwiftUI
 
 // MARK: - Closed
 
-/// The closed notch's wings while a limit is low or used up: whose limit on
-/// the left, what is left of it on the right.
+/// The closed notch's wings while a weekly limit is nearly or fully used
+/// up: whose on the left, a warning sign on the right — orange while some
+/// is left, red once it is gone. No number: the open notch has those.
 struct NotchUsageActivityView: View {
     let model: NotchModel
     let warning: UsageWarning
@@ -13,17 +14,35 @@ struct NotchUsageActivityView: View {
             ProviderLogo(provider: warning.provider, size: model.notchSize.height - 14)
                 .frame(width: NotchModel.activityWing)
             Spacer(minLength: 0)
-            Text(verbatim: percentText(warning.percentLeft))
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(UsageLevel(left: warning.percentLeft).colour)
-                .frame(width: NotchModel.activityWing)
-                .contentTransition(.numericText())
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: warning.isExhausted ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.black, colour)
+                    .shadow(color: colour.opacity(0.6), radius: 4)
+                    .symbolEffect(.pulse, options: .repeating, isActive: warning.isExhausted)
+                if warning.count > 1 {
+                    Text(warning.count, format: .number)
+                        .font(.system(size: 8, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 3)
+                        .frame(minWidth: 11, minHeight: 11)
+                        .background(Capsule().fill(.white))
+                        .offset(x: 7, y: -5)
+                }
+            }
+            .frame(width: NotchModel.activityWing)
         }
         .frame(height: model.notchSize.height)
         .frame(maxHeight: .infinity, alignment: .top)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("\(warning.account): \(percentText(warning.percentLeft)) of \(warning.window) left"))
+        .accessibilityLabel(Text(warning.isExhausted
+                ? "\(warning.account): \(warning.window) limit used up"
+                : "\(warning.account): \(warning.window) limit almost used up"))
+    }
+
+    private var colour: Color {
+        warning.isExhausted ? Color(nsColor: .systemRed) : Color(nsColor: .systemOrange)
     }
 }
 
@@ -130,7 +149,7 @@ struct NotchQuickPeekLine: View {
             case .media:
                 MarqueeText(text: trackText, font: Self.font, maxWidth: width)
             case let .usage(warning):
-                MarqueeText(text: "\(warning.account) ∙ \(warning.window)", font: Self.font, maxWidth: width)
+                MarqueeText(text: "\(warning.account) ∙ \(warning.window) ∙ \(percentText(warning.percentLeft))", font: Self.font, maxWidth: width)
             case .tray:
                 NotchTrayCountText(store: model.tray.store, font: Self.font, maxWidth: width)
             }
@@ -152,7 +171,7 @@ struct NotchQuickPeekLine: View {
     private var symbol: String {
         switch activity {
         case .media: "music.note"
-        case .usage: "gauge.with.dots.needle.33percent"
+        case .usage: "exclamationmark.triangle.fill"
         case .tray: "tray.full.fill"
         }
     }

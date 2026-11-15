@@ -245,10 +245,11 @@ final class NotchCoordinator {
                 return event
             },
             NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                var used = false
                 for controller in self?.controllers ?? [] {
-                    controller.scrolled(event)
+                    used = controller.scrolled(event) || used
                 }
-                return event
+                return used ? nil : event
             },
             NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard event.keyCode == 53, let self else { return event } // Esc

@@ -34,3 +34,34 @@ final class NotchSwipeTests: XCTestCase {
         XCTAssertEqual(NotchSwipeTracker.fingerDownDelta(scrollingDeltaY: -5, isDirectionInverted: false), 5)
     }
 }
+
+@MainActor
+final class NotchTabScrollTests: XCTestCase {
+    func testAWheelClickIsOneTabEachWay() {
+        var scroll = NotchTabScroll()
+        XCTAssertEqual(scroll.add(delta: -1, isPrecise: false, now: 10), 1)
+        XCTAssertEqual(scroll.add(delta: 1, isPrecise: false, now: 11), -1)
+    }
+
+    func testAFastSpinIsNotSeveralTabs() {
+        var scroll = NotchTabScroll()
+        XCTAssertEqual(scroll.add(delta: -1, isPrecise: false, now: 10), 1)
+        XCTAssertNil(scroll.add(delta: -1, isPrecise: false, now: 10.05))
+        XCTAssertEqual(scroll.add(delta: -1, isPrecise: false, now: 10.3), 1)
+    }
+
+    func testTrackpadScrollingAddsUp() {
+        var scroll = NotchTabScroll()
+        XCTAssertNil(scroll.add(delta: -15, isPrecise: true))
+        XCTAssertNil(scroll.add(delta: -15, isPrecise: true))
+        XCTAssertEqual(scroll.add(delta: -15, isPrecise: true), 1)
+        XCTAssertNil(scroll.add(delta: -15, isPrecise: true))
+    }
+
+    func testTurningBackStartsOver() {
+        var scroll = NotchTabScroll()
+        XCTAssertNil(scroll.add(delta: -30, isPrecise: true))
+        XCTAssertNil(scroll.add(delta: 30, isPrecise: true))
+        XCTAssertEqual(scroll.add(delta: 15, isPrecise: true), -1)
+    }
+}

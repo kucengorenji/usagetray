@@ -119,6 +119,8 @@ final class NotchWindowController {
     private var swipe = NotchSwipeTracker()
     /// Left and right over the player, for skipping tracks.
     private var skipSwipe = NotchSwipeTracker()
+    /// Shift-scrolling through the tabs.
+    private var tabScroll = NotchTabScroll()
 
     init(model: NotchModel) {
         self.model = model
@@ -320,7 +322,7 @@ final class NotchWindowController {
     func updatePointer(at location: NSPoint) {
         guard model.phase != .closed else { return }
         // Moving to a Quick Look preview of the Tray isn't leaving it.
-        let inside = model.contains(location) || NotchPanel.isPreviewing
+        let inside = model.pointerIsInside(location) || NotchPanel.isPreviewing
         panel.ignoresMouseEvents = !inside && !model.isDragInside
         model.pointer(.panel, isInside: inside)
     }
@@ -347,15 +349,18 @@ final class NotchWindowController {
 
     /// A two-finger swipe down over the closed notch opens it; up over the
     /// open notch's top band closes it. Lower down, scrolling is the Tray's.
-    func scrolled(_ event: NSEvent) {
-        guard event.hasPreciseScrollingDeltas else { return }
+    /// Shift and scroll anywhere over the open notch steps through the tabs.
+    /// Returns whether the event was used up here.
+    func scrolled(_ event: NSEvent) -> Bool {
+        if stepTabIfShiftScrolled(event) { return true }
+        guard event.hasPreciseScrollingDeltas else { return false }
         skipIfSwipedSideways(event)
         let location = NSEvent.mouseLocation
         let overSensor = event.window === sensorWindow
         let overHeader = event.window === panel
             && location.y >= model.placement.screenFrame.maxY - model.headerHeight
             && model.shapeFrame.contains(location)
-        guard overSensor || overHeader else { return }
+        guard overSensor || overHeader else { return false }
 
         if event.phase == .began {
             swipe.begin()
@@ -369,13 +374,45 @@ final class NotchWindowController {
         case .up: model.send(.swipedUp)
         case nil: break
         }
+        return false
+    }
+
+    /// One tab per wheel click; on a trackpad, one per stretch of scrolling
+    /// (`NotchTabScroll`). Either direction of the wheel, or of the
+    /// sideways scroll Shift turns it into, counts.
+    private func stepTabIfShiftScrolled(_ event: NSEvent) -> Bool {
+        guard event.modifierFlags.contains(.shift), model.phase == .open, event.window === panel,
+              model.contains(NSEvent.mouseLocation)
+        else {
+            tabScroll.reset()
+            return false
+        }
+        if event.phase == .began || event.phase == .mayBegin {
+            tabScroll.reset()
+        }
+        // The glide after the fingers lift isn't more scrolling.
+        guard event.momentumPhase.isEmpty else { return true }
+        let raw = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) ? event.scrollingDeltaX : event.scrollingDeltaY
+        // As the hand moved, whatever natural scrolling says: the wheel
+        // turning down, or fingers moving down, is the next tab.
+        let delta = event.isDirectionInvertedFromDevice ? -raw : raw
+        if let step = tabScroll.add(delta: delta, isPrecise: event.hasPreciseScrollingDeltas) {
+            let tabs = NotchTab.allCases
+            let index = tabs.firstIndex(of: model.state.tab) ?? 0
+            let next = tabs[(index + step + tabs.count) % tabs.count]
+            withAnimation(Motion.notch) { model.send(.tabSelected(next)) }
+            if model.behaviour.hapticsEnabled {
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            }
+        }
+        return true
     }
 
     /// Two fingers left skips to the next track, right goes back (D18).
     /// Only on the Home and Music tabs, over the open notch's body, and only
     /// for a gesture that is mostly sideways.
     private func skipIfSwipedSideways(_ event: NSEvent) {
-        guard model.behaviour.gesturesEnabled, model.phase == .open,
+        guard model.behaviour.gesturesEnabled, model.phase == .open, !event.modifierFlags.contains(.shift),
               model.state.tab == .home || model.state.tab == .music,
               model.media.nowPlaying != nil, event.window === panel,
               model.shapeFrame.contains(NSEvent.mouseLocation)
@@ -400,36 +437,8 @@ final class NotchWindowController {
     // MARK: - Menu
 
     private func showMenu(for event: NSEvent, in view: NSView) {
-        let menu = NSMenu()
-        let delegate = AppDelegate.shared
-        let open = NSMenuItem(title: String(localized: "Open Notch"), action: #selector(NotchMenuTarget.open), keyEquivalent: "")
-        open.target = menuTarget
-        menu.addItem(open)
-        let shelf = NSMenuItem(title: String(localized: "Show Shelf"), action: #selector(AppDelegate.toggleShelf), keyEquivalent: "")
-        shelf.target = delegate
-        menu.addItem(shelf)
-        menu.addItem(.separator())
-        let settings = NSMenuItem(title: String(localized: "Settings…"), action: #selector(AppDelegate.openSettings), keyEquivalent: ",")
-        settings.target = delegate
-        menu.addItem(settings)
-        let quit = NSMenuItem(title: String(localized: "Quit UsageTray"), action: #selector(AppDelegate.quitApp), keyEquivalent: "q")
-        quit.target = delegate
-        menu.addItem(quit)
-        NSMenu.popUpContextMenu(menu, with: event, for: view)
+        NotchContextMenu.show(for: event, in: view, target: menuTarget)
     }
 
     private lazy var menuTarget = NotchMenuTarget { [weak self] in self?.model.send(.clicked) }
-}
-
-/// An Objective-C target for the notch's own menu items.
-final class NotchMenuTarget: NSObject {
-    private let action: () -> Void
-
-    init(action: @escaping () -> Void) {
-        self.action = action
-    }
-
-    @objc func open() {
-        action()
-    }
 }

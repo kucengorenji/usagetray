@@ -74,6 +74,26 @@
         }
       }
     },
+    "%@: %@ limit almost used up": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: limit %2$@ hampir habis"
+          }
+        }
+      }
+    },
+    "%@: %@ limit used up": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: limit %2$@ sudah habis"
+          }
+        }
+      }
+    },
     "%@: %@ of %@ left": {
       "localizations": {
         "id": {
@@ -3244,6 +3264,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tampilkan Di"
+          }
+        }
+      }
+    },
+    "Shift-scroll to switch tabs": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shift + scroll untuk ganti tab"
           }
         }
       }

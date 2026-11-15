@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 
 /// Turns a trackpad scroll gesture into a two-finger swipe down or up, once
 /// per gesture (`v1-notch.md` D18).
@@ -39,5 +40,41 @@ nonisolated struct NotchSwipeTracker: Equatable, Sendable {
     /// content's movement, which natural scrolling inverts.
     static func fingerDownDelta(scrollingDeltaY: CGFloat, isDirectionInverted: Bool) -> CGFloat {
         isDirectionInverted ? scrollingDeltaY : -scrollingDeltaY
+    }
+}
+
+/// Shift-scrolling through the open notch's tabs: a wheel click is one tab
+/// (with a short pause, so a fast spin isn't four); trackpad scrolling adds
+/// up to one tab per `distance`. Scrolling down or left goes to the next tab.
+nonisolated struct NotchTabScroll: Equatable, Sendable {
+    /// Trackpad points of scrolling per tab.
+    static let distance: Double = 40
+    /// The least time between two tabs from a wheel.
+    static let wheelPause: TimeInterval = 0.18
+
+    private var travelled: Double = 0
+    private var lastWheelStep: TimeInterval = -.infinity
+
+    mutating func reset() {
+        travelled = 0
+    }
+
+    /// +1 for the next tab, -1 for the previous, nil for not yet.
+    mutating func add(delta: Double, isPrecise: Bool, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Int? {
+        guard delta != 0 else { return nil }
+        if !isPrecise {
+            guard now - lastWheelStep >= Self.wheelPause else { return nil }
+            lastWheelStep = now
+            return delta < 0 ? 1 : -1
+        }
+        // A change of direction starts over.
+        if travelled != 0, (travelled < 0) != (delta < 0) {
+            travelled = 0
+        }
+        travelled += delta
+        guard abs(travelled) >= Self.distance else { return nil }
+        let step = travelled < 0 ? 1 : -1
+        travelled = 0
+        return step
     }
 }
