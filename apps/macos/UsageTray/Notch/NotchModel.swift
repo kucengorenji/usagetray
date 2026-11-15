@@ -77,9 +77,16 @@ final class NotchModel {
 
     // MARK: - Input
 
+    /// The phase the notch is moving away from, so the view can pick the
+    /// spring for this particular move (`Motion.notchMove(from:to:quickPeek:)`).
+    @ObservationIgnored private(set) var previousPhase: NotchPhase = .closed
+
     func send(_ event: NotchEvent) {
         let before = state.phase
         let effects = state.handle(event, behaviour: behaviour)
+        if state.phase != before {
+            previousPhase = before
+        }
         for effect in effects {
             perform(effect)
         }
@@ -156,8 +163,13 @@ final class NotchModel {
 
     /// Space under a tab's content, inside the body.
     static let contentBottomInset: CGFloat = 14
-    /// What a peek adds to the closed notch.
-    static let peekGrowth = CGSize(width: 36, height: 8)
+    /// How much a hover swells an empty notch, from its top edge.
+    static let hoverScale: CGFloat = 1.075
+    /// How far a press squashes it.
+    static let pressScale: CGFloat = 0.94
+    /// The line a QuickPeek adds under the wings: 32 pt on Alcove's 40 pt
+    /// notch, a little less here, where the line is all it holds.
+    static let quickPeekHeight: CGFloat = 24
     /// How far each side of the closed notch widens to show live content.
     static let activityWing: CGFloat = 34
     /// The tab pill, floating under the open body.
@@ -188,11 +200,10 @@ final class NotchModel {
             guard state.showsActivity else { return notchSize }
             return CGSize(width: notchSize.width + 2 * Self.activityWing, height: notchSize.height)
         case .peek:
-            let wings = state.hasActivity ? 2 * Self.activityWing : 0
-            return CGSize(
-                width: notchSize.width + wings + Self.peekGrowth.width,
-                height: notchSize.height + Self.peekGrowth.height
-            )
+            // An empty notch keeps its size and swells (`scale`); with live
+            // content it drops to show a line about it.
+            guard state.showsQuickPeek else { return notchSize }
+            return CGSize(width: notchSize.width + 2 * Self.activityWing, height: notchSize.height + Self.quickPeekHeight)
         case .open:
             return openSize(for: state.tab)
         }
@@ -204,17 +215,24 @@ final class NotchModel {
     var topRadius: CGFloat {
         switch state.phase {
         case .closed: placement.isHardware && !state.showsActivity ? 0 : 6
-        case .peek: 8
+        case .peek: state.showsQuickPeek ? 8 : 6
         case .open: Self.openTopRadius
         }
+    }
+
+    /// The whole shape's scale, from its top edge: squashed while pressed,
+    /// swollen while an empty notch is hovered.
+    var scale: CGFloat {
+        if state.isPressed { return Self.pressScale }
+        return state.phase == .peek && !state.showsQuickPeek ? Self.hoverScale : 1
     }
 
     var bottomRadius: CGFloat {
         switch state.phase {
         // The hardware's own radius, so a simulated notch is drawn the way
         // a real one looks.
-        case .closed: NotchGeometry.bottomRadius(forHeight: notchSize.height)
-        case .peek: 14
+        case .peek where state.showsQuickPeek: (bodySize.height * 0.27).rounded()
+        case .closed, .peek: NotchGeometry.bottomRadius(forHeight: notchSize.height)
         case .open: 28
         }
     }
@@ -270,6 +288,19 @@ final class NotchModel {
             width: Self.pillHitWidth,
             height: Self.pillGap + Self.pillHeight
         )
+    }
+
+    /// The right wing of a QuickPeek of what's playing is a play/pause
+    /// button; a click there is the button's, and doesn't open the notch.
+    func isOverOwnControl(_ point: NSPoint) -> Bool {
+        guard state.showsQuickPeek, activity == .media else { return false }
+        let wing = NSRect(
+            x: placement.notchRect.maxX,
+            y: placement.screenFrame.maxY - notchSize.height,
+            width: Self.activityWing,
+            height: notchSize.height
+        )
+        return wing.contains(point)
     }
 
     /// What counts as "inside" the notch: its shape, and the pill under it.

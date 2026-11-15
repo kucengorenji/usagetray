@@ -24,6 +24,38 @@ final class NotchStateTests: XCTestCase {
         XCTAssertEqual(state.phase, .open)
     }
 
+    func testAPressSquashesAndTheReleaseOpens() {
+        send(.pointerEntered)
+        XCTAssertEqual(send(.pressed), [])
+        XCTAssertTrue(state.isPressed)
+        XCTAssertEqual(state.phase, .closed, "held, not yet opened")
+
+        XCTAssertEqual(send(.released(inside: true)), [.cancelHoverDwell, .haptic])
+        XCTAssertFalse(state.isPressed)
+        XCTAssertEqual(state.phase, .open)
+    }
+
+    func testAPressReleasedOffTheNotchDoesNotOpen() {
+        send(.pointerEntered, .hoverDwellElapsed, .pressed)
+
+        XCTAssertEqual(send(.released(inside: false)), [])
+        XCTAssertFalse(state.isPressed)
+        XCTAssertEqual(state.phase, .peek)
+    }
+
+    func testAReleaseWithoutAPressDoesNothing() {
+        send(.pointerEntered, .hoverDwellElapsed)
+
+        XCTAssertEqual(send(.released(inside: true)), [])
+        XCTAssertEqual(state.phase, .peek, "the second report of one release must not reopen")
+    }
+
+    func testAnOpenNotchIgnoresPresses() {
+        send(.clicked, .pressed)
+
+        XCTAssertFalse(state.isPressed)
+    }
+
     func testOpensOnHoverSkipsThePeek() {
         behaviour.opensOnHover = true
         send(.pointerEntered, .hoverDwellElapsed)
@@ -151,6 +183,17 @@ final class NotchStateTests: XCTestCase {
 
         send(.escapePressed, .activityChanged(false))
         XCTAssertFalse(state.showsActivity)
+    }
+
+    func testAQuickPeekNeedsLiveContent() {
+        send(.pointerEntered, .hoverDwellElapsed)
+        XCTAssertFalse(state.showsQuickPeek, "an empty notch only swells")
+
+        send(.activityChanged(true))
+        XCTAssertTrue(state.showsQuickPeek)
+
+        send(.clicked)
+        XCTAssertFalse(state.showsQuickPeek, "open is open")
     }
 
     func testTheChosenTabSurvivesClosing() {
