@@ -348,7 +348,7 @@ final class NotchWindowController {
     }
 
     /// A two-finger swipe down over the closed notch opens it; up over the
-    /// open notch's top band closes it. Lower down, scrolling is the Tray's.
+    /// open notch's top band or its tab bar closes it. Lower down, scrolling is the Tray's.
     /// Shift and scroll anywhere over the open notch steps through the tabs.
     /// Returns whether the event was used up here.
     func scrolled(_ event: NSEvent) -> Bool {
@@ -358,7 +358,7 @@ final class NotchWindowController {
         let location = NSEvent.mouseLocation
         let overSensor = event.window === sensorWindow
         let overHeader = event.window === panel
-            && location.y >= model.placement.screenFrame.maxY - model.headerHeight
+            && location.y >= model.placement.screenFrame.maxY - model.headerHeight - NotchModel.tabBarHeight
             && model.shapeFrame.contains(location)
         guard overSensor || overHeader else { return false }
 
@@ -400,7 +400,7 @@ final class NotchWindowController {
             let tabs = NotchTab.allCases
             let index = tabs.firstIndex(of: model.state.tab) ?? 0
             let next = tabs[(index + step + tabs.count) % tabs.count]
-            withAnimation(Motion.notch) { model.send(.tabSelected(next)) }
+            withAnimation(Motion.notchTab) { model.send(.tabSelected(next)) }
             if model.behaviour.hapticsEnabled {
                 NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
             }
@@ -409,11 +409,11 @@ final class NotchWindowController {
     }
 
     /// Two fingers left skips to the next track, right goes back (D18).
-    /// Only on the Home and Music tabs, over the open notch's body, and only
-    /// for a gesture that is mostly sideways.
+    /// Only on the Music tab, over the open notch's body, and only for a
+    /// gesture that is mostly sideways.
     private func skipIfSwipedSideways(_ event: NSEvent) {
         guard model.behaviour.gesturesEnabled, model.phase == .open, !event.modifierFlags.contains(.shift),
-              model.state.tab == .home || model.state.tab == .music,
+              model.state.tab == .music,
               model.media.nowPlaying != nil, event.window === panel,
               model.shapeFrame.contains(NSEvent.mouseLocation)
         else {

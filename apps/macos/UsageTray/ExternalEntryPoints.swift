@@ -45,7 +45,7 @@ extension AppDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
             if let route = ExternalRequest.NotchRoute.from(url) {
-                notch.open(tab: route.tab ?? NotchPreferences.lastTab)
+                notch.open(tab: route.tab ?? .home)
                 continue
             }
             switch ExternalRequest.Action.from(url) {

@@ -57,16 +57,22 @@ final class UsageModel {
 
     // MARK: - Reading
 
+    /// Every account, by provider and then by name (`AccountOrder`).
     var accounts: [Account] {
-        state?.accounts ?? []
+        AccountOrder.sorted(state?.accounts ?? [], names: names)
+    }
+
+    /// What each account is called (`AccountNames`).
+    var names: AccountNames {
+        AccountNames(state?.accounts ?? [])
     }
 
     var warning: UsageWarning? {
-        UsageWarning(accounts: accounts)
+        UsageWarning(accounts: state?.accounts ?? [], names: names)
     }
 
     var gauges: [UsageGauge] {
-        UsageGauge.lowest(in: accounts)
+        UsageGauge.gauges(in: state?.accounts ?? [], names: names)
     }
 
     var isRefreshing: Bool {

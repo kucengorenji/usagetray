@@ -196,8 +196,16 @@ final class NotchStateTests: XCTestCase {
         XCTAssertFalse(state.showsQuickPeek, "open is open")
     }
 
-    func testTheChosenTabSurvivesClosing() {
-        send(.clicked, .tabSelected(.tray), .escapePressed, .clicked)
-        XCTAssertEqual(state.tab, .tray)
+    func testTheNotchAlwaysOpensOnHome() {
+        send(.clicked, .tabSelected(.usage), .escapePressed, .clicked)
+        XCTAssertEqual(state.tab, .home)
+
+        send(.tabSelected(.tray), .pointerExited, .collapseGraceElapsed, .clicked)
+        XCTAssertEqual(state.tab, .home)
+    }
+
+    func testALinkStillOpensItsTab() {
+        send(.tabSelected(.usage), .clicked)
+        XCTAssertEqual(state.tab, .usage)
     }
 }

@@ -1,68 +1,6 @@
 import SwiftUI
 @preconcurrency import UsageTrayCore
 
-/// One account on the Home tab: a ring of what is left of its tightest
-/// limit around the provider's logo, with how much and whose under it.
-struct UsageRingCell: View {
-    let gauge: UsageGauge
-
-    var body: some View {
-        let colour = gauge.level.colour
-        VStack(spacing: 5) {
-            UsageRing(fraction: gauge.percentLeft / 100, colour: colour, lineWidth: 5)
-                .overlay(ProviderLogo(provider: gauge.provider, size: 20))
-                .frame(width: 48, height: 48)
-            VStack(spacing: 0) {
-                Text(verbatim: percentText(gauge.percentLeft))
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(colour)
-                    .contentTransition(.numericText())
-                Text(verbatim: shortTitle)
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.5))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-        }
-        .animation(Motion.smooth, value: gauge.percentLeft)
-        .help(Text(verbatim: "\(gauge.title) · \(gauge.window): \(percentText(gauge.percentLeft))"))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("\(gauge.title), \(gauge.window): \(percentText(gauge.percentLeft)) left"))
-    }
-
-    /// An email's name part: "me@…" is the account, the domain isn't.
-    private var shortTitle: String {
-        gauge.title.split(separator: "@").first.map(String.init) ?? gauge.title
-    }
-}
-
-/// What is left, as a ring filled clockwise from the top over a dim track,
-/// with a soft glow in its colour.
-struct UsageRing: View {
-    let fraction: Double
-    let colour: Color
-    var lineWidth: CGFloat = 5
-
-    var body: some View {
-        let clamped = max(0, min(1, fraction))
-        ZStack {
-            Circle()
-                .stroke(.white.opacity(0.1), lineWidth: lineWidth)
-            Circle()
-                .trim(from: 0, to: clamped)
-                .stroke(
-                    AngularGradient(colors: [colour.opacity(0.7), colour], center: .center, startAngle: .degrees(0), endAngle: .degrees(360 * clamped)),
-                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
-                )
-                .rotationEffect(.degrees(-90))
-                .shadow(color: colour.opacity(0.45), radius: 4)
-        }
-        .padding(lineWidth / 2)
-        .animation(Motion.smooth, value: clamped)
-    }
-}
-
 // MARK: - Usage tab
 
 /// Every account and every limit at once: a card per account, packed into
@@ -87,11 +25,12 @@ struct NotchUsageTab: View {
                     )
                 } else {
                     let accounts = usage.accounts
+                    let names = usage.names
                     HStack(alignment: .top, spacing: UsageLayout.gap) {
                         ForEach(Array(plan.columns.enumerated()), id: \.offset) { _, column in
                             VStack(spacing: UsageLayout.gap) {
                                 ForEach(column.filter(accounts.indices.contains), id: \.self) { index in
-                                    UsageAccountCard(usage: usage, account: accounts[index], now: context.date)
+                                    UsageAccountCard(usage: usage, account: accounts[index], names: names, now: context.date)
                                 }
                             }
                             .frame(width: UsageLayout.cardWidth)
@@ -106,7 +45,7 @@ struct NotchUsageTab: View {
 
 extension UsageLayout.Card {
     init(_ account: Account) {
-        self.init(windows: account.windows.count, hasNote: (account.hint ?? account.note) != nil)
+        self.init(windows: account.windows.count, extras: account.extras.count, hasNote: (account.hint ?? account.note) != nil)
     }
 }
 
@@ -200,11 +139,12 @@ private struct UsageStartButton: View {
 }
 
 /// One account, all of it: a stripe in the provider's colour, its name,
-/// a Start button for a stopped instance, and every limit with its bar,
-/// what is left, when it resets and how the pace looks.
+/// a Start button for a stopped instance, every limit with its bar, what is
+/// left, when it resets and how the pace looks, and core's extras.
 private struct UsageAccountCard: View {
     let usage: UsageModel
     let account: Account
+    let names: AccountNames
     let now: Date
 
     var body: some View {
@@ -223,6 +163,18 @@ private struct UsageAccountCard: View {
                             .frame(height: UsageLayout.windowRow)
                     }
                 }
+            }
+            if !account.extras.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(account.extras.enumerated()), id: \.offset) { _, extra in
+                        Text(verbatim: "\(extra.label): \(extra.detail)")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.white.opacity(0.6))
+                            .lineLimit(1)
+                            .frame(height: UsageLayout.extraRow, alignment: .leading)
+                    }
+                }
+                .padding(.top, UsageLayout.windowSpacing - UsageLayout.headerSpacing)
             }
             if let note = account.hint ?? account.note {
                 Text(verbatim: note)
@@ -256,11 +208,11 @@ private struct UsageAccountCard: View {
     private var header: some View {
         HStack(spacing: 6) {
             ProviderLogo(provider: account.provider, size: 14)
-            Text(verbatim: account.title)
+            Text(verbatim: names.title(account))
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.white)
                 .layoutPriority(1)
-            if let subtitle = account.subtitle {
+            if let subtitle = names.subtitle(account) {
                 Text(verbatim: subtitle)
                     .font(.system(size: 10))
                     .foregroundStyle(.white.opacity(0.5))
@@ -281,30 +233,42 @@ private struct UsageAccountCard: View {
     }
 }
 
-/// One limit on two lines: name, bar and what is left; then how much is
-/// used, when it resets and whether it lasts at this pace.
+/// One limit, the way the Windows app shows it: its name, the countdown to
+/// its reset and what is left; the bar; then how much is used, when it
+/// resets and the pace.
 private struct UsageLimitRow: View {
     let window: LimitWindow
     let now: Date
 
     var body: some View {
         let level = UsageLevel(left: window.leftPercent)
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
                 Text(verbatim: window.label)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.8))
-                    .frame(width: 104, alignment: .leading)
+                    .foregroundStyle(.white.opacity(0.85))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                UsageLimitBar(used: window.usedPercent, elapsed: window.elapsedPercent, colour: level.colour)
+                    .truncationMode(.middle)
+                    .help(Text(verbatim: window.label))
+                Spacer(minLength: 4)
+                if let countdown {
+                    Text(verbatim: countdown)
+                        .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.75))
+                        .padding(.horizontal, 5)
+                        .frame(height: 14)
+                        .background(Capsule().fill(.white.opacity(0.1)))
+                        .fixedSize()
+                }
                 Text(verbatim: percentText(window.leftPercent))
                     .font(.system(size: 11, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(level.colour)
-                    .frame(width: 38, alignment: .trailing)
+                    .frame(minWidth: 34, alignment: .trailing)
+                    .fixedSize()
             }
             .frame(height: 14)
+            UsageLimitBar(used: window.usedPercent, elapsed: window.elapsedPercent, colour: level.colour)
             Text(verbatim: details)
                 .font(.system(size: 10).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.5))
@@ -312,20 +276,37 @@ private struct UsageLimitRow: View {
                 .minimumScaleFactor(0.85)
                 .frame(height: 13)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 
-    /// "62% used · Resets in 2h 10m · At this pace, runs out in 1h 5m".
+    /// "↻ 4h 38m" to the reset, or "↻ reset" when it reset since core last
+    /// read it.
+    private var countdown: String? {
+        if window.resetSinceCheck {
+            return String(localized: "↻ reset")
+        }
+        guard let reset = window.resetsAt, reset > now else { return nil }
+        return "↻ \(UsageTime.span(from: now, to: reset))"
+    }
+
+    /// "3% used · Resets 14:30 · 9%/h · Lasts until reset".
     private var details: String {
         var parts = [String(localized: "\(percentText(window.usedPercent)) used")]
-        if let reset = window.resetsAt, reset > now {
-            parts.append(String(localized: "Resets in \(UsageTime.span(from: now, to: reset))"))
+        if window.resetSinceCheck {
+            parts.append(String(localized: "Reset since last check"))
+        } else if let reset = window.resetsAt, reset > now {
+            parts.append(String(localized: "Resets \(UsageTime.clock(reset, from: now))"))
         }
         if let pace = window.pace {
+            let rate = Int(pace.perHour.rounded())
+            if rate > 0 {
+                parts.append("\(rate)%/h")
+            }
             if pace.lastsUntilReset {
                 parts.append(String(localized: "Lasts until reset"))
             } else if let out = pace.runsOutAt, out > now {
-                parts.append(String(localized: "At this pace, runs out in \(UsageTime.span(from: now, to: out))"))
+                parts.append(String(localized: "Runs out \(UsageTime.clock(out, from: now))"))
             }
         }
         return parts.joined(separator: " · ")
@@ -381,5 +362,17 @@ enum UsageTime {
     static func span(from start: Date, to end: Date) -> String {
         let seconds = max(60, end.timeIntervalSince(start))
         return spanFormatter.string(from: seconds) ?? ""
+    }
+
+    /// "14:30" today, "Thu 14:30" within a week, "21 Nov" after that.
+    static func clock(_ date: Date, from now: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDate(date, inSameDayAs: now) {
+            return date.formatted(date: .omitted, time: .shortened)
+        }
+        if date.timeIntervalSince(now) < 6 * 86400 {
+            return date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+        }
+        return date.formatted(.dateTime.day().month(.abbreviated))
     }
 }

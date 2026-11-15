@@ -24,7 +24,7 @@ The Windows notch app and the terminal app stay as they are.
 ## Behaviour
 
 - Tabs: **Home · Music · Usage · Tray** (Music is new, see "UI direction").
-  The notch opens on the last tab used; a file dragged to the notch still switches to Tray.
+  The notch always opens on Home; a file dragged to the notch still switches to Tray, and a `notch/<tab>` link opens its tab.
 - The Usage tab holds limits only.
   Token usage and cost live in a separate report window, and UsageTray's settings become one pane in Settings.
 - The closed notch shows a provider logo and the percentage left only when a limit is at or below 20%, or exhausted.
@@ -56,19 +56,26 @@ The features are the ones above; the reference sets only how they look and move.
 
 ### Tab switcher
 
-- A floating glass pill centred just below the open panel, not inside it.
+- In a row right under the open panel's top band, which stays empty, level with the hardware notch.
+  The tabs are centred, so they sit under the camera on every display and every tab, and the gear is at the row's end.
+  (The first version floated them in a glass pill under the panel; the second put them in the band, either side of the camera.)
 - Icons only, except the active tab, which is a filled capsule with icon and label.
-- A gear at the end of the pill opens Settings.
-- Switching tabs springs the panel to the new tab's size; each tab has its own size instead of one fixed size.
+- The gear opens Settings.
+- Switching tabs springs the panel to the new tab's size; each tab has its own size instead of one fixed size, never narrower than the tab bar needs.
+  The old tab's content slides out and the new one's in, the way the tabs went, with no blur (blurring a whole tab every frame made switching lag).
+- Shift-scrolling over the open notch steps through the tabs: a wheel click is one tab, trackpad scrolling one tab per short stretch, and never two tabs closer together than a switch takes (`NotchTabScroll`).
 
 ### Home
 
-One row of cards, the way the reference's Nook view lays them out:
+One card of rings, one per account, nothing else: what is playing has the Music tab, and a drag onto the notch opens the Tray on its own.
 
-- **Now Playing** card: artwork with the source app's icon in its corner, title, album or artist, and previous / play-pause / next.
-- **Usage gauges**: one tall card per limit worth watching (the lowest few, at most three), filled from the bottom to the percentage left, with the provider logo top-left and the percentage top-right, coloured by level.
-- **Tray** card where the reference has its timer and to-dos: the latest items, draggable, and a count.
-- Clicking a card opens its tab.
+- Each account has two rings round the provider's logo, coloured by level: inside, what is left of its 5-hour limit (its tightest limit when it has none); outside, thinner, its tightest weekly limit.
+  An account with only one of them has one ring.
+- Each ring has a white tick where the fill would end if the limit were used evenly, like the bars' mark in Usage: a fill short of the tick is running out ahead of the window.
+- Under it, the account's short name (`AccountNames`): an email's name part, or the profile it is signed in from when two accounts of one provider share an email (`~/.codex-work` is "work").
+- A weekly limit at or below 5% puts the notch's warning sign on the ring: an orange triangle while some is left, a red octagon once it is gone.
+- Rings keep their place: by provider (Codex, Claude, Grok, Antigravity, Cursor), then by name.
+- Clicking the card opens Usage.
 
 ### Music
 
@@ -82,8 +89,9 @@ Every account and every limit is visible at once: no selection and no scrolling.
 (This replaced the first, Calendar-style layout of an account list beside the selected account's limits.)
 
 - One card per account, with a coloured stripe in the provider's colour, the account name, its plan, and a green **Start** pill for a stopped instance.
-- Every limit in the card on two lines: name, bar with the window-progress marker and what is left; then how much is used, when it resets and the pace.
-- Cards are packed into as few columns as keep the tab short, up to four, and the notch opens to exactly that size (`UsageLayout`).
+- Every limit in the card on three lines, as the Windows app shows it: name, the countdown to its reset (↻ 4h 38m) and what is left; the bar with the window-progress marker; then how much is used, the reset's clock time and the pace.
+- Core's extras (credits, banked resets, the billing period) under the limits.
+- A provider's cards stay together in one column, in the same order as Home's rings; the groups are packed into as few columns as keep the tab short, up to four, and the notch opens to exactly that size (`UsageLayout`).
 - Header: when the last refresh ran and when the next is due, plus Refresh.
 
 ### Tray

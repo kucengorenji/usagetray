@@ -71,25 +71,124 @@ final class UsageSummaryTests: XCTestCase {
         XCTAssertNil(NotchActivity.choose(warning: nil, isMediaLive: false, trayCount: 0))
     }
 
+    func testEveryWarningAccountIsListedTightestFirst() throws {
+        let accounts = [
+            account("a", windows: [window("Weekly", kind: .weekly, left: 4)]),
+            account("b", windows: [window("Weekly", kind: .weekly, left: 0)]),
+            account("c", windows: [window("Weekly", kind: .weekly, left: 60)])
+        ]
+        let warning = try XCTUnwrap(UsageWarning(accounts: accounts))
+        XCTAssertEqual(warning.alerts.map(\.id), ["b", "a"])
+        XCTAssertEqual(warning.alerts.map(\.level), [.exhausted, .low])
+    }
+
     // MARK: - Gauges
 
-    func testGaugesAreTheTightestLimitsLowestFirst() {
+    func testAGaugeShowsTheFiveHourLimit() {
+        let gauges = UsageGauge.gauges(in: [
+            account("a", windows: [window("5-hour", left: 80), window("Weekly", kind: .weekly, left: 40)])
+        ])
+        XCTAssertEqual(gauges.first?.window, "5-hour")
+        XCTAssertEqual(gauges.first?.percentLeft, 80)
+    }
+
+    func testWithoutAFiveHourLimitAGaugeShowsTheTightest() {
+        let gauges = UsageGauge.gauges(in: [
+            account("a", windows: [window("Weekly", kind: .weekly, left: 70), window("Monthly", kind: .monthly, left: 30)])
+        ])
+        XCTAssertEqual(gauges.first?.window, "Monthly")
+    }
+
+    func testAGaugeHasTheFiveHourLimitInsideAndTheWeeklyOutside() throws {
+        let gauge = try XCTUnwrap(UsageGauge.gauges(in: [
+            account("a", windows: [
+                window("5-hour", left: 80),
+                window("Weekly", kind: .weekly, left: 60),
+                window("Weekly · Opus", kind: .weeklyScoped, left: 40)
+            ])
+        ]).first)
+        XCTAssertEqual(gauge.inner.window, "5-hour")
+        XCTAssertEqual(gauge.outer?.window, "Weekly · Opus")
+        XCTAssertEqual(gauge.outer?.percentLeft, 40)
+    }
+
+    func testAWeeklyOnlyAccountHasOneRing() throws {
+        let gauge = try XCTUnwrap(UsageGauge.gauges(in: [account("a", windows: [window("Weekly", kind: .weekly, left: 50)])]).first)
+        XCTAssertEqual(gauge.inner.window, "Weekly")
+        XCTAssertNil(gauge.outer)
+    }
+
+    func testAPaceMarkSitsWhereEvenUseWouldBe() {
+        var limit = window("5-hour", left: 70)
+        limit.elapsedPercent = 25
+        XCTAssertEqual(UsageGauge.Ring(limit).expectedFraction, 0.75)
+        XCTAssertNil(UsageGauge.Ring(window("5-hour", left: 70)).expectedFraction)
+    }
+
+    func testGaugesKeepTheirPlaceByProviderThenName() {
         let accounts = [
-            account("a", windows: [window("5h", left: 80), window("Weekly", left: 40)]),
-            account("b", windows: [window("5h", left: 10)]),
-            account("c", windows: [window("Weekly", left: 95)]),
-            account("d", windows: [window("5h", left: 60)]),
+            account("z@x.com", provider: .grok, windows: [window("Weekly", kind: .weekly, left: 10)]),
+            account("b@x.com", provider: .claude, windows: [window("5-hour", left: 90)]),
+            account("a@x.com", provider: .claude, windows: [window("5-hour", left: 95)]),
+            account("c@x.com", provider: .codex, windows: [window("5-hour", left: 99)]),
             account("e", windows: [])
         ]
-        let gauges = UsageGauge.lowest(in: accounts, limit: 3)
-        XCTAssertEqual(gauges.map(\.id), ["b", "a", "d"])
-        XCTAssertEqual(gauges[1].window, "Weekly", "an account shows its tightest limit")
-        XCTAssertEqual(gauges[1].percentLeft, 40)
+        XCTAssertEqual(UsageGauge.gauges(in: accounts).map(\.id), ["c@x.com", "a@x.com", "b@x.com", "z@x.com"])
+    }
+
+    func testAGaugeCarriesItsWeeklyWarning() {
+        let gauges = UsageGauge.gauges(in: [
+            account("a", windows: [window("5-hour", left: 97), window("Weekly", kind: .weekly, left: 0)])
+        ])
+        XCTAssertEqual(gauges.first?.alert, .exhausted)
     }
 
     func testGaugesClampOutOfRangeReadings() {
-        let gauges = UsageGauge.lowest(in: [account("a", windows: [window("5h", left: -5)])])
+        let gauges = UsageGauge.gauges(in: [account("a", windows: [window("5h", left: -5)])])
         XCTAssertEqual(gauges.first?.percentLeft, 0)
+    }
+
+    // MARK: - Names
+
+    func testAnEmailIsShortenedToItsName() {
+        let one = account("me@example.com", windows: [])
+        XCTAssertEqual(AccountNames([one]).short(one), "me")
+        XCTAssertEqual(AccountNames([one]).title(one), "me@example.com")
+    }
+
+    func testAccountsSharingAnEmailAreNamedAfterTheirProfiles() {
+        let plain = account("k1", title: "me@example.com", subtitle: "Team · workspace k1", instances: [cli("codex-cli:/Users/me/.codex")])
+        let work = account("k2", title: "me@example.com", subtitle: "Team · workspace k2", instances: [cli("codex-cli:/Users/me/.codex-work")])
+        let names = AccountNames([plain, work])
+
+        XCTAssertEqual(names.short(plain), "codex")
+        XCTAssertEqual(names.short(work), "work")
+        XCTAssertEqual(names.title(work), "work")
+        XCTAssertEqual(names.subtitle(work), "me@example.com · Team")
+    }
+
+    func testAProfileBothShareDoesNotNameEither() {
+        let shared = cli("codex-cli:/Users/me/.codex")
+        let first = account("k1", title: "me@example.com", subtitle: "Team · workspace k1", instances: [shared])
+        let second = account("k2", title: "me@example.com", subtitle: "Team · workspace k2", instances: [shared, cli("codex-cli:/Users/me/.codex-work")])
+        let names = AccountNames([first, second])
+
+        XCTAssertEqual(names.short(first), "workspace k1")
+        XCTAssertEqual(names.short(second), "work")
+    }
+
+    func testDifferentProvidersMayShareAnEmail() {
+        let codex = account("k1", title: "me@example.com", instances: [cli("codex-cli:/Users/me/.codex")])
+        let claude = account("k2", provider: .claude, title: "me@example.com", instances: [cli("claude-cli:/Users/me/.claude")])
+        let names = AccountNames([codex, claude])
+
+        XCTAssertNil(names.profile(codex))
+        XCTAssertNil(names.profile(claude))
+    }
+
+    func testASubtitleDropsWhatRepeatsTheTitle() {
+        let one = account("me@example.com", subtitle: "Pro · me@example.com's Organization", windows: [])
+        XCTAssertEqual(AccountNames([one]).subtitle(one), "Pro")
     }
 
     // MARK: - Redraws
@@ -109,7 +208,11 @@ final class UsageSummaryTests: XCTestCase {
     }
 
     private func warning(_ left: Double) -> UsageWarning {
-        UsageWarning(provider: .claude, account: "Personal", window: "Weekly", percentLeft: left)
+        UsageWarning(alerts: [UsageAlert(id: "p", provider: .claude, account: "Personal", window: "Weekly", percentLeft: left)])!
+    }
+
+    private func cli(_ id: String) -> Instance {
+        Instance(id: id, label: "CLI", kind: .cli, known: true, running: true, canStart: false, problem: nil)
     }
 
     private func window(_ label: String, kind: WindowKind = .fiveHour, left: Double) -> LimitWindow {
@@ -126,16 +229,23 @@ final class UsageSummaryTests: XCTestCase {
         )
     }
 
-    private func account(_ key: String, windows: [LimitWindow]) -> Account {
+    private func account(
+        _ key: String,
+        provider: Provider = .codex,
+        title: String? = nil,
+        subtitle: String? = nil,
+        instances: [Instance] = [],
+        windows: [LimitWindow] = []
+    ) -> Account {
         Account(
             key: key,
-            provider: .codex,
-            title: key.uppercased(),
-            subtitle: nil,
+            provider: provider,
+            title: title ?? (key.contains("@") ? key : key.uppercased()),
+            subtitle: subtitle,
             freshness: .fresh,
             observedAt: Date(timeIntervalSince1970: 0),
             live: true,
-            instances: [],
+            instances: instances,
             windows: windows,
             extras: [],
             note: nil,

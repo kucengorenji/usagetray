@@ -498,16 +498,6 @@
         }
       }
     },
-    "At this pace, runs out in %@": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dengan laju ini, habis dalam %@"
-          }
-        }
-      }
-    },
     "Automation": {
       "localizations": {
         "id": {
@@ -1272,6 +1262,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tidak ada limit yang dilaporkan"
+          }
+        }
+      }
+    },
+    "Reset since last check": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sudah reset sejak dicek terakhir"
+          }
+        }
+      }
+    },
+    "Resets %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset %@"
+          }
+        }
+      }
+    },
+    "Runs out %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Habis %@"
           }
         }
       }
@@ -2920,16 +2940,6 @@
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
     },
-    "Resets in %@": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reset dalam %@"
-          }
-        }
-      }
-    },
     "Resize Image": {
       "localizations": {
         "id": {
@@ -3874,6 +3884,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "“%@” terlalu lama dan dihentikan"
+          }
+        }
+      }
+    },
+    "↻ reset": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "↻ reset"
           }
         }
       }

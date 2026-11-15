@@ -12,7 +12,6 @@ nonisolated enum NotchPreferences {
         static let opensOnHover = "notch.opensOnHover"
         static let gesturesEnabled = "notch.gestures"
         static let hapticsEnabled = "notch.haptics"
-        static let lastTab = "notch.lastTab"
         static let hidesInFullscreen = "notch.hidesInFullscreen"
         static let mediaEnabled = "notch.media"
         static let prefersYouTubeMusic = "notch.prefersYouTubeMusic"
@@ -76,11 +75,6 @@ nonisolated enum NotchPreferences {
     static var appearance: NotchAppearance {
         get { defaults.string(forKey: Key.appearance).flatMap(NotchAppearance.init(rawValue:)) ?? .liquidGlass }
         set { defaults.set(newValue.rawValue, forKey: Key.appearance) }
-    }
-
-    static var lastTab: NotchTab {
-        get { defaults.string(forKey: Key.lastTab).flatMap(NotchTab.init(rawValue:)) ?? .home }
-        set { defaults.set(newValue.rawValue, forKey: Key.lastTab) }
     }
 }
 
