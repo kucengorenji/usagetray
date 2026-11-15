@@ -39,38 +39,71 @@ final class NotchSwipeTests: XCTestCase {
 final class NotchTabScrollTests: XCTestCase {
     func testAWheelClickIsOneTabEachWay() {
         var scroll = NotchTabScroll()
-        XCTAssertEqual(scroll.add(delta: -1, isPrecise: false, now: 10), 1)
-        XCTAssertEqual(scroll.add(delta: 1, isPrecise: false, now: 11), -1)
+        XCTAssertEqual(scroll.add(dy: -1, isPrecise: false, now: 10), 1)
+        XCTAssertEqual(scroll.add(dy: 1, isPrecise: false, now: 11), -1)
     }
 
     func testAFastSpinIsNotSeveralTabs() {
         var scroll = NotchTabScroll()
-        XCTAssertEqual(scroll.add(delta: -1, isPrecise: false, now: 10), 1)
-        XCTAssertNil(scroll.add(delta: -1, isPrecise: false, now: 10.05))
-        XCTAssertEqual(scroll.add(delta: -1, isPrecise: false, now: 10.3), 1)
+        XCTAssertEqual(scroll.add(dy: -1, isPrecise: false, now: 10), 1)
+        XCTAssertNil(scroll.add(dy: -1, isPrecise: false, now: 10.05))
+        XCTAssertEqual(scroll.add(dy: -1, isPrecise: false, now: 10.3), 1)
     }
 
     func testTrackpadScrollingAddsUp() {
         var scroll = NotchTabScroll()
-        XCTAssertNil(scroll.add(delta: -15, isPrecise: true, now: 10))
-        XCTAssertNil(scroll.add(delta: -15, isPrecise: true, now: 10.01))
-        XCTAssertEqual(scroll.add(delta: -15, isPrecise: true, now: 10.02), 1)
-        XCTAssertNil(scroll.add(delta: -15, isPrecise: true, now: 10.3))
+        XCTAssertNil(scroll.add(dy: -15, isPrecise: true, now: 10))
+        XCTAssertNil(scroll.add(dy: -15, isPrecise: true, now: 10.01))
+        XCTAssertEqual(scroll.add(dy: -15, isPrecise: true, now: 10.02), 1)
+        XCTAssertNil(scroll.add(dy: -15, isPrecise: true, now: 10.3))
     }
 
     func testTurningBackStartsOver() {
         var scroll = NotchTabScroll()
-        XCTAssertNil(scroll.add(delta: -30, isPrecise: true, now: 10))
-        XCTAssertNil(scroll.add(delta: 30, isPrecise: true, now: 10.01))
-        XCTAssertEqual(scroll.add(delta: 15, isPrecise: true, now: 10.02), -1)
+        XCTAssertNil(scroll.add(dy: -30, isPrecise: true, now: 10))
+        XCTAssertNil(scroll.add(dy: 30, isPrecise: true, now: 10.01))
+        XCTAssertEqual(scroll.add(dy: 15, isPrecise: true, now: 10.02), -1)
     }
 
     func testALongSwipeCannotOutrunTheSwitch() {
         var scroll = NotchTabScroll()
-        XCTAssertEqual(scroll.add(delta: -40, isPrecise: true, now: 10), 1)
+        XCTAssertEqual(scroll.add(dy: -40, isPrecise: true, now: 10), 1)
         // Enough for another tab, but too soon: spent, not saved up.
-        XCTAssertNil(scroll.add(delta: -40, isPrecise: true, now: 10.1))
-        XCTAssertNil(scroll.add(delta: -20, isPrecise: true, now: 10.3))
-        XCTAssertEqual(scroll.add(delta: -20, isPrecise: true, now: 10.31), 1)
+        XCTAssertNil(scroll.add(dy: -40, isPrecise: true, now: 10.1))
+        XCTAssertNil(scroll.add(dy: -20, isPrecise: true, now: 10.3))
+        XCTAssertEqual(scroll.add(dy: -20, isPrecise: true, now: 10.31), 1)
+    }
+
+    func testAWheelBouncingBackIsNotATab() {
+        var scroll = NotchTabScroll()
+        XCTAssertEqual(scroll.add(dy: -1, isPrecise: false, now: 10), 1)
+        XCTAssertEqual(scroll.add(dy: -1, isPrecise: false, now: 10.25), 1)
+        XCTAssertNil(scroll.add(dy: 1, isPrecise: false, now: 10.5), "the wheel settling")
+        XCTAssertEqual(scroll.add(dy: 1, isPrecise: false, now: 11), -1)
+    }
+
+    func testAGestureKeepsTheDirectionItStepped() {
+        var scroll = NotchTabScroll()
+        XCTAssertEqual(scroll.add(dy: -40, isPrecise: true, now: 10), 1)
+        XCTAssertNil(scroll.add(dy: 40, isPrecise: true, now: 11), "fingers drifting back as they lift")
+        scroll.reset()
+        XCTAssertEqual(scroll.add(dy: 40, isPrecise: true, now: 11.1), -1)
+    }
+
+    func testAGestureKeepsItsAxis() {
+        var scroll = NotchTabScroll()
+        XCTAssertNil(scroll.add(dx: 0, dy: -20, isPrecise: true, now: 10))
+        // Drifting sideways, the other way, doesn't count against it.
+        XCTAssertNil(scroll.add(dx: 30, dy: -5, isPrecise: true, now: 10.01))
+        XCTAssertEqual(scroll.add(dx: 30, dy: -11, isPrecise: true, now: 10.02), 1)
+    }
+
+    func testASidewaysSwipeIgnoresUpAndDown() {
+        var swipe = NotchTabScroll(sidewaysOnly: true)
+        XCTAssertNil(swipe.add(dx: 2, dy: -40, isPrecise: true, now: 10), "up and down opens and closes the notch")
+        XCTAssertNil(swipe.add(dx: -40, dy: 0, isPrecise: true, now: 10.01), "still the same, vertical, gesture")
+        swipe.reset()
+        XCTAssertEqual(swipe.add(dx: -40, dy: 3, isPrecise: true, now: 10.5), 1, "fingers left: the next tab")
+        XCTAssertNil(swipe.add(dy: -1, isPrecise: false, now: 12), "a wheel isn't a swipe")
     }
 }

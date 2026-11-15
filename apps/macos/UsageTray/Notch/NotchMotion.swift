@@ -1,35 +1,38 @@
 import SwiftUI
 
 extension Motion {
-    // The notch's springs, from Alcove's (`design.md` §13.1). Each move has
-    // its own: a hover is bouncy, growing is near critical, and shrinking
-    // keeps a little spring so it lands rather than stops.
+    // The notch's springs, after Alcove's (`design.md` §13.1), with less
+    // bounce: every change of size is a big shape moving, and Alcove's
+    // wobble read as jitter here. Each move has its own: a hover swells with
+    // a hint of spring, growing is near critical, and shrinking keeps just
+    // enough spring to land rather than stop.
 
     /// The notch opening into its panel, and switching tabs. A little
     /// slower than layout, because it is the biggest thing that moves.
     static var notch: Animation? {
-        isReduced ? nil : .spring(response: 0.42, dampingFraction: 0.8)
+        isReduced ? nil : .spring(response: 0.46, dampingFraction: 0.86)
     }
 
-    /// One tab giving way to another: quicker than opening, and settled
-    /// before the next shift-scroll step (`NotchTabScroll.pause`) lands.
+    /// One tab giving way to another, and the shape following it: a little
+    /// quicker than opening, no overshoot to speak of, so a resize between
+    /// a small tab and a big one glides rather than snaps.
     static var notchTab: Animation? {
-        isReduced ? nil : .spring(response: 0.3, dampingFraction: 0.88)
+        isReduced ? nil : .spring(response: 0.38, dampingFraction: 0.9)
     }
 
     /// Going back into the hardware: no wobble at the camera.
     static var notchClose: Animation? {
-        isReduced ? nil : .spring(response: 0.38, dampingFraction: 0.88)
+        isReduced ? nil : .spring(response: 0.4, dampingFraction: 0.92)
     }
 
-    /// An empty notch swelling under the pointer (Alcove: 250 / 14).
+    /// An empty notch swelling under the pointer.
     static var notchHover: Animation? {
-        isReduced ? nil : .spring(response: 0.4, dampingFraction: 0.45)
+        isReduced ? nil : .spring(response: 0.36, dampingFraction: 0.68)
     }
 
-    /// And settling when the pointer leaves (200 / 20).
+    /// And settling when the pointer leaves.
     static var notchUnhover: Animation? {
-        isReduced ? nil : .spring(response: 0.44, dampingFraction: 0.71)
+        isReduced ? nil : .spring(response: 0.4, dampingFraction: 0.85)
     }
 
     /// The squash under a press, and back. Quicker than Alcove's (160 / 18,
@@ -39,23 +42,22 @@ extension Motion {
         isReduced ? nil : .spring(response: 0.3, dampingFraction: 0.71)
     }
 
-    /// A QuickPeek dropping open (250 / 21) and folding back (250 / 25).
+    /// A QuickPeek dropping open and folding back.
     static var notchQuickPeek: Animation? {
-        isReduced ? nil : .spring(response: 0.4, dampingFraction: 0.66)
+        isReduced ? nil : .spring(response: 0.4, dampingFraction: 0.78)
     }
 
     static var notchQuickPeekOut: Animation? {
-        isReduced ? nil : .spring(response: 0.4, dampingFraction: 0.79)
+        isReduced ? nil : .spring(response: 0.4, dampingFraction: 0.88)
     }
 
-    /// The closed notch widening for live content (150 / 20) and narrowing
-    /// back (175 / 17.5).
+    /// The closed notch widening for live content and narrowing back.
     static var notchActivityGrow: Animation? {
-        isReduced ? nil : .spring(response: 0.51, dampingFraction: 0.82)
+        isReduced ? nil : .spring(response: 0.5, dampingFraction: 0.86)
     }
 
     static var notchActivityShrink: Animation? {
-        isReduced ? nil : .spring(response: 0.47, dampingFraction: 0.66)
+        isReduced ? nil : .spring(response: 0.45, dampingFraction: 0.86)
     }
 
     /// The spring for one change of phase. `hasActivity` tells a QuickPeek

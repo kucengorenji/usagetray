@@ -118,11 +118,30 @@ final class UsageSummaryTests: XCTestCase {
         XCTAssertNil(gauge.outer)
     }
 
-    func testAPaceMarkSitsWhereEvenUseWouldBe() {
-        var limit = window("5-hour", left: 70)
-        limit.elapsedPercent = 25
-        XCTAssertEqual(UsageGauge.Ring(limit).expectedFraction, 0.75)
-        XCTAssertNil(UsageGauge.Ring(window("5-hour", left: 70)).expectedFraction)
+    func testASeenWarningStaysSeenUntilSomethingNewWarns() throws {
+        let low = try XCTUnwrap(UsageWarning(accounts: [account("a", windows: [window("Weekly", kind: .weekly, left: 4)])]))
+        let seen = low.keys
+        XCTAssertTrue(low.isCovered(by: seen))
+        let lower = try XCTUnwrap(UsageWarning(accounts: [account("a", windows: [window("Weekly", kind: .weekly, left: 2)])]))
+        XCTAssertTrue(lower.isCovered(by: seen), "a little lower is the same warning")
+        let out = try XCTUnwrap(UsageWarning(accounts: [account("a", windows: [window("Weekly", kind: .weekly, left: 0)])]))
+        XCTAssertFalse(out.isCovered(by: seen), "used up is new")
+        let another = try XCTUnwrap(UsageWarning(accounts: [
+            account("a", windows: [window("Weekly", kind: .weekly, left: 4)]),
+            account("b", windows: [window("Weekly", kind: .weekly, left: 3)])
+        ]))
+        XCTAssertFalse(another.isCovered(by: seen), "another account is new")
+    }
+
+    func testARedWeeklyLimitTurnsTheFiveHourRingRed() throws {
+        let red = try XCTUnwrap(UsageGauge.gauges(in: [
+            account("a", windows: [window("5-hour", left: 90), window("Weekly", kind: .weekly, left: 10)])
+        ]).first)
+        XCTAssertEqual(red.level, .critical)
+        let yellow = try XCTUnwrap(UsageGauge.gauges(in: [
+            account("a", windows: [window("5-hour", left: 90), window("Weekly", kind: .weekly, left: 30)])
+        ]).first)
+        XCTAssertEqual(yellow.level, .plenty, "only red carries over")
     }
 
     func testGaugesKeepTheirPlaceByProviderThenName() {

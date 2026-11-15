@@ -116,11 +116,9 @@ final class NotchWindowController {
     private let hostingView: DragReportingHostingView<NotchRootView>
     /// The last place a drag from outside was seen over the panel.
     private var lastDragPoint: CGPoint?
-    private var swipe = NotchSwipeTracker()
-    /// Left and right over the player, for skipping tracks.
-    private var skipSwipe = NotchSwipeTracker()
-    /// Shift-scrolling through the tabs.
-    private var tabScroll = NotchTabScroll()
+    private lazy var scrollRouter = NotchScrollRouter(model: model, panel: panel, sensorWindow: sensorWindow)
+    /// Called when this notch opens fully.
+    var onOpen: (() -> Void)?
 
     init(model: NotchModel) {
         self.model = model
@@ -261,6 +259,7 @@ final class NotchWindowController {
     // MARK: - Phases
 
     private func phaseChanged(from: NotchPhase, to: NotchPhase) {
+        if to == .open { onOpen?() }
         switch to {
         case .closed:
             panel.ignoresMouseEvents = true
@@ -347,91 +346,9 @@ final class NotchWindowController {
         model.send(.released(inside: model.contains(location)))
     }
 
-    /// A two-finger swipe down over the closed notch opens it; up over the
-    /// open notch's top band or its tab bar closes it. Lower down, scrolling is the Tray's.
-    /// Shift and scroll anywhere over the open notch steps through the tabs.
-    /// Returns whether the event was used up here.
+    /// Every scroll over the panel or the sensor (`NotchScrollRouter`).
     func scrolled(_ event: NSEvent) -> Bool {
-        if stepTabIfShiftScrolled(event) { return true }
-        guard event.hasPreciseScrollingDeltas else { return false }
-        skipIfSwipedSideways(event)
-        let location = NSEvent.mouseLocation
-        let overSensor = event.window === sensorWindow
-        let overHeader = event.window === panel
-            && location.y >= model.placement.screenFrame.maxY - model.headerHeight - NotchModel.tabBarHeight
-            && model.shapeFrame.contains(location)
-        guard overSensor || overHeader else { return false }
-
-        if event.phase == .began {
-            swipe.begin()
-        }
-        let delta = NotchSwipeTracker.fingerDownDelta(
-            scrollingDeltaY: event.scrollingDeltaY,
-            isDirectionInverted: event.isDirectionInvertedFromDevice
-        )
-        switch swipe.add(fingerDownDelta: delta) {
-        case .down: model.send(.swipedDown)
-        case .up: model.send(.swipedUp)
-        case nil: break
-        }
-        return false
-    }
-
-    /// One tab per wheel click; on a trackpad, one per stretch of scrolling
-    /// (`NotchTabScroll`). Either direction of the wheel, or of the
-    /// sideways scroll Shift turns it into, counts.
-    private func stepTabIfShiftScrolled(_ event: NSEvent) -> Bool {
-        guard event.modifierFlags.contains(.shift), model.phase == .open, event.window === panel,
-              model.contains(NSEvent.mouseLocation)
-        else {
-            tabScroll.reset()
-            return false
-        }
-        if event.phase == .began || event.phase == .mayBegin {
-            tabScroll.reset()
-        }
-        // The glide after the fingers lift isn't more scrolling.
-        guard event.momentumPhase.isEmpty else { return true }
-        let raw = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) ? event.scrollingDeltaX : event.scrollingDeltaY
-        // As the hand moved, whatever natural scrolling says: the wheel
-        // turning down, or fingers moving down, is the next tab.
-        let delta = event.isDirectionInvertedFromDevice ? -raw : raw
-        if let step = tabScroll.add(delta: delta, isPrecise: event.hasPreciseScrollingDeltas) {
-            let tabs = NotchTab.allCases
-            let index = tabs.firstIndex(of: model.state.tab) ?? 0
-            let next = tabs[(index + step + tabs.count) % tabs.count]
-            withAnimation(Motion.notchTab) { model.send(.tabSelected(next)) }
-            if model.behaviour.hapticsEnabled {
-                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-            }
-        }
-        return true
-    }
-
-    /// Two fingers left skips to the next track, right goes back (D18).
-    /// Only on the Music tab, over the open notch's body, and only for a
-    /// gesture that is mostly sideways.
-    private func skipIfSwipedSideways(_ event: NSEvent) {
-        guard model.behaviour.gesturesEnabled, model.phase == .open, !event.modifierFlags.contains(.shift),
-              model.state.tab == .music,
-              model.media.nowPlaying != nil, event.window === panel,
-              model.shapeFrame.contains(NSEvent.mouseLocation)
-        else {
-            return
-        }
-        if event.phase == .began {
-            skipSwipe.begin()
-        }
-        guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return }
-        let rightward = NotchSwipeTracker.fingerDownDelta(
-            scrollingDeltaY: event.scrollingDeltaX,
-            isDirectionInverted: event.isDirectionInvertedFromDevice
-        )
-        switch skipSwipe.add(fingerDownDelta: rightward) {
-        case .down: model.media.previous()
-        case .up: model.media.next()
-        case nil: break
-        }
+        scrollRouter.scrolled(event)
     }
 
     // MARK: - Menu

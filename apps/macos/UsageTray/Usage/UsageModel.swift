@@ -18,6 +18,10 @@ final class UsageModel {
     private(set) var failure: String?
     /// Accounts the user pressed Start on, until the refresh after it lands.
     private(set) var starting: Set<String> = []
+    /// The alerts that were up when the notch last opened
+    /// (`UsageWarning.keys`): seen, so the closed notch stops showing them.
+    /// One that goes away and comes back, or gets worse, is new again.
+    private(set) var seenAlerts: Set<String> = []
 
     /// Called after every state that changed something, for the parts of the
     /// app outside SwiftUI (the menu bar title, the closed notch).
@@ -52,6 +56,7 @@ final class UsageModel {
         if let state, state.isSameContent(as: new) { return }
         state = new
         failure = nil
+        seenAlerts.formIntersection(warning?.keys ?? [])
         onChange?()
     }
 
@@ -69,6 +74,19 @@ final class UsageModel {
 
     var warning: UsageWarning? {
         UsageWarning(accounts: state?.accounts ?? [], names: names)
+    }
+
+    /// The warning, unless the notch has been opened since all of it came
+    /// up: what the closed notch shows.
+    var unseenWarning: UsageWarning? {
+        guard let warning, !warning.isCovered(by: seenAlerts) else { return nil }
+        return warning
+    }
+
+    /// The notch was opened: whatever is warning now has been seen.
+    func markWarningSeen() {
+        guard let warning, !warning.isCovered(by: seenAlerts) else { return }
+        seenAlerts.formUnion(warning.keys)
     }
 
     var gauges: [UsageGauge] {

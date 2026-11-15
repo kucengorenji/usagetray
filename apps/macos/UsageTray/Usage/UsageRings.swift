@@ -1,8 +1,7 @@
 import SwiftUI
 
 /// One account on the Home tab: its 5-hour limit as the inner ring and its
-/// weekly limit as the outer one, around the provider's logo, each with a
-/// mark where steady use would have it by now. Under them, how much of the
+/// weekly limit as the outer one, around the provider's logo. Under them, how much of the
 /// 5-hour limit is left and whose; on them, the notch's warning sign while
 /// the weekly limit is nearly gone.
 struct UsageRingCell: View {
@@ -59,7 +58,7 @@ private struct UsageGaugeRings: View {
         if let outer = gauge.outer {
             ZStack {
                 UsageRing(ring: outer, lineWidth: Self.outerWidth)
-                UsageRing(ring: gauge.inner, lineWidth: Self.innerWidth)
+                UsageRing(fraction: gauge.inner.percentLeft / 100, colour: gauge.level.colour, lineWidth: Self.innerWidth)
                     .padding(Self.outerWidth + Self.gap)
             }
         } else {
@@ -93,29 +92,21 @@ extension UsageAlertLevel {
 }
 
 /// What is left, as a ring filled clockwise from the top over a dim track,
-/// with a soft glow in its colour, and a tick across it where the fill would
-/// end if the limit were used evenly: a fill that stops short of the tick is
-/// running out faster than the window (the bars' mark in the Usage tab).
+/// with a soft glow in its colour: green with plenty left, yellow as it gets
+/// low, red when it is nearly or fully used up (`UsageLevel`).
 struct UsageRing: View {
     let fraction: Double
-    let expected: Double?
     let colour: Color
     var lineWidth: CGFloat = 5
 
-    init(fraction: Double, expected: Double? = nil, colour: Color, lineWidth: CGFloat = 5) {
+    init(fraction: Double, colour: Color, lineWidth: CGFloat = 5) {
         self.fraction = fraction
-        self.expected = expected
         self.colour = colour
         self.lineWidth = lineWidth
     }
 
     init(ring: UsageGauge.Ring, lineWidth: CGFloat) {
-        self.init(
-            fraction: ring.percentLeft / 100,
-            expected: ring.expectedFraction,
-            colour: UsageLevel(left: ring.percentLeft).colour,
-            lineWidth: lineWidth
-        )
+        self.init(fraction: ring.percentLeft / 100, colour: UsageLevel(left: ring.percentLeft).colour, lineWidth: lineWidth)
     }
 
     var body: some View {
@@ -131,33 +122,8 @@ struct UsageRing: View {
                 )
                 .rotationEffect(.degrees(-90))
                 .shadow(color: colour.opacity(0.45), radius: 4)
-            if let expected {
-                UsagePaceTick(fraction: max(0, min(1, expected)), lineWidth: lineWidth)
-            }
         }
         .padding(lineWidth / 2)
         .animation(Motion.smooth, value: clamped)
-        .animation(Motion.smooth, value: expected)
-    }
-}
-
-/// A short white bar across a ring's stroke, `fraction` of the way round
-/// clockwise from the top.
-private struct UsagePaceTick: View {
-    let fraction: Double
-    let lineWidth: CGFloat
-
-    var body: some View {
-        GeometryReader { proxy in
-            let radius = min(proxy.size.width, proxy.size.height) / 2
-            Capsule()
-                .fill(.white.opacity(0.9))
-                .frame(width: 1.5, height: lineWidth + 3)
-                .shadow(color: .black.opacity(0.5), radius: 1)
-                .offset(y: -radius)
-                .frame(width: proxy.size.width, height: proxy.size.height)
-                .rotationEffect(.degrees(360 * fraction))
-        }
-        .allowsHitTesting(false)
     }
 }
