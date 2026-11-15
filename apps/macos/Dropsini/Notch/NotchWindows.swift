@@ -325,7 +325,8 @@ final class NotchWindowController {
             model.dragEnded()
             updatePointer(at: NSEvent.mouseLocation)
         }
-        hostingView.onDragEnded = { [weak self] _ in
+        hostingView.onDragEnded = { [weak self] operation in
+            self?.model.tray.finishDragOut(operation: operation)
             // A drag out of the Tray is over; where the pointer ended up
             // decides whether the notch stays.
             ShelfItemDrag.origin = nil
