@@ -796,3 +796,53 @@ press toggled YouTube Music and left the YouTube tab alone. Seeking stays
 MediaRemote-only, so the scrubber is read-only while YouTube Music is
 controlled through its buttons. `MediaPriority` holds the rule and its
 tests.
+
+## 13. Alcove as the style reference
+
+[Alcove](https://tryalcove.com/) is the reference for how the notch *moves and feels*; `docs/merge-plan.md` ("UI direction") still decides what is in it.
+Nothing of Alcove's name, branding or assets is used.
+Its site has no screenshots, but its hero is a working web replica of the notch, and that code carries the real numbers.
+They were read from it in November 2026 (site v1.7), together with the public changelog.
+
+### 13.1 What Alcove does, measured
+
+- **Closed:** 112×40 pt at the replica's scale, every corner a squircle (continuous curve, smoothing 0.65) of radius 12, so the bottom radius is 0.3 of the height.
+  The top is flat and flush with the screen edge.
+- **Hover:** the whole notch scales to 1.075 from its top edge on a bouncy spring (stiffness 250, damping 14: response ≈ 0.40 s, damping fraction ≈ 0.44), the radius goes 12 → 13, and a soft shadow appears (y 2, blur 16, 25%).
+  Leaving uses a calmer spring (200 / 20, fraction ≈ 0.71).
+- **Press:** the notch squashes to 0.94 (160 / 18, fraction ≈ 0.71) and springs back on release.
+- **Live activity:** the closed notch widens 112 → 186 pt, about one notch-height of wing on each side (150 / 20, fraction ≈ 0.82); it shrinks back on a springier 175 / 17.5 (fraction ≈ 0.66).
+  Wing content enters from opacity 0, blur 10 and `scaleX` 0 over 0.3 s, and leaves to blur and `scaleX` 0.25 over 0.25 s.
+- **Music, closed:** a 22 pt cover with 6 pt corners on the left, 9 pt from the edge; while paused it shrinks to 0.85 and fades to 60%.
+  On the right, four 2 pt bars 1.5 pt apart, bouncing between 3 and 12 pt on unequal periods (0.95, 1.46, 0.82, 1.24 s), filled with a vertical gradient between two colours of the cover; paused, they flatten to 2 pt.
+  Hovering the bars blurs them and shows play/pause in their place; a click toggles playback.
+- **QuickPeek:** hovering a live activity drops the notch from 40 to 72 pt (top radius 13, bottom 19; spring 250 / 21, fraction ≈ 0.66) and fades in one line under the wings: a note glyph, the title, `∙`, the artist, in 12 pt semibold at 85% grey, scrolling at 30 pt/s with faded edges.
+  It enters from blur 10 and `scaleX` 0.75, 50 ms after the shape starts moving.
+- **Elsewhere:** content arriving scales from 0.8, rises from a third of its height and un-blurs (150 / 14); the changelog adds a "simulated notch" for displays without one (alongside a pill), with reduced width, and later lowered the shadow's opacity.
+
+### 13.2 Where UsageTray differed
+
+1. **Corners.** `NotchShape` drew its bottom corners as quadratic curves, which are neither circular nor continuous; Alcove's are squircles.
+2. **One spring for everything.** Open, close, peek and live activities all used `Motion.notch` (0.38 / 0.82); Alcove uses a bouncy spring for hover, a near-critical one for growing and a springier one for shrinking.
+3. **Peek.** Ours grew 36×8 pt and showed nothing new; Alcove's hover is a small bouncy scale with a shadow, and hovering a live activity is a QuickPeek that says what the activity is.
+4. **No press feedback** on the closed notch.
+5. **Live activity transitions** were plain fades; Alcove blurs and squeezes content in and out.
+6. **Music wings.** Our cover filled the height minus 10 pt and never showed pause; the bars were 2.5 pt wide, a solid accent, and couldn't be used as a play/pause button.
+7. **Open content** switched tabs with opacity and a 0.96 scale; Alcove un-blurs content as it arrives.
+8. **Player.** Elapsed and remaining time sat under the scrubber; the reference player puts them either side of it, on one line, under the title.
+9. **Shadow** under the open notch was 50% black; Alcove's is lighter.
+10. **Displays without a notch** got a 180 pt pill with fully round ends, and the default display mode didn't show a notch on the external display you work on while the built-in one was open but not main.
+
+### 13.3 What changed, and what didn't
+
+Items 1–9 were adopted; each is its own commit on `feat/alcove-polish`, and the springs live in `Motion` next to the other springs.
+The simulated notch (item 10) follows the hardware rather than Alcove's pill: same proportions as the built-in notch, flat top, the hardware's bottom radius (§13.4).
+Not adopted: Alcove's lock screen widgets, HUDs, notifications and notch outlines are features, not style, and UsageTray has no counterpart for them.
+The Liquid Glass / Classic choice stays; Alcove's own glass option is close to our Liquid Glass.
+
+### 13.4 The simulated notch
+
+A display without a notch gets one drawn the way the hardware is: as tall as that display's menu bar, as wide as the built-in notch is for its height (measured from the built-in display when one is attached, otherwise 185 : 32, a 14" MacBook Pro's), with the hardware's bottom corner radius scaled to the height.
+It is black and flush with the top edge, so the only thing telling it apart from a real one is that a screenshot shows it.
+It is the same `NotchPlacement` as a hardware notch with `isHardware == false`: peek, open, drops and live activities go through exactly the same code.
+The default display mode shows the notch on every display with one *and* on the main display (the one with the menu bar), so a Mac docked to an external display, lid open or closed, has a notch where the work is.
