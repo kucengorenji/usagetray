@@ -1,4 +1,4 @@
-// Renders Dropsini's menu bar glyph: the app icon's drop, falling into an
+// Renders UsageTray's menu bar glyph: the app icon's drop, falling into an
 // open tray, as a black-on-clear template (macOS tints it for light, dark
 // and highlighted menu bars).
 //

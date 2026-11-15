@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A macOS agent app (no Dock icon, no main window) that lives in the notch, in the
 spirit of NotchNook: the notch opens into a Tray for files and a Home tab with a
-media player (6.0, `Dropsini/Notch/`, `Dropsini/Media/`). It grew out of a
+media player (6.0, `UsageTray/Notch/`, `UsageTray/Media/`). It grew out of a
 reimplementation of [Dropover](https://dropoverapp.com/)'s shelf — a floating
 card you summon mid-drag (cursor shake or ⌥Space), drop things onto, and drag
 back out — which is still here as an optional mode. macOS 14+, SwiftUI for
@@ -24,14 +24,14 @@ Three docs carry the context, keep them in sync when the relevant thing changes:
 
 ```sh
 ./scripts/create-signing-cert.sh   # ONCE, before the first build — see Signing below
-./build.sh                          # usagetray-core (Rust) + xcodegen (if needed) + xcodebuild Release + staged signed .app at build/Dropsini.app
+./build.sh                          # usagetray-core (Rust) + xcodegen (if needed) + xcodebuild Release + staged signed .app at build/UsageTray.app
 SKIP_CORE=1 ./build.sh              # the same, without rebuilding the Rust core
-open build/Dropsini.app --args --demo   # usage from core's demo data, nothing probed
-open -a "$PWD/build/Dropsini.app" dropsini://notch/usage   # open the notch on a tab (home, music, usage, tray)
-open build/Dropsini.app
+open build/UsageTray.app --args --demo   # usage from core's demo data, nothing probed
+open -a "$PWD/build/UsageTray.app" dropsini://notch/usage   # open the notch on a tab (home, music, usage, tray)
+open build/UsageTray.app
 
 xcodegen generate                   # regenerate the (gitignored) .xcodeproj — required after add/remove/rename of any source file
-xcodebuild -project Dropsini.xcodeproj -scheme Dropsini -configuration Debug test   # all tests
+xcodebuild -project UsageTray.xcodeproj -scheme UsageTray -configuration Debug test   # all tests
 
 swiftlint lint
 swiftformat --lint .                # drop --lint to apply
@@ -39,8 +39,8 @@ swiftformat --lint .                # drop --lint to apply
 
 Run a single test:
 ```sh
-xcodebuild -project Dropsini.xcodeproj -scheme Dropsini -configuration Debug \
-  test -only-testing:DropsiniTests/ShakeGestureRecognizerTests/testCooldownPreventsImmediateRetrigger
+xcodebuild -project UsageTray.xcodeproj -scheme UsageTray -configuration Debug \
+  test -only-testing:UsageTrayTests/ShakeGestureRecognizerTests/testCooldownPreventsImmediateRetrigger
 ```
 
 `build.sh` does NOT run `xcodegen generate` on every run (only if the project is
@@ -59,7 +59,7 @@ leaving the shake gesture dead while System Settings still shows the switches on
 which **both** `build.sh` and Xcode-started builds read — so the two produce the
 same identity. The identity is resolved *before* `xcodebuild` runs, and the
 staged copy is re-signed afterward, so both the DerivedData product and
-`build/Dropsini.app` end up with the same identity and entitlements.
+`build/UsageTray.app` end up with the same identity and entitlements.
 `Signing.xcconfig` is gitignored-adjacent config, not a secret — do not commit
 a stale `LOCAL_CODE_SIGN_IDENTITY`.
 
@@ -109,14 +109,14 @@ shake/hotkey/drop triggers) → `ShelfManager` (owns every open shelf) →
   reorder it below `shelfManager`.
 - **User-facing strings must be localizable** — `Text`/`Button` literals,
   `String(localized:)`, or `LocalizedStringResource` (toasts) — and get an
-  Indonesian entry in `Dropsini/Localizable.xcstrings`. A plain `String`
+  Indonesian entry in `UsageTray/Localizable.xcstrings`. A plain `String`
   shown in a `Text` is verbatim and never translated. And a literal passed
   to one of *our own* view initialisers isn't extracted at all — hand it to
   `Text("…")` directly (e.g. `Text("…").settingsFooter()`).
 - The app icon and menu bar glyph are drawn in code (`scripts/icon/`);
   change the script and re-render rather than editing the PNGs.
 
-### The notch (`Dropsini/Notch/`, 6.0)
+### The notch (`UsageTray/Notch/`, 6.0)
 
 `AppDelegate.notch` (`NotchCoordinator`) → one `NotchWindowController` per
 display chosen by `NotchGeometry.placements(for:mode:)` → `NotchModel`
@@ -137,7 +137,7 @@ shared `TrayModel` (its own `ShelfStore`, persisted to `tray.json`).
   `AppDelegate` adds the Tray's IDs to it — anything else that holds items
   outside `ShelfManager` must do the same.
 
-### Usage (`Dropsini/Usage/`)
+### Usage (`UsageTray/Usage/`)
 
 `AppDelegate.usage` (`UsageModel`, `@Observable`) owns `UsageCore` from the
 `UsageTrayCore` package (`../../crates/ffi/swift`, built by
