@@ -38,6 +38,9 @@ final class DragReportingHostingView<Content: View>: NSHostingView<Content>, Dra
     /// claim one — the drop arrived, reported "Cannot load representation of
     /// type com.compuserve.gif", and nothing landed.
     var onDrop: ((NSPasteboard) -> Void)?
+    /// Where a drag from outside is, in SwiftUI's top-left coordinates, as
+    /// it moves — for a host with more than one place to drop on.
+    var onDragMoved: ((CGPoint) -> Void)?
     /// Set by the shelf, so a drag of its own items reorders them instead of
     /// landing a second copy.
     weak var reorderHandler: ShelfReorderHandling?
@@ -74,6 +77,7 @@ final class DragReportingHostingView<Content: View>: NSHostingView<Content>, Dra
             return reorderOperation(for: sender)
         }
         onDropTargetChanged?(true)
+        onDragMoved?(swiftUIPoint(of: sender))
         return .copy
     }
 
@@ -82,6 +86,7 @@ final class DragReportingHostingView<Content: View>: NSHostingView<Content>, Dra
             reorder.reorderHover(at: swiftUIPoint(of: sender))
             return reorderOperation(for: sender)
         }
+        onDragMoved?(swiftUIPoint(of: sender))
         return .copy
     }
 

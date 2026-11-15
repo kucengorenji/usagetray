@@ -25,6 +25,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     var statusItem: NSStatusItem?
     let shelfManager = ShelfManager()
+    /// The notch's Tray: one permanent list, loaded here so the launch sweep
+    /// below knows its staged files are live.
+    let tray = TrayModel(store: ShelfStore(persistence: .tray))
+    private(set) lazy var notch = NotchCoordinator(tray: tray)
     private var shakeDetectorStarted = false
     private var clickOutsideMonitors: [Any] = []
     private var settingsWindow: NSWindow?
@@ -64,7 +68,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // drag. Nothing else ever goes back for those. Every restored shelf's
         // items are live, not only the default's: keeping just the default
         // shelf's here deleted the files of every other shelf at each launch.
-        ShelfStagingService.shared.removeOrphanedStaging(keepingItemIDs: shelfManager.liveItemIDs)
+        // The Tray's too: it is not one of the shelves.
+        let liveIDs = shelfManager.liveItemIDs.union(tray.store.items.map(\.id))
+        ShelfStagingService.shared.removeOrphanedStaging(keepingItemIDs: liveIDs)
         InstantActionsService.removeExpiredArchives()
 
         // Setup Menu Bar Status Item
@@ -73,7 +79,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Dropover's other two ways to start a shelf: drop onto the menu bar
         // icon, or onto the notch. Neither needs any permission — they're
         // ordinary AppKit drag destinations, not event taps.
-        startNotchDropTarget()
+        startNotch()
         startWatchedFolders()
 
         // The hotkey is registered via Carbon RegisterEventHotKey, which
@@ -96,6 +102,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // delete could take the process away with the write still pending.
         shelfManager.saveAll()
         ShelfPersistenceService.shared.flush()
+        ShelfPersistenceService.tray.flush()
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -181,13 +188,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         WatchedFolders.shared.reconcile()
     }
 
-    private func startNotchDropTarget() {
-        NotchDropTarget.shared.onDrop = { [weak self] items, anchor in
-            self?.presentDroppedItems(items, at: anchor)
-        }
-        NotchDropTarget.shared.start()
-    }
-
     /// Both non-shelf drop targets end here: the items land on the shelf you
     /// already have, and a shelf is created only when there isn't one to add
     /// to.
@@ -208,7 +208,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         shelf.panel.show(anchor: NSEvent.mouseLocation, contextual: .beside)
     }
 
-    private func presentDroppedItems(_ items: [ShelfItem], at anchor: NSPoint) {
+    func presentDroppedItems(_ items: [ShelfItem], at anchor: NSPoint) {
         let shelf = shelfManager.shelfForDrop()
         for item in items {
             shelf.store.add(item)

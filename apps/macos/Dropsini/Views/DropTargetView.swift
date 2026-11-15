@@ -29,10 +29,15 @@ final class DropTargetView: NSView {
         // Promised files included: a picture dragged out of a browser or
         // Photos has no bytes until they are claimed, and a target that
         // doesn't say it takes promises never sees the drag at all.
+        registerForDraggedTypes(Self.acceptedTypes)
+    }
+
+    /// Everything a shelf can stage, promised files included.
+    static var acceptedTypes: [NSPasteboard.PasteboardType] {
         var types = NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }
         types += NSImage.imageTypes.map { NSPasteboard.PasteboardType($0) }
         types += [.fileURL, .URL, .string, .html, .tiff, .png]
-        registerForDraggedTypes(types)
+        return types
     }
 
     @available(*, unavailable)

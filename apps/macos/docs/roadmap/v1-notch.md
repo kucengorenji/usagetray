@@ -56,55 +56,62 @@ Nothing visible changes; the app has to behave exactly as 5.0 does.
 
 **Check by hand:** shake, hotkey, drop and drag-out, Quick Look, Settings and the welcome flow all work as before.
 
-## Chunk 1 — Notch geometry and display model
+## Chunk 1 — Notch geometry and display model ✅
 
-Pure logic, no UI yet.
+Pure logic, no UI yet. Code: `Dropsini/Notch/NotchGeometry.swift`.
 
-- [ ] Extend `NotchGeometry` with a virtual notch rect for screens without one (top centre, menu bar height, default width ≈ the hardware notch).
-- [ ] `NotchDisplayPolicy`: main / all / notched-only → the set of screens that get a notch, as a pure function of the screen list and the setting.
-- [ ] Re-evaluate on `NSApplication.didChangeScreenParametersNotification` (plug, unplug, clamshell, resolution change).
-- [ ] Unit tests: hardware rect, virtual rect, policy per setting, screens appearing and disappearing.
+- [x] Virtual notch rect for screens without one: top centre, as tall as the menu bar (24pt when it auto-hides), 180pt wide.
+- [x] Display policy as a pure function, `NotchGeometry.placements(for:mode:)`. `notchedDisplays` (the default) falls back to the main display when no display has a notch, so a Mac without one still gets the app.
+- [x] Re-evaluated on `NSApplication.didChangeScreenParametersNotification` (`NotchCoordinator`).
+- [x] Unit tests: `NotchPlacementTests`, plus the existing `NotchGeometryTests`.
 
-## Chunk 2 — Notch window and shape
+## Chunk 2 — Notch window and shape ✅
 
-- [ ] `NotchPanel`: borderless, non-activating `NSPanel` above the menu bar, `.canJoinAllSpaces` + `.fullScreenAuxiliary` + `.stationary`, transparent, sized to the open size.
-- [ ] Hit-testing follows the current shape only: clicks outside the black area fall through to the apps underneath.
-- [ ] `NotchShape`: an animatable SwiftUI `Shape` with concave top corners and continuous bottom corners, its width, height and radii all animatable.
-- [ ] `NotchController` per screen, created and destroyed by the display policy from chunk 1.
-- [ ] Remove the old notch-drop-opens-a-new-shelf path from `NotchDropTarget` once the Tray takes it over (chunk 5); until then leave it alone.
+Code: `NotchWindows.swift`, `NotchShape.swift`, `NotchCoordinator.swift`.
 
-**Check by hand:** on the built-in display the black shape sits exactly over the hardware notch with no visible edge. An external display shows the virtual pill. Clicks around it reach the menu bar and apps.
+- [x] Two windows per notch. A **sensor** window exactly over the closed notch (and its activity wings) takes hover, clicks, right-clicks and drags. A **panel** (borderless, non-activating, one level above) draws the shape and ignores the mouse while closed.
+- [x] Clicks outside the shape fall through: while open, the panel's `ignoresMouseEvents` follows whether the pointer is inside the shape (global + local mouse-moved monitors, no permission needed).
+- [x] `NotchShape`: concave top flare, rounded bottom, both radii animatable. No flare on a closed hardware notch, where it would show as a bump on the menu bar.
+- [x] One `NotchWindowController` per placement, rebuilt by `NotchCoordinator` when displays change.
+- [x] `NotchDropTarget` only installs when the notch app is switched off (`NotchPreferences.isEnabled == false`), as the 5.0 fallback.
 
-## Chunk 3 — State machine and interaction
+**Check by hand:** on the built-in display the black shape sits exactly over the hardware notch with no visible edge. An external display (in "all displays" mode) shows the virtual pill. Clicks beside the open notch reach the menu bar and apps.
 
-- [ ] `NotchState` reducer (pure, tested): `closed`, `activity` (closed but widened by live content), `peek`, `open`. Events: hover enter/leave (with delay), click, click outside, Esc, drag enter/leave, swipe down/up, setting changes.
-- [ ] Hover via a tracking area on the panel; click outside via a global mouse-down monitor (no Accessibility needed).
-- [ ] Two-finger swipe down/up from `scrollWheel` events while hovering, with a threshold so a normal scroll doesn't trigger it.
-- [ ] Springs from `Motion.swift`: open grows out of the notch, close shrinks back into it, peek is a small widen. Respect Reduce Motion.
-- [ ] Haptics through `NSHapticFeedbackManager` on peek→open and on a drag entering the notch.
-- [ ] Right-click menu on the notch: Settings, New Shake Shelf, Quit.
+## Chunk 3 — State machine and interaction ✅
+
+Code: `NotchState.swift` (pure reducer), `NotchModel.swift`, `NotchSwipe.swift`.
+
+- [x] `NotchState` reducer, tested in `NotchStateTests`: phases `closed` (with `showsActivity`), `peek`, `open`. It returns effects (dwell and collapse timers, haptic) and does no work itself.
+- [x] Pointer and drag are tracked per source (sensor, panel), and the notch counts as "inside" while either one reports it. Otherwise the sensor's exit, arriving just after the panel opens over it, would start closing it.
+- [x] Two-finger swipe: down over the closed notch opens it, up over the open notch's top band closes it. Normal scrolling in the Tray is left alone. Tested in `NotchSwipeTests`.
+- [x] `Motion.notch` spring; Reduce Motion turns it off.
+- [x] Haptic on open and on a drag reaching the notch.
+- [x] Right-click menu on the notch: Open Notch, Show Shelf, Settings…, Quit.
+- [x] Esc closes (but cancels a rename instead, if one is in progress); the panel takes the keyboard on open and gives it back on close.
 
 **Check by hand:** hover peeks, click opens, click outside and Esc close, swipes work and normal scrolling doesn't trigger them, nothing flickers when the mouse grazes the edge.
 
-## Chunk 4 — Open layout and module system
+## Chunk 4 — Open layout and module system (partly)
 
-- [ ] `NotchModule` protocol: id, tab icon, title, open view, optional closed-activity view, optional badge.
-- [ ] Tab bar top-left; Home and Tray as the first two modules (placeholder content); last tab remembered.
-- [ ] Fixed open size ≈ 640×190 pt, safe insets for the hardware notch in the middle of the top edge.
-- [ ] Closed-state layout slots: leading (artwork), trailing (visualizer / badge), widths animate with the shape.
+- [x] Tab bar on the left of the camera, Settings on the right, nothing under the hardware. Home and Tray; the last tab is remembered.
+- [x] Fixed open size of 640×190 pt.
+- [x] Closed-state wings: tray icon on the left, item count on the right. Media takes the leading wing in chunk 7.
+- [ ] `NotchModule` protocol. Deferred until a third tab exists (v2): today the tabs are a `NotchTab` enum switched over in `NotchOpenView`, which two modules don't justify abstracting.
 
 **Check by hand:** switching tabs is instant and keeps the shape steady; the tab bar never sits under the hardware notch.
 
-## Chunk 5 — Tray
+## Chunk 5 — Tray ✅ (two items moved later)
 
-- [ ] A dedicated, permanent "Notch Tray" `ManagedShelf`: a kind flag on the model, decoded safely from old `shelves.json` files, never auto-closed or emptied by shelf lifecycle rules.
-- [ ] Tray tab: grid reusing `ShelfItemTile`, `ShelfItemThumbnail`, `ShelfItemInteractions`, Quick Look, multi-select, the actions menu, drag out.
-- [ ] Drag-in: a drag nearing the notch opens it straight to the Tray (replaces the old notch-drop behaviour in `NotchDropTarget`), dropping adds the items and keeps the notch open until the drag ends.
-- [ ] AirDrop drop zone inside the Tray (`NSSharingService(named: .sendViaAirDrop)`).
-- [ ] Drag items between the Tray and shake shelves, both ways, as a move.
-- [ ] Home tab: the latest few Tray items plus "Open Tray".
-- [ ] Closed badge with the Tray item count (hidden at 0).
-- [ ] Tests: Tray kind survives a persistence round-trip; an old file without the flag loads with exactly one Tray created.
+Code: `TrayModel.swift`, `NotchViews.swift`.
+
+- [x] **Changed from D13:** the Tray is its own `ShelfStore`, persisted to `tray.json` (`ShelfPersistenceService.tray`), not a `ManagedShelf`. A managed shelf comes with a floating panel and a lifecycle (shown, hidden, discarded when empty, listed in the menu bar), and the Tray has none of that. Items are staged exactly as on a shelf. The launch sweep keeps the Tray's staged files (`AppDelegate`).
+- [x] Tray tab: one scrolling row of `ShelfItemTile`s with their full context menu: select (⌘ and ⇧ too), remove, rename, move to folder, move to a new shelf, share, OCR, convert, resize, Markup, copy as plain text, drag out.
+- [x] Drag-in: a drag reaching the notch opens it on the Tray. Dropping there, or on the closed notch itself, adds the items. Promised files are claimed synchronously, as on shelves.
+- [x] AirDrop zone at the end of the Tray: a drop on it goes to AirDrop and stays out of the Tray.
+- [x] Home tab: the latest four Tray items (draggable) plus "Open Tray".
+- [x] Closed wings with the Tray item count (gone at 0). Clear button in the header on the Tray tab.
+- [ ] Dragging between the Tray and shake shelves **copies** for now: each side stages its own copy. Making it a move needs the drag-end operation and `ShelfItemDrag.origin` handled the way `ManagedShelf.finishDragOut` does.
+- [ ] Quick Look (Space) and keyboard selection in the Tray: the panel isn't wired to `QuickLookProviding` / `ShelfKeyCommandHandling` yet.
 
 **Check by hand:** drop from Finder, a browser image and text; drag out to Finder, Mail and Slack; AirDrop to a phone; quit and relaunch and the Tray is still full.
 
