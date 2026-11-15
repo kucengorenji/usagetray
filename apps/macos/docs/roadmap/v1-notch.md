@@ -169,6 +169,17 @@ Code: `NotchVisibility.swift`, `NotchCoordinator.observeVisibility()`.
 
 **Check by hand:** a full day of real use.
 
+## Added after v1: YouTube Music first ✅
+
+Asked for after the media chunks. While YouTube Music is open, the notch shows and controls it, and it tells YouTube Music apart from YouTube.
+
+- [x] `MediaSource.classify`: the YouTube Music web app by its Chromium app ID (the same in every Chromium browser) or a desktop app's bundle ID; browser media counts as YouTube while a youtube.com tab is open.
+- [x] `MediaPriority.choose`: an open YouTube Music tab wins over anything else. When the system already reports the same track, the system's report and MediaRemote control are used.
+- [x] `YouTubeMusicBridge`: one Apple Event for every tab URL plus one JavaScript run in the music tab, every 1.5s (10s while blocked). Commands click the player bar's buttons, and seek sets `currentTime`. MediaRemote can't target one of a browser's media sessions (measured, `design.md` §12.4).
+- [x] Settings → Notch → Prefer YouTube Music, with a status row for the missing Automation permission or browser switch. The player labels its source.
+- [x] Tests: `MediaPriorityTests`, `YouTubeMusicTabTests`. The scan AppleScript runs against Chrome up to the JavaScript step.
+- [ ] Check by hand once JavaScript from Apple Events is on: the player follows YouTube Music while a YouTube video plays, and play/pause/next/previous/seek reach YouTube Music and not the video.
+
 ## Still open in v1
 
 Small things, found while building, that are worth doing before v2:

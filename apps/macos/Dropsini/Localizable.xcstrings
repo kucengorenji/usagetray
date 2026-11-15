@@ -1724,16 +1724,6 @@
         }
       }
     },
-    "Music and video from any app, with its controls on the Home tab and its cover in the closed notch.": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Musik dan video dari app apa pun, dengan kontrolnya di tab Beranda dan sampulnya di notch yang tertutup."
-          }
-        }
-      }
-    },
     "Music and video will show up here.": {
       "localizations": {
         "id": {
@@ -3224,6 +3214,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "1 item disalin"
+          }
+        }
+      }
+    },
+    "Turn on JavaScript from Apple Events": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nyalakan JavaScript dari Apple Events"
+          }
+        }
+      }
+    },
+    "Privacy & Security → Automation": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privasi & Keamanan → Otomatisasi"
+          }
+        }
+      }
+    },
+    "Prefer YouTube Music": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utamakan YouTube Music"
+          }
+        }
+      }
+    },
+    "Playing in %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diputar di %@"
+          }
+        }
+      }
+    },
+    "In your browser: View → Developer → Allow JavaScript from Apple Events": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Di browser kamu: View → Developer → Allow JavaScript from Apple Events"
+          }
+        }
+      }
+    },
+    "Allow Dropsini to control your browser": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izinkan Dropsini mengontrol browser kamu"
+          }
+        }
+      }
+    },
+    "Music and video from any app, with its controls on the Home tab and its cover in the closed notch. While YouTube Music is open in Chrome, Brave or Edge, the notch shows and controls it, even if a YouTube video played more recently.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Musik dan video dari app apa pun, dengan kontrolnya di tab Beranda dan sampulnya di notch yang tertutup. Selama YouTube Music terbuka di Chrome, Brave, atau Edge, notch menampilkan dan mengontrolnya, meskipun video YouTube diputar lebih baru."
+          }
+        }
+      }
+    },
+    "Open Settings": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka Pengaturan"
           }
         }
       }

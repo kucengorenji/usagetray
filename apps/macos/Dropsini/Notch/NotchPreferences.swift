@@ -15,6 +15,7 @@ nonisolated enum NotchPreferences {
         static let lastTab = "notch.lastTab"
         static let hidesInFullscreen = "notch.hidesInFullscreen"
         static let mediaEnabled = "notch.media"
+        static let prefersYouTubeMusic = "notch.prefersYouTubeMusic"
         static let showsMenuBarIcon = "showsMenuBarIcon"
     }
 
@@ -54,6 +55,13 @@ nonisolated enum NotchPreferences {
     static var mediaEnabled: Bool {
         get { defaults.object(forKey: Key.mediaEnabled) as? Bool ?? true }
         set { defaults.set(newValue, forKey: Key.mediaEnabled) }
+    }
+
+    /// While YouTube Music is open in a browser, the notch shows and
+    /// controls it rather than whatever else the system reports.
+    static var prefersYouTubeMusic: Bool {
+        get { defaults.object(forKey: Key.prefersYouTubeMusic) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Key.prefersYouTubeMusic) }
     }
 
     /// The menu bar icon (D17). Only ever hidden while the notch is on —

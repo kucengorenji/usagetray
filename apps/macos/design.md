@@ -764,3 +764,27 @@ permanently, while music played: SwiftUI re-evaluates the view every frame
 in-process. As `CABasicAnimation`s on layers it runs in the render server
 and the app sits at 0%.
 
+### 12.4 YouTube Music is driven in the browser, not through MediaRemote
+
+MediaRemote lists every now-playing client separately: the YouTube Music
+web app is `com.google.Chrome.app.cinhimbnkkaeohfgghhklpknlkffjgod`
+("YouTube Music"), a YouTube tab is `com.google.Chrome`. That is enough to
+*tell them apart*, and per-client info can be read
+(`MRMediaRemoteGetNowPlayingInfoForPlayer(path, NULL, queue, ^(dict, _))`).
+It is not enough to *control* one of them: measured on macOS 27.2, a Play
+sent with `MRMediaRemoteSendCommandToPlayer` / `…ToClient` / `…ToApp` aimed
+at YouTube Music started the paused YouTube video instead. Both live in one
+browser process, and the browser hands every command to whichever of its
+media sessions it considers active.
+
+So while a music.youtube.com tab is open (the web app's window is one), the
+notch reads and drives that page directly: one Apple Event fetches every
+tab's URL, a second runs a small script in the YouTube Music tab (Media
+Session metadata, the `<video>` element, the player bar's buttons). It costs
+the user two switches — Automation for the browser, and the browser's
+"Allow JavaScript from Apple Events" — which Settings → Notch explains when
+either is missing. Without them the notch falls back to the system's
+now-playing app. Artwork is fetched by the page and handed over as a data
+URL, so the app itself still makes no network requests. `MediaPriority`
+holds the rule and its tests; `YouTubeMusicBridge` the plumbing.
+

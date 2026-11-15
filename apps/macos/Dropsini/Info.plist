@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Dropsini asks Finder to open Get Info windows for the files on your shelf.</string>
+	<string>Dropsini asks Finder to open Get Info windows for the files on your shelf, and asks your browser what YouTube Music is playing so the notch can show and control it.</string>
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>en</string>
