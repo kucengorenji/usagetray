@@ -1,5 +1,8 @@
 # v1 — Dropsini in the notch
 
+> Dropsini 6.0's task list, kept for its decisions and the items still open.
+> The app is UsageTray's macOS app since 1.0.0, and its code is under `UsageTray/` now.
+
 The live task list for 6.0.
 It replaces `task.md` and `TASKS.md`; their history is in git, and the items still open there are carried over below.
 `v2.md` holds what comes after.
@@ -60,7 +63,7 @@ Nothing visible changes; the app has to behave exactly as 5.0 does.
 
 ## Chunk 1 — Notch geometry and display model ✅
 
-Pure logic, no UI yet. Code: `Dropsini/Notch/NotchGeometry.swift`.
+Pure logic, no UI yet. Code: `UsageTray/Notch/NotchGeometry.swift`.
 
 - [x] Virtual notch rect for screens without one: top centre, as tall as the menu bar (24pt when it auto-hides), 180pt wide.
 - [x] Display policy as a pure function, `NotchGeometry.placements(for:mode:)`. `notchedDisplays` (the default) falls back to the main display when no display has a notch, so a Mac without one still gets the app.
@@ -119,7 +122,7 @@ Code: `TrayModel.swift`, `NotchViews.swift`.
 
 ## Chunk 6 — Now Playing source ✅
 
-Code: `Dropsini/Media/`, `ThirdParty/mediaremote-adapter/`.
+Code: `UsageTray/Media/`, `ThirdParty/mediaremote-adapter/`.
 
 - [x] mediaremote-adapter vendored at a pinned commit (BSD 3-Clause, licence bundled). It is built from source by the `MediaRemoteAdapter` target and embedded but not linked. Details in `VENDORED.md` and `design.md` §12.2.
 - [x] `NowPlayingSource` protocol; `MediaRemoteAdapterSource` runs `stream --micros --debounce=60` in `/usr/bin/perl`. If perl dies it is restarted with backoff (1s doubling to 60s), and the backoff resets after a healthy run. Commands go through one-off `send` / `seek` runs.

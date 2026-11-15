@@ -51,7 +51,7 @@ struct ShakeTrace: Codable, Equatable {
 
     /// The same physical motion, redelivered at a different event rate.
     ///
-    /// This is what makes rate-invariance testable (`PRD.md` §7.3): one
+    /// This is what makes rate-invariance testable (`docs/dropsini-prd.md` §7.3): one
     /// recorded gesture, replayed as a 60 Hz mouse, a 125 Hz mouse and a
     /// 1000 Hz one, must produce the same verdict. Positions are linearly
     /// interpolated — the cursor path is unchanged, only how often it is

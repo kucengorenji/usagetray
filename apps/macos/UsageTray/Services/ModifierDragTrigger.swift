@@ -69,7 +69,7 @@ final class ModifierDragTrigger {
 
     /// Why the last sample didn't open a shelf — same reasoning as
     /// `ShakeGestureRecognizer.SampleOutcome`: a trigger that can fail must
-    /// say where (`PRD.md` Q1).
+    /// say where (`docs/dropsini-prd.md` Q1).
     enum Outcome: Equatable {
         case notHeld
         /// Held, but not yet for long enough.

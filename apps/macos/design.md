@@ -1,9 +1,14 @@
-# Design — Dropsini
+# Design — UsageTray for macOS
 
-A menu-bar-only macOS app (no Dock icon) that reimplements Dropover's shelf:
-a floating card you summon mid-drag, drop files onto, and drag back out
-somewhere else. macOS 14+, SwiftUI for the shelf's contents, AppKit for
-everything that has to sit above other apps.
+A notch app with no Dock icon: the notch opens into Home, Music, Usage and
+Tray tabs, and a floating shelf you summon mid-drag (Dropover's idea) is
+still here as an optional mode. macOS 14+, SwiftUI for content, AppKit for
+everything that has to sit above other apps, and usagetray-core (Rust) for
+usage.
+
+It was Dropsini until UsageTray 1.0.0; §1–§12 were written then and say
+"Dropsini" where they mean this app. §13 is about the merge, whose
+decisions are in the workspace's `docs/merge-plan.md`.
 
 This document is the *why*. `README.md` is the *how to run it*, and
 `docs/roadmap/` is what's left to do.
@@ -13,7 +18,7 @@ This document is the *why*. `README.md` is the *how to run it*, and
 ## 1. Shape of the app
 
 ```
-DropsiniApp (@main, Settings scene only — never actually shown)
+UsageTrayApp (@main, Settings scene only — never actually shown)
 └── AppDelegate                    app lifetime, permissions, global input
     ├── ShelfManager               owns every open shelf
     │   └── ManagedShelf           one shelf: name, pin, expand state, selection
@@ -182,7 +187,7 @@ A `ShelfItem` is a `Codable` value with a type (`file` / `text` / `url` /
 
 **Everything that touches disk gets a private copy.** `ShelfStagingService`
 copies each dropped file into
-`~/Library/Application Support/Dropsini/Staging/<item-uuid>/`. Sources
+`~/Library/Application Support/UsageTray/Staging/<item-uuid>/`. Sources
 disappear — a Mail attachment's temp file, a cleaned-up download — and
 without a copy there'd be nothing to persist or drag back out. Files are
 staged **asynchronously** (a dropped folder can be large); images are staged
@@ -315,7 +320,7 @@ identical to the evidence before it. That is what made this expensive: not
 the difficulty of any one bug, but that the pipeline had **no way to report
 where it stopped**. We bisected twelve stages by guessing.
 
-The structural lesson is `PRD.md` Q1: a feature that can fail in twelve
+The structural lesson is `docs/dropsini-prd.md` Q1: a feature that can fail in twelve
 places must say which one. Diagnostics are not a debugging aid to add when
 stuck — for this feature they are part of the feature.
 
@@ -361,7 +366,7 @@ mostly *same-direction* — precisely the case the tests never construct.
 
 The suite therefore verifies the algorithm against a caricature of its own
 input, and passes with complete confidence while the feature is dead. This
-is `PRD.md` Q2: an algorithm that consumes a hardware event stream has to be
+is `docs/dropsini-prd.md` Q2: an algorithm that consumes a hardware event stream has to be
 tested against a **recording** of that stream. Synthetic points can only
 confirm the assumptions we already made — including the wrong ones.
 
@@ -388,7 +393,7 @@ for each sample:
 
 Properties this buys:
 
-- **Rate invariance** (`PRD.md` Q5). Ten 10 pt deltas and one 100 pt delta
+- **Rate invariance** (`docs/dropsini-prd.md` Q5). Ten 10 pt deltas and one 100 pt delta
   are the same stroke. A 60 Hz mouse and a 1000 Hz mouse need the identical
   physical gesture.
 - **A slider that works.** `minStrokeLength` is the amplitude of the gesture
@@ -591,7 +596,7 @@ Two instruments ended it, and neither was a fix:
   prediction in §10.2, found a false positive nobody had reported, and
   supplied every threshold in the rewrite.
 
-The generalisation is in `PRD.md` Q1 and Q2, and it is the only part of this
+The generalisation is in `docs/dropsini-prd.md` Q1 and Q2, and it is the only part of this
 worth carrying to another project: **a feature that can fail in many places
 must report which one, and an algorithm fed by hardware must be tested
 against a recording of that hardware.** Both times the tests were green, they
@@ -796,3 +801,42 @@ press toggled YouTube Music and left the YouTube tab alone. Seeking stays
 MediaRemote-only, so the scrubber is read-only while YouTube Music is
 controlled through its buttons. `MediaPriority` holds the rule and its
 tests.
+
+---
+
+## 13. Usage, from usagetray-core (1.0.0)
+
+The usage numbers come from the same Rust core as the terminal and Windows
+apps, not a Swift rewrite: probing the CLIs, reading their token logs and
+pricing are the hard part, and one implementation means one set of bugs.
+
+- **UniFFI, in its own crate.** `crates/ffi` wraps `Core` as `UsageCore`
+  and mirrors `StateDto` field for field as typed records, so Swift gets
+  structs and `Date`s rather than JSON, and core itself never depends on
+  UniFFI (Windows and the terminal app don't carry it). It is a static
+  library in an XCFramework, inside a local Swift package
+  (`crates/ffi/swift`), built by `scripts/build-xcframework.sh`.
+- **Core runs its own threads.** `UsageCore` owns a two-worker tokio
+  runtime; refreshes, the scheduler and alert rules run there. Swift
+  hears about it through one `CoreObserver`, called off the main thread;
+  `UsageModel` hops to the main actor.
+- **No work while closed.** Core republishes every few seconds to keep
+  relative times current. A state that differs only in `generatedAt` is
+  dropped before it reaches SwiftUI, so an idle, closed notch redraws
+  nothing. Relative times in the Usage tab tick with a `TimelineView` that
+  only exists while the tab is on screen.
+- **What the closed notch says** is one pure rule,
+  `NotchActivity.choose`: a used-up limit beats music, music beats a
+  limit that is only low, and the Tray count shows when nothing else does.
+- **Alerts** are decided by core (80%, 95%, reset) and delivered by Swift
+  through `UNUserNotificationCenter`, so they show as UsageTray rather
+  than as Script Editor. Permission is asked the first time one is due.
+- **Numbers read the same everywhere**: token counts, costs and the
+  refresh choices come from core (`format_tokens`, `format_cost`,
+  `refresh_choices`), not from Swift formatters.
+- **Liquid Glass is a rounded rectangle pushed up by its corner radius**,
+  so only its bottom corners show; over it, the notch's own shape fades
+  from black to clear, which keeps the band beside the camera as dark as
+  the hardware and the flare curving into the menu bar. A mask would have
+  been simpler, but behind-window materials ignore one.
+

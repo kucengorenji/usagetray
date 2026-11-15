@@ -81,7 +81,7 @@ final class ShakeDiagnostics: ObservableObject {
     }
 
     /// False for the instances tests build, so exercising the counters can't
-    /// write to the real UserDefaults (`PRD.md` Q3).
+    /// write to the real UserDefaults (`docs/dropsini-prd.md` Q3).
     private let persistsPreference: Bool
 
     init(isRecording: Bool = AppPreferences.shakeDiagnosticsEnabled, persistsPreference: Bool = true) {

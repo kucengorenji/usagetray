@@ -2,6 +2,11 @@
 
 UsageTray and Dropsini become one macOS app: Dropsini's notch shell with a Usage tab on top of `usagetray-core`.
 This file is the reference every merge PR points at.
+
+## Status
+
+Stages 1–5 are done (PRs #6–#10); stage 6 is PR #11, merged once the conditions at the end of this file are met.
+The sections below are the plan as decided, kept as the record of why the app is shaped the way it is.
 The Windows notch app and the terminal app stay as they are.
 
 ## Product

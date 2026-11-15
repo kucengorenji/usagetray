@@ -12,32 +12,31 @@ See how much of each AI plan you have left: every Claude, Codex, Antigravity and
   Hover it and it opens into pages for every account, token usage and cost, and settings.
 
 All three share one Rust core (`crates/core`) and one local database; the macOS app reaches it through `crates/ffi`.
-How the macOS app came together is in `docs/merge-plan.md`; until it is finished, the earlier Rust menu bar app (`crates/macos`) can still be installed with `--legacy-app`.
+How the macOS app came together, from the earlier Rust menu bar app and Dropsini, is in `docs/merge-plan.md`.
 
 ## Platforms
 
 What each app does today.
-"planned" marks what the merged macOS app (`apps/macos`) gains during the merge; the old menu bar app (`crates/macos`) is removed once its column is covered.
 
-| Feature | macOS (merged notch app) | macOS (menu bar app, until the merge) | Windows | Terminal |
-|---|---|---|---|---|
-| **Usage and limits** | | | | |
-| Limits for every account | ✅ notch Usage tab | ✅ popover and window | ✅ notch | ✅ |
-| Closed-notch quota warning | ✅ | — | ✅ | — |
-| Menu bar or tray icon with the lowest percentage | ✅ | ✅ | ✅ | — |
-| Token usage and cost report | ✅ report window | ✅ | ✅ | ✅ |
-| Notifications at 80% / 95% and on reset | ✅ | ✅ | ✅ | ✅ |
-| Auto-refresh interval | ✅ | ✅ | ✅ | ✅ |
-| Start a stopped instance | ✅ | ✅ | ✅ | ✅ |
-| **From Dropsini** | | | | |
-| Tray for files in the notch | ✅ | — | — | — |
-| Now Playing | ✅ | — | — | — |
-| Shake shelf and ⌥Space | ✅ | — | — | — |
-| Quick Look | ✅ | — | — | — |
-| **System** | | | | |
-| Launch at login | ✅ | — | ✅ | — |
-| Hide in full screen | ✅ | — | ✅ | — |
-| Accounts in WSL | — | — | ✅ running distros | ✅ inside WSL |
+| Feature | macOS | Windows | Terminal |
+|---|---|---|---|
+| **Usage and limits** | | | |
+| Limits for every account | ✅ notch Usage tab | ✅ notch | ✅ |
+| Closed-notch quota warning | ✅ | ✅ | — |
+| Menu bar or tray icon with the lowest percentage | ✅ | ✅ | — |
+| Token usage and cost report | ✅ report window | ✅ | ✅ |
+| Notifications at 80% / 95% and on reset | ✅ | ✅ | ✅ |
+| Auto-refresh interval | ✅ | ✅ | ✅ |
+| Start a stopped instance | ✅ | ✅ | ✅ |
+| **From Dropsini** | | | |
+| Tray for files in the notch | ✅ | — | — |
+| Now Playing | ✅ | — | — |
+| Shake shelf and ⌥Space | ✅ | — | — |
+| Quick Look | ✅ | — | — |
+| **System** | | | |
+| Launch at login | ✅ | ✅ | — |
+| Hide in full screen | ✅ | ✅ | — |
+| Accounts in WSL | — | ✅ running distros | ✅ inside WSL |
 
 Update this table in every PR that changes a feature.
 
@@ -88,7 +87,16 @@ Keys: `Tab` / `1-3` switch tabs, `↑↓` / `jk` select, `r` refresh, `s` start 
 You can also click tabs, cards and **[Start]** with the mouse.
 Colors use the 16 ANSI colors of your terminal theme, and `NO_COLOR` turns them off.
 
-The menu bar app accepts `--demo`, plus `--window` to open the full window at launch.
+### The macOS notch
+
+Hover the notch to peek, click it to open; a file dragged to it opens the Tray.
+The tab pill under the open notch switches between **Home** (what's playing, the limits closest to running out, the Tray), **Music**, **Usage** (every account's limits, with **Start** for a stopped instance) and **Tray**.
+Closed, the notch shows a limit at or below 20% left, and a used-up one even while music plays.
+The menu bar icon shows the lowest percentage left; its menu lists every account and opens the usage report.
+Settings → Notch → Look switches between Liquid Glass and the classic black notch.
+
+`UsageTray.app` accepts `--demo`, plus `--report` or `--settings` to open those windows at launch.
+`usagetray://notch/usage` (or `home`, `music`, `tray`) opens the notch on a tab.
 
 ### The Windows notch
 
@@ -98,7 +106,7 @@ Click it, or click the tray icon, to pin it open until you click somewhere else.
 It has four pages, shown as dots at the bottom (hover the dots to see them as icons):
 
 - **Overview**: one row per account with its 5-hour and weekly bars, time to reset and pace.
-- **Accounts**: the full card for each account, as in the macOS popover, with every limit, its instances and **Start** buttons.
+- **Accounts**: the full card for each account, with every limit, its instances and **Start** buttons.
 - **Usage**: tokens and estimated cost for 24 hours to 90 days, by provider, model or agent, with a daily chart.
 - **Settings**: notifications, start with Windows, hide in full screen, minimal notch, refresh intervals, and every source found on this PC.
 
@@ -198,6 +206,7 @@ Modes: USD at API prices (LiteLLM, first-party providers), Codex credits (`crate
 | Windows | `%LOCALAPPDATA%\UsageTray` |
 
 The directory holds `usage-tray.db` (SQLite in WAL mode, shared safely by the app and the terminal app), `litellm-prices.json` and `usage-tray.log`.
+On macOS it also holds the notch app's shelves and Tray (`shelves.json`, `tray.json`), the files on them (`Staging/`) and zipped drag-outs (`Archives/`); the app's other settings are in the `dev.kucengorenji.usagetray` defaults.
 The Windows app also keeps its own switches (hide in full screen, minimal notch) in `windows.json`; "Start with Windows" is the `Run` registry value itself.
 Snapshots are kept for 60 days.
 Override the location with `USAGETRAY_DATA_DIR`.
@@ -214,14 +223,13 @@ Requires stable Rust 1.87 or newer.
 
 ```sh
 cargo build --release -p usagetray-tui                 # target/release/usagetray
-cargo xtask bundle-macos                               # dist/UsageTray.app (macOS)
 cargo build --release -p usagetray-windows             # target\release\UsageTrayNotch.exe (Windows)
 cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --check
 ```
 
-The notch app in `apps/macos` reaches core through `crates/ffi` (UniFFI).
-`scripts/build-xcframework.sh` builds it into the Swift package in `crates/ffi/swift` (add `--debug` for a faster build), and `swift test` there runs the Swift side against demo data.
-It needs Xcode as well as Rust.
+The macOS app is an Xcode project in `apps/macos`; `apps/macos/build.sh` builds it to `apps/macos/build/UsageTray.app` (see its README).
+It reaches core through `crates/ffi` (UniFFI): `scripts/build-xcframework.sh` builds that into the Swift package in `crates/ffi/swift` (add `--debug` for a faster build), and `swift test` there runs the Swift side against demo data.
+It needs Xcode and XcodeGen as well as Rust.
 
 For a single static Linux binary that runs on any distro and in WSL, build with `--target x86_64-unknown-linux-musl`.
 TLS uses rustls with `ring`, which needs no C crypto toolchain.
@@ -235,15 +243,13 @@ Workspace layout:
 crates/core      discovery, liveness, probes, parsers, store, pricing, pace, alerts, scheduler
 crates/ffi       core for Swift (UniFFI), plus the UsageTrayCore Swift package in crates/ffi/swift
 crates/tui       the `usagetray` binary (ratatui + crossterm)
-crates/macos     the menu bar app (objc2 + AppKit)
 crates/windows   the notch app (windows-rs: Win32, Direct2D, DirectWrite, DirectComposition)
-xtask            app bundling and signing, Windows icon
-apps/macos       the notch app (Swift, SwiftUI and AppKit), still called Dropsini; see its README
+xtask            the Windows icon, the workspace version
+apps/macos       the macOS notch app (Swift, SwiftUI and AppKit); see its README
 ```
 
 ## Next steps
 
-- Merge the macOS menu bar app into the notch app in `apps/macos` (`docs/merge-plan.md`).
 - Detect Windows desktop instances from inside WSL (`/mnt/c/Users/<user>`, `tasklist.exe`).
 
 ## License

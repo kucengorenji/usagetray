@@ -4,21 +4,28 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A macOS agent app (no Dock icon, no main window) that lives in the notch, in the
-spirit of NotchNook: the notch opens into a Tray for files and a Home tab with a
-media player (6.0, `UsageTray/Notch/`, `UsageTray/Media/`). It grew out of a
-reimplementation of [Dropover](https://dropoverapp.com/)'s shelf — a floating
-card you summon mid-drag (cursor shake or ⌥Space), drop things onto, and drag
-back out — which is still here as an optional mode. macOS 14+, SwiftUI for
-content, AppKit for everything that has to float above other apps.
+UsageTray's macOS app, in `apps/macos/` of the UsageTray workspace: an agent
+app (no Dock icon, no main window) that lives in the notch, in the spirit of
+NotchNook. The notch opens into Home, Music, Usage and Tray tabs
+(`UsageTray/Notch/`, `UsageTray/Media/`, `UsageTray/Usage/`); usage comes
+from the workspace's Rust core through `crates/ffi`. It was Dropsini until
+UsageTray 1.0.0, which grew out of a reimplementation of
+[Dropover](https://dropoverapp.com/)'s shelf — a floating card you summon
+mid-drag (cursor shake or ⌥Space), drop things onto, and drag back out —
+still here as an optional mode. macOS 14+, SwiftUI for content, AppKit for
+everything that has to float above other apps.
 
-Three docs carry the context, keep them in sync when the relevant thing changes:
-- `README.md` — how to build/run, the permissions story, feature parity vs Dropover.
+These docs carry the context, keep them in sync when the relevant thing changes:
+- `README.md` — how to build/run, the permissions story, feature parity.
 - `design.md` — the *why*: app shape, and the rationale behind each non-obvious choice.
-- `docs/roadmap/v1-notch.md` — the **live** task list: the 6.0 overhaul into a
-  NotchNook-style notch app, chunk by chunk, plus the bugs carried over from 5.0.
-  `docs/roadmap/v2.md` is what comes after. The old `task.md` / `TASKS.md`
-  live in git history.
+- `../../README.md` — the product, its Platforms table (update it in every PR
+  that changes a feature), and the data folder.
+- `../../docs/merge-plan.md` — every decision behind the merge into UsageTray,
+  including the UI direction, which overrides D6, D10 and D19 in
+  `docs/roadmap/v1-notch.md`.
+- `docs/roadmap/v1-notch.md` (Dropsini 6.0's list; its open items still
+  stand) and `docs/roadmap/v2.md` (the next modules). `docs/history.md` and
+  `docs/dropsini-prd.md` are history.
 
 ## Commands
 
@@ -27,7 +34,8 @@ Three docs carry the context, keep them in sync when the relevant thing changes:
 ./build.sh                          # usagetray-core (Rust) + xcodegen (if needed) + xcodebuild Release + staged signed .app at build/UsageTray.app
 SKIP_CORE=1 ./build.sh              # the same, without rebuilding the Rust core
 open build/UsageTray.app --args --demo   # usage from core's demo data, nothing probed
-open -a "$PWD/build/UsageTray.app" dropsini://notch/usage   # open the notch on a tab (home, music, usage, tray)
+open build/UsageTray.app --args --demo --report   # or --settings: open that window at launch
+open -a "$PWD/build/UsageTray.app" usagetray://notch/usage   # open the notch on a tab (home, music, usage, tray)
 open build/UsageTray.app
 
 xcodegen generate                   # regenerate the (gitignored) .xcodeproj — required after add/remove/rename of any source file
@@ -55,7 +63,7 @@ code hash, which changes every rebuild — silently revoking both permissions an
 leaving the shake gesture dead while System Settings still shows the switches on.
 
 `../../scripts/create-signing-cert.sh` creates a local self-signed cert
-(`DropsiniDev`, no Apple account) and writes it into `Signing.xcconfig`,
+(`UsageTrayDev`, or reuses `DropsiniDev` / `DropoverCloneDev`; no Apple account) and writes it into `Signing.xcconfig`,
 which **both** `build.sh` and Xcode-started builds read — so the two produce the
 same identity. The identity is resolved *before* `xcodebuild` runs, and the
 staged copy is re-signed afterward, so both the DerivedData product and
@@ -70,7 +78,7 @@ targets (plain AppKit drag destinations) need no permission.
 
 ## Architecture
 
-Ownership chain: `DropsiniApp` (@main, Settings scene only, never shown) →
+Ownership chain: `UsageTrayApp` (@main, Settings scene only, never shown) →
 `AppDelegate` (app lifetime, menu bar item, permission gating, wires
 shake/hotkey/drop triggers) → `ShelfManager` (owns every open shelf) →
 `ManagedShelf` (one shelf: name, pin, expand state, selection, its
@@ -92,9 +100,10 @@ shake/hotkey/drop triggers) → `ShelfManager` (owns every open shelf) →
   must use** — never `item.url` directly. `url` is only a stable identity for
   dedup and may point at a since-deleted source (Mail attachment, download).
 - **Staging**: `ShelfStagingService` copies every dropped item into
-  `~/Library/Application Support/Dropsini/Staging/<uuid>/`. Also there:
+  `~/Library/Application Support/UsageTray/Staging/<uuid>/` (`AppIdentity`;
+  usagetray-core's database is in the same folder). Also there:
   `shelves.json` (every shelf; `shelf.json` is the pre-2.2 file, read once to
-  migrate), `Archives/` (zips).
+  migrate), `tray.json`, `Archives/` (zips).
 - **Staging directories are keyed by item ID, so an item has exactly one
   owning shelf.** Moving an item between shelves is `detach` + `add`, never
   `remove` (which deletes the staged copy). `add` stages only items with no
@@ -104,9 +113,11 @@ shake/hotkey/drop triggers) → `ShelfManager` (owns every open shelf) →
   `ShelfView`, keeping AppKit out of the SwiftUI tree.
 
 - **`LegacyMigration` is `AppDelegate`'s first stored property on purpose**
-  — it moves `Application Support/DropoverClone` (and the old defaults
-  domain) to the Dropsini names before `ShelfManager` loads anything. Don't
-  reorder it below `shelfManager`.
+  — it moves the support folders and defaults of the app's earlier names
+  (Dropsini, then DropoverClone) to UsageTray's before `ShelfManager` loads
+  anything, and rewrites the staged paths in the shelf files. Don't reorder
+  it below `shelfManager`. It skips the test host: a test run must never move
+  real data. A new earlier name goes in `LegacyMigration.generations`.
 - **User-facing strings must be localizable** — `Text`/`Button` literals,
   `String(localized:)`, or `LocalizedStringResource` (toasts) — and get an
   Indonesian entry in `UsageTray/Localizable.xcstrings`. A plain `String`
@@ -220,10 +231,8 @@ unless it says otherwise. The test target is nonisolated by default and each
 
 ## Conventions
 
-- This app lives in `apps/macos/` of the UsageTray workspace and is being
-  merged with UsageTray's macOS app — `../../docs/merge-plan.md` is the plan,
-  and its "UI direction" overrides D6, D10 and D19 in `docs/roadmap/v1-notch.md`.
-  Run every command here from `apps/macos/`.
+- Run every command here from `apps/macos/`. The app's version is the
+  workspace's (`../../Cargo.toml`); bump both, or `build.sh` refuses to build.
 - Surgical diffs, one commit per task, on a branch off the workspace's `main`,
   one PR per merge stage.
 - Definition of done: `./build.sh` succeeds + tests green + surgical diff.

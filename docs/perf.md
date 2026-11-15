@@ -5,6 +5,9 @@ Measured on 2026-10-30, Apple Silicon Mac, release build (`lto = "fat"`, `codege
 - 2 Claude, 2 Codex and 1 Antigravity account.
 - About 4.2 GB of transcripts: 1.6 GB Claude, 2.1 GB Codex, 0.5 GB Antigravity.
 
+The "menu bar app", `UsageTray.app` and popover rows measure the earlier Rust menu bar app, which the notch app replaced in 1.0.0 (`docs/merge-plan.md`).
+The notch app has not been measured yet.
+
 | Metric | Target | Measured | How |
 |---|---|---|---|
 | Terminal app start from cache, then exit | < 100 ms | 30 ms (median of 10; includes an incremental scan) | `time usagetray --usage --range 24h` |

@@ -1,5 +1,8 @@
 # PRD — Dropsini
 
+> Kept for history. This was Dropsini's product document before it became UsageTray's macOS app in 1.0.0.
+> The product is now described by the workspace `README.md`, and the merge by `docs/merge-plan.md` there.
+
 **Status:** draft 2 · 2026-11-15 (6.0, the notch) · branch `feature/foundation`
 **Companion docs:** `design.md` (how it's built and why), `docs/roadmap/` (what's next, and every 6.0 decision with its reason)
 

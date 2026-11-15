@@ -94,7 +94,7 @@ final class ShakeTraceTests: XCTestCase {
 }
 
 /// Every service that owns a location must be usable without touching the
-/// user's real files (`PRD.md` Q3). This is the audit, as a test — the
+/// user's real files (`docs/dropsini-prd.md` Q3). This is the audit, as a test — the
 /// selection tests once cleared a real shelf, staged files and all.
 @MainActor
 final class TestIsolationTests: XCTestCase {

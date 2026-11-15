@@ -115,7 +115,7 @@ final class ShakeDiagnosticsCounterTests: XCTestCase {
 
     /// Its own instance, never the shared one: `isRecording` persists to
     /// UserDefaults, and a test has no business changing the user's settings
-    /// (PRD.md Q3).
+    /// (docs/dropsini-prd.md Q3).
     override func setUp() {
         super.setUp()
         diagnostics = ShakeDiagnostics(isRecording: true, persistsPreference: false)
