@@ -117,6 +117,9 @@ extension AppDelegate {
         )
         refresh.target = self
         menu.addItem(refresh)
+        let report = NSMenuItem(title: String(localized: "Usage Report…"), action: #selector(openUsageReport), keyEquivalent: "")
+        report.target = self
+        menu.addItem(report)
         menu.addItem(NSMenuItem.separator())
     }
 

@@ -124,6 +124,46 @@
     "+%lld": {
       "shouldTranslate": false
     },
+    "24 Hours": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "24 Jam"
+          }
+        }
+      }
+    },
+    "30 Days": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 Hari"
+          }
+        }
+      }
+    },
+    "7 Days": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "7 Hari"
+          }
+        }
+      }
+    },
+    "90 Days": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "90 Hari"
+          }
+        }
+      }
+    },
     "A click (hovering peeks)": {
       "localizations": {
         "id": {
@@ -298,6 +338,16 @@
         }
       }
     },
+    "Agent": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agen"
+          }
+        }
+      }
+    },
     "AirDrop": {
       "localizations": {
         "id": {
@@ -398,6 +448,16 @@
         }
       }
     },
+    "An estimate at API prices, not what your plan bills.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perkiraan dengan harga API, bukan tagihan paket Anda."
+          }
+        }
+      }
+    },
     "Appearance": {
       "localizations": {
         "id": {
@@ -474,6 +534,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mengembalikan isi shelf terakhir yang kamu tutup."
+          }
+        }
+      }
+    },
+    "Cache Read": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baca Cache"
+          }
+        }
+      }
+    },
+    "Cache Write": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tulis Cache"
           }
         }
       }
@@ -588,6 +668,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tutup shelf (tahan ⌥ untuk mengosongkannya)"
+          }
+        }
+      }
+    },
+    "Codex Credits": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kredit Codex"
           }
         }
       }
@@ -782,6 +872,36 @@
         }
       }
     },
+    "Cost": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Biaya"
+          }
+        }
+      }
+    },
+    "Costs": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Biaya"
+          }
+        }
+      }
+    },
+    "Costs are estimates at API prices, not what your plan bills. Leave the rate empty to use today's rate.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Biaya adalah perkiraan dengan harga API, bukan tagihan paket Anda. Kosongkan kurs untuk memakai kurs hari ini."
+          }
+        }
+      }
+    },
     "Couldn't convert that one": {
       "localizations": {
         "id": {
@@ -876,12 +996,42 @@
         }
       }
     },
+    "Data": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data"
+          }
+        }
+      }
+    },
+    "Day": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hari"
+          }
+        }
+      }
+    },
     "Default Application": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
             "value": "Aplikasi Bawaan"
+          }
+        }
+      }
+    },
+    "Demo data": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data demo"
           }
         }
       }
@@ -1136,6 +1286,16 @@
         }
       }
     },
+    "Estimated Cost": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perkiraan Biaya"
+          }
+        }
+      }
+    },
     "Every display": {
       "localizations": {
         "id": {
@@ -1340,6 +1500,16 @@
         }
       }
     },
+    "Group By": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kelompokkan Menurut"
+          }
+        }
+      }
+    },
     "Haptic Feedback": {
       "localizations": {
         "id": {
@@ -1420,6 +1590,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gambar"
+          }
+        }
+      }
+    },
+    "Input": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Input"
           }
         }
       }
@@ -1530,6 +1710,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Buka saat Login"
+          }
+        }
+      }
+    },
+    "Limits and token history load in the background on this schedule, or when you press Refresh. Opening the notch shows the last reading and never refreshes by itself. Notifications come at 80% and 95% used, and when a used-up limit resets.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batas dan riwayat token dimuat di latar belakang sesuai jadwal ini, atau saat Anda menekan Perbarui. Membuka notch menampilkan bacaan terakhir dan tidak pernah memperbarui sendiri. Notifikasi muncul saat terpakai 80% dan 95%, dan saat batas yang habis direset."
           }
         }
       }
@@ -1680,6 +1870,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tengah layar"
+          }
+        }
+      }
+    },
+    "Model": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model"
           }
         }
       }
@@ -1974,12 +2174,52 @@
         }
       }
     },
+    "No price for %@; their cost is left out.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak ada harga untuk %@; biayanya tidak dihitung."
+          }
+        }
+      }
+    },
+    "No signed-in apps or CLIs found yet.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum ada aplikasi atau CLI yang masuk."
+          }
+        }
+      }
+    },
+    "No token usage in this range.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak ada pemakaian token dalam rentang ini."
+          }
+        }
+      }
+    },
     "Not Now": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
             "value": "Nanti Saja"
+          }
+        }
+      }
+    },
+    "Not running": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak berjalan"
           }
         }
       }
@@ -2020,6 +2260,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tidak ada yang diputar"
+          }
+        }
+      }
+    },
+    "Notify Before Limits Run Out": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beri Tahu Sebelum Batas Habis"
           }
         }
       }
@@ -2144,6 +2394,16 @@
         }
       }
     },
+    "Open Usage Report…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka Laporan Pemakaian…"
+          }
+        }
+      }
+    },
     "Open With": {
       "localizations": {
         "id": {
@@ -2230,6 +2490,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Oranye"
+          }
+        }
+      }
+    },
+    "Output": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Output"
           }
         }
       }
@@ -2338,6 +2608,16 @@
         }
       }
     },
+    "Provider": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Penyedia"
+          }
+        }
+      }
+    },
     "Purple": {
       "localizations": {
         "id": {
@@ -2364,6 +2644,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Keluar dari Dropsini"
+          }
+        }
+      }
+    },
+    "Range": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rentang"
           }
         }
       }
@@ -2405,6 +2695,26 @@
     "Recording \"%@\"": {
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
+    },
+    "Refresh": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perbarui"
+          }
+        }
+      }
+    },
+    "Refresh Every": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perbarui Setiap"
+          }
+        }
+      }
     },
     "Refresh Usage": {
       "localizations": {
@@ -2614,6 +2924,16 @@
         }
       }
     },
+    "Running": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berjalan"
+          }
+        }
+      }
+    },
     "Running “%@”…": {
       "localizations": {
         "id": {
@@ -2627,6 +2947,26 @@
     "Runs on every mouse-drag event, so leave it off unless you're diagnosing something. Shake is a mid-drag gesture — hold a file while you shake, or nothing reaches the detector at all.": {
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
+    },
+    "Rupiah": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rupiah"
+          }
+        }
+      }
+    },
+    "Rupiah per US Dollar": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rupiah per Dolar AS"
+          }
+        }
+      }
     },
     "Save": {
       "localizations": {
@@ -2848,6 +3188,16 @@
         }
       }
     },
+    "Show Costs In": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilkan Biaya Dalam"
+          }
+        }
+      }
+    },
     "Show Icon in Menu Bar": {
       "localizations": {
         "id": {
@@ -2984,6 +3334,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cuplikan"
+          }
+        }
+      }
+    },
+    "Sources on This Mac": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sumber di Mac Ini"
           }
         }
       }
@@ -3140,6 +3500,26 @@
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
     },
+    "Tokens": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token"
+          }
+        }
+      }
+    },
+    "Tokens Only": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hanya Token"
+          }
+        }
+      }
+    },
     "Top left corner": {
       "localizations": {
         "id": {
@@ -3156,6 +3536,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pojok kanan atas"
+          }
+        }
+      }
+    },
+    "Total": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total"
           }
         }
       }
@@ -3234,12 +3624,62 @@
         }
       }
     },
+    "US Dollars (API prices)": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dolar AS (harga API)"
+          }
+        }
+      }
+    },
     "Usage": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
             "value": "Pemakaian"
+          }
+        }
+      }
+    },
+    "Usage is read through the apps and CLIs you're already signed in to. Login tokens are never read, and no prompt is ever sent.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pemakaian dibaca lewat aplikasi dan CLI yang sudah Anda masuki. Token login tidak pernah dibaca, dan tidak ada prompt yang dikirim."
+          }
+        }
+      }
+    },
+    "Usage is starting…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pemakaian sedang dimulai…"
+          }
+        }
+      }
+    },
+    "Usage Report": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laporan Pemakaian"
+          }
+        }
+      }
+    },
+    "Usage Report…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laporan Pemakaian…"
           }
         }
       }

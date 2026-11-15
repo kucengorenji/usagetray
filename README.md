@@ -25,9 +25,9 @@ What each app does today.
 | Limits for every account | ✅ notch Usage tab | ✅ popover and window | ✅ notch | ✅ |
 | Closed-notch quota warning | ✅ | — | ✅ | — |
 | Menu bar or tray icon with the lowest percentage | ✅ | ✅ | ✅ | — |
-| Token usage and cost report | planned | ✅ | ✅ | ✅ |
+| Token usage and cost report | ✅ report window | ✅ | ✅ | ✅ |
 | Notifications at 80% / 95% and on reset | ✅ | ✅ | ✅ | ✅ |
-| Auto-refresh interval | planned | ✅ | ✅ | ✅ |
+| Auto-refresh interval | ✅ | ✅ | ✅ | ✅ |
 | Start a stopped instance | ✅ | ✅ | ✅ | ✅ |
 | **From Dropsini** | | | | |
 | Tray for files in the notch | ✅ | — | — | — |
