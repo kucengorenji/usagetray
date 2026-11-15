@@ -101,7 +101,14 @@ if [ "$WANT_APP" = 1 ]; then
     # settings to move over on the first launch.
     if osascript -e 'application id "com.mikelrisyad.dropsini" is running' 2>/dev/null | grep -q true; then
         osascript -e 'tell application id "com.mikelrisyad.dropsini" to quit' >/dev/null 2>&1 || true
-        sleep 1
+        # Until it has really gone: it saves its shelves as it quits, and
+        # UsageTray leaves the move to a later launch while it still runs.
+        tries=0
+        while osascript -e 'application id "com.mikelrisyad.dropsini" is running' 2>/dev/null | grep -q true; do
+            tries=$((tries + 1))
+            [ "$tries" -le 20 ] || err "Dropsini didn't quit; quit it, then run this again"
+            sleep 0.5
+        done
         say "Quit Dropsini; UsageTray takes over its shelves, Tray and settings."
     fi
     install_bundle apps/macos/build/UsageTray.app
