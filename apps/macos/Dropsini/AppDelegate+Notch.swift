@@ -32,6 +32,14 @@ extension AppDelegate {
             self?.updateStatusItemUsage()
         }
         usage.start()
+        // As the Rust app's `--window`: open straight onto a window, for
+        // checking one by eye (with `--demo`, on demo data).
+        if CommandLine.arguments.contains("--report") {
+            UsageReportWindow.show(usage: usage)
+        }
+        if CommandLine.arguments.contains("--settings") {
+            openSettings()
+        }
     }
 
     func updateStatusItemUsage() {
@@ -52,6 +60,10 @@ extension AppDelegate {
     /// From the menu bar: the notch on the main display, open on Usage.
     @objc func openUsage() {
         notch.open(tab: .usage)
+    }
+
+    @objc func openUsageReport() {
+        UsageReportWindow.show(usage: usage)
     }
 
     @objc func refreshUsage() {

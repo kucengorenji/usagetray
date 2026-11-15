@@ -131,6 +131,7 @@ private struct UsageHeader: View {
             if usage.isRefreshing {
                 ProgressView().controlSize(.small)
             }
+            NotchIconButton(systemName: "chart.bar.xaxis", help: "Usage Report") { UsageReportWindow.show(usage: usage) }
             NotchIconButton(systemName: "arrow.clockwise", help: "Refresh Usage") { usage.refresh() }
                 .disabled(usage.isRefreshing)
         }

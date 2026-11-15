@@ -101,6 +101,21 @@ final class UsageModel {
         core?.setSettings(settings: settings)
     }
 
+    /// Changes one setting, keeping the others as core has them.
+    func updateSettings(_ change: (inout CoreSettings) -> Void) {
+        guard var settings = core?.settings() else { return }
+        change(&settings)
+        core?.setSettings(settings: settings)
+    }
+
+    /// Rupiah per US dollar in effect, for the placeholder of the manual rate.
+    var idrRate: Double? {
+        core?.idrRate()
+    }
+
+    /// The refresh intervals offered, in seconds.
+    static let refreshChoices: [UInt64] = UsageTrayCore.refreshChoices()
+
     /// Token usage and cost; reads the database, so off the main thread.
     func usageReport(range: String, group: String, mode: CostMode) async -> UsageReport? {
         guard let core else { return nil }
