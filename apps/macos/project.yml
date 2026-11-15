@@ -1,0 +1,168 @@
+name: Dropsini
+options:
+  bundleIdPrefix: com.mikelrisyad
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+
+# Both configurations read the signing identity from the same file, so an
+# app run straight from Xcode carries the same code identity as one built by
+# build.sh — otherwise the two products have different code hashes and a TCC
+# grant given to one doesn't apply to the other.
+configFiles:
+  Debug: Signing.xcconfig
+  Release: Signing.xcconfig
+
+settings:
+  base:
+    MARKETING_VERSION: "6.0"
+    CURRENT_PROJECT_VERSION: "23"
+    SWIFT_VERSION: "6.0"
+    # An app is UI code first: everything is main-actor isolated unless it
+    # says otherwise (`nonisolated`, an actor, `@concurrent`), and nonisolated
+    # async functions run on their caller's actor. Background work has to be
+    # opted into, which is the direction a data race can't hide in.
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    ARCHS: "$(ARCHS_STANDARD)"
+    ONLY_ACTIVE_ARCH: NO
+    # Manual, not Automatic. Automatic signing means "let Xcode pick a
+    # provisioning profile from a developer account", so it demands a
+    # DEVELOPMENT_TEAM and fails the build without one — it only appeared to
+    # work while the identity was ad-hoc, which needs no profile at all. The
+    # identity here is a local self-signed certificate with no team behind
+    # it by design, which is exactly what manual signing is for.
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "$(LOCAL_CODE_SIGN_IDENTITY)"
+    CODE_SIGNING_REQUIRED: NO
+    CODE_SIGNING_ALLOWED: YES
+
+targets:
+  Dropsini:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: Dropsini
+        excludes:
+          - "Info.plist"
+          - "Dropsini.entitlements"
+          - "MediaHelper/**"
+      - path: Dropsini/MediaHelper/dropsini-media-clients.pl
+        buildPhase: resources
+      # Run by /usr/bin/perl, which is entitled to MediaRemoteAdapter's
+      # framework below; the licence ships with it.
+      - path: ThirdParty/mediaremote-adapter/bin/mediaremote-adapter.pl
+        buildPhase: resources
+      - path: ThirdParty/mediaremote-adapter/LICENSE
+        buildPhase: resources
+    dependencies:
+      # Embedded, never linked: only the perl script loads it, into perl.
+      - target: MediaRemoteAdapter
+        embed: true
+        link: false
+      - target: DropsiniMediaClients
+        embed: true
+        link: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mikelrisyad.dropsini
+        INFOPLIST_FILE: Dropsini/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Dropsini/Dropsini.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_HARDENED_RUNTIME: NO
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        DEAD_CODE_STRIPPING: YES
+        # Collects every localizable string the compiler sees, for
+        # Localizable.xcstrings.
+        SWIFT_EMIT_LOC_STRINGS: YES
+        LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+      configs:
+        # Stripping only happens as a post-processing step, which is off by
+        # default — so STRIP_INSTALLED_PRODUCT alone did nothing and Release
+        # shipped every symbol. Debug keeps them for the debugger and tests.
+        Release:
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+          STRIP_STYLE: all
+
+  # Now Playing through MediaRemote (ThirdParty/mediaremote-adapter/VENDORED.md).
+  MediaRemoteAdapter:
+    type: framework
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: ThirdParty/mediaremote-adapter/src
+        excludes:
+          - "test/**"
+      - path: ThirdParty/mediaremote-adapter/include
+        headerVisibility: public
+    settings:
+      base:
+        PRODUCT_NAME: MediaRemoteAdapter
+        PRODUCT_BUNDLE_IDENTIFIER: com.mikelrisyad.dropsini.MediaRemoteAdapter
+        GENERATE_INFOPLIST_FILE: YES
+        CLANG_ENABLE_OBJC_ARC: YES
+        # The script calls into the framework by symbol name.
+        OTHER_CFLAGS: "-fvisibility=default"
+        GCC_SYMBOLS_PRIVATE_EXTERN: NO
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/ThirdParty/mediaremote-adapter/src $(SRCROOT)/ThirdParty/mediaremote-adapter/include"
+        DEFINES_MODULE: NO
+        SKIP_INSTALL: YES
+        # Upstream code, built as upstream builds it.
+        GCC_WARN_INHIBIT_ALL_WARNINGS: YES
+        SWIFT_VERSION: "6.0"
+
+  # Every MediaRemote client's now playing, not just the active one; run in
+  # /usr/bin/perl by dropsini-media-clients.pl (design.md §12.4).
+  DropsiniMediaClients:
+    type: framework
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: Dropsini/MediaHelper/MediaClients.m
+    settings:
+      base:
+        PRODUCT_NAME: DropsiniMediaClients
+        PRODUCT_BUNDLE_IDENTIFIER: com.mikelrisyad.dropsini.MediaClients
+        GENERATE_INFOPLIST_FILE: YES
+        CLANG_ENABLE_OBJC_ARC: YES
+        GCC_SYMBOLS_PRIVATE_EXTERN: NO
+        DEFINES_MODULE: NO
+        SKIP_INSTALL: YES
+
+  DropsiniTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: DropsiniTests
+        excludes:
+          - "Traces"
+      # Recordings of real gestures, replayed by the corpus tests. Data, not
+      # code — see design.md §10.3 for why synthetic input wasn't enough.
+      - path: DropsiniTests/Traces
+        buildPhase: resources
+    dependencies:
+      - target: Dropsini
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mikelrisyad.dropsini.tests
+        # XCTestCase's own members are nonisolated, so a main-actor default
+        # can't override them. Test classes that touch app types say
+        # @MainActor themselves.
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  Dropsini:
+    build:
+      targets:
+        Dropsini: all
+        DropsiniTests: [test]
+    test:
+      targets:
+        - DropsiniTests
+    run:
+      config: Debug
