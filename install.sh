@@ -63,11 +63,14 @@ if [ "$UNINSTALL" = 1 ]; then
     exit 0
 fi
 
-[ "$WANT_APP" = 0 ] && [ "$WANT_LEGACY_APP" = 0 ] || [ "$OS" = Darwin ] || err "--app is only available on macOS"
+if [ "$WANT_APP" = 1 ] || [ "$WANT_LEGACY_APP" = 1 ]; then
+    [ "$OS" = Darwin ] || err "--app is only available on macOS"
+fi
 [ "$WANT_APP" = 0 ] || [ "$WANT_LEGACY_APP" = 0 ] || err "choose --app or --legacy-app, not both"
 if [ "$WANT_APP" = 1 ]; then
-    xcode-select -p >/dev/null 2>&1 && command -v xcodebuild >/dev/null 2>&1 \
-        || err "--app needs Xcode (from the App Store), then: sudo xcode-select -s /Applications/Xcode.app"
+    if ! xcode-select -p >/dev/null 2>&1 || ! command -v xcodebuild >/dev/null 2>&1; then
+        err "--app needs Xcode (from the App Store), then: sudo xcode-select -s /Applications/Xcode.app"
+    fi
     command -v xcodegen >/dev/null 2>&1 || err "--app needs XcodeGen. Install it with: brew install xcodegen"
 fi
 command -v cargo >/dev/null 2>&1 || err "needs Rust. Install it with: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
