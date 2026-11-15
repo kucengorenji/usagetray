@@ -1,0 +1,124 @@
+# Merge plan: Dropsini into UsageTray
+
+UsageTray and Dropsini become one macOS app: Dropsini's notch shell with a Usage tab on top of `usagetray-core`.
+This file is the reference every merge PR points at.
+The Windows notch app and the terminal app stay as they are.
+
+## Product
+
+- The merged macOS app is **UsageTray 1.0.0**, bundle ID `dev.kucengorenji.usagetray`.
+- It is the Dropsini notch shell (Tray, Now Playing, the optional shake shelf) plus a Usage tab.
+- The Windows notch app (Rust, Direct2D) and the TUI are unchanged.
+- Every part uses the one `usagetray-core` and one workspace version.
+- Dropsini 6.0 is recorded in the changelog as where the app came from.
+
+## Architecture
+
+- A new crate, `crates/ffi`, wraps `Core` with UniFFI and is built into an XCFramework for Swift.
+- Its surface: `new`, `refresh`, `set_settings`, `start_instance`, `usage_report`, an `on_state(StateDto)` callback on every state change, and a `notify(title, body)` callback.
+- `usagetray-core` itself stays pure Rust with no UniFFI, so Windows and the TUI are not affected.
+- In the merged app, notifications go through `UNUserNotificationCenter` in Swift, not `osascript`, so they show as UsageTray with its own icon.
+  The 80% / 95% and "limit has reset" rules stay in core.
+- The `usagetray` repo is the home; Dropsini lives in `apps/macos/` with its git history.
+
+## Behaviour
+
+- Tabs: **Home · Music · Usage · Tray** (Music is new, see "UI direction").
+  The notch opens on the last tab used; a file dragged to the notch still switches to Tray.
+- The Usage tab holds limits only.
+  Token usage and cost live in a separate report window, and UsageTray's settings become one pane in Settings.
+- The closed notch shows a provider logo and the percentage left only when a limit is at or below 20%, or exhausted.
+  While music plays, media wins, unless a limit is exhausted.
+  Otherwise the closed notch shows nothing.
+  Updates arrive through core's state callback, never through polling in Swift ("no timers while closed").
+- Refresh only on the schedule (5 minutes to 3 hours) or the Refresh button.
+  Opening the notch or the Usage tab shows cached data; a spinner marks each account while it refreshes.
+- One menu bar icon with one merged menu; the old popover goes away.
+- The shake shelf (shake / ⌥Space) stays as an optional mode.
+
+## UI direction
+
+This section replaces Dropsini's D6 ("pure black body, glass only on the shelf and Settings"), D10 (tab bar top-left) and D19 (fixed 640×190 pt).
+The reference is NotchNook's current look: three screenshots of the Nook, Music and Calendar views, with a "Liquid Glass / Classic" switch.
+The features are the ones above; the reference sets only how they look and move.
+
+### Material
+
+- **Liquid Glass** (default): the open panel is dark translucent glass that blurs what is behind it, with a thin light rim and a large continuous corner radius (about 28 pt).
+  It hangs from the notch with the same concave top flare as today.
+  On macOS 26 and later it uses SwiftUI's `glassEffect`; on macOS 14–25 an `NSVisualEffectView` (behind-window blending, dark material) with a dark tint and a hairline stroke.
+- **Classic**: today's pure black body.
+  Settings → Notch → Appearance picks between the two, applied live.
+- The **closed** notch stays pure black in both, so it keeps blending into the hardware.
+- Inside the panel, content sits on cards: rounded rectangles (about 16 pt) one step lighter than the glass, no borders.
+- Text is white at 100% / 60% / 35% for primary, secondary and tertiary; numbers use monospaced digits.
+- Accent colour comes from content: the album art for media, and the level for usage (green when plenty is left, amber when it is getting low, red at or below 20%).
+
+### Tab switcher
+
+- A floating glass pill centred just below the open panel, not inside it.
+- Icons only, except the active tab, which is a filled capsule with icon and label.
+- A gear at the end of the pill opens Settings.
+- Switching tabs springs the panel to the new tab's size; each tab has its own size instead of one fixed size.
+
+### Home
+
+One row of cards, the way the reference's Nook view lays them out:
+
+- **Now Playing** card: artwork with the source app's icon in its corner, title, album or artist, and previous / play-pause / next.
+- **Usage gauges**: one tall card per limit worth watching (the lowest few, at most three), filled from the bottom to the percentage left, with the provider logo top-left and the percentage top-right, coloured by level.
+- **Tray** card where the reference has its timer and to-dos: the latest items, draggable, and a count.
+- Clicking a card opens its tab.
+
+### Music
+
+The reference's Music view: a compact panel with the artwork and app badge, title and artist, the visualizer on the right, the scrubber, and below it the transport row.
+Only controls the source supports are shown (shuffle and output device only where MediaRemote reports them).
+This is the existing Home player moved to its own tab; nothing about the media sources changes.
+
+### Usage
+
+Laid out like the reference's Calendar view: two columns.
+
+- Left: one card per account, with a coloured bar on its left edge in the provider's colour, the account name, and the next reset time.
+  A stopped instance gets a green **Start** pill where the reference has **Join**.
+- Right: the selected account's limits as bars with the window-progress marker, the reset pill, and pace.
+- Header: when the last refresh ran and when the next is due, plus Refresh.
+
+### Tray
+
+File tiles as the reference shows files on the desktop: a large icon with a two-line name under it, on the glass.
+Everything else about the Tray (selection, Quick Look, drag out, AirDrop) is unchanged.
+
+### Elsewhere
+
+- The report window and Settings use the same glass material and cards.
+- When the Calendar module arrives (Dropsini `v2.md`), it follows the reference's Calendar view directly: agenda on the left, month grid on the right.
+
+## Build
+
+- `./install.sh --app` is the single entry point: cargo builds the XCFramework, then xcodegen and xcodebuild, then the app is signed with the local certificate and copied to `/Applications`.
+  `create-signing-cert.sh` moves too and is renamed for UsageTray.
+- `apps/macos/build.sh` stays for development.
+- Prerequisites grow to Xcode, XcodeGen and Rust.
+- Dropsini's data is migrated once.
+  Accessibility and Input Monitoring have to be granted once more, for the new bundle ID.
+
+## Stages
+
+One PR per stage.
+Each stage builds and can be used on its own, and the old Rust macOS app stays as a fallback until stage 6.
+
+1. **Import**: Dropsini into `apps/macos/` with its git history, plus the Platforms table in `README.md`.
+   The app is still called Dropsini and behaves exactly as before.
+2. **FFI**: `crates/ffi` with UniFFI, the XCFramework build script, and a small Swift test that drives `Core` in demo mode.
+3. **Usage tab**: the Usage tab, the closed-notch quota warning, the merged status item, notifications through Swift, and the Liquid Glass / Classic material with the new tab switcher.
+4. **Settings and report**: the Usage pane in Settings and the token and cost report window.
+5. **Rename**: bundle ID `dev.kucengorenji.usagetray`, the Dropsini data migration, the new `install.sh --app`, version 1.0.0.
+6. **Clean-up**: delete `crates/macos`, update the docs, archive the `dropsini` repo.
+
+## Before `crates/macos` is deleted
+
+- Every macOS row that is ✅ for the old app in the README's Platforms table is ✅ for the merged app.
+- The merged app has been used every day for several days without going back to the old one.
+- It has been tested by hand (there is no automated end-to-end test).
