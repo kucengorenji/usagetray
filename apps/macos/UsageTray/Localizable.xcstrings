@@ -1246,6 +1246,16 @@
         }
       }
     },
+    "The Tray and what's playing live in the notch. On a display without one, a notch shaped like the MacBook's is drawn at the top and works the same. Off, dropping on the notch opens a shelf, as before.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tray dan yang sedang diputar ada di notch. Di layar tanpa notch, notch berbentuk seperti milik MacBook digambar di atas dan bekerja sama persis. Jika dimatikan, melepas file di notch membuka shelf seperti sebelumnya."
+          }
+        }
+      }
+    },
     "UsageTray listens for the shake gesture in the background, which macOS only allows once Accessibility access is granted.": {
       "localizations": {
         "id": {
@@ -3412,16 +3422,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Teks diambil & disalin!"
-          }
-        }
-      }
-    },
-    "The Tray and what's playing live in the notch. On a display without one, a small black pill at the top stands in for it. Off, dropping on the notch opens a shelf, as before.": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tray dan yang sedang diputar ada di notch. Di layar tanpa notch, pil hitam kecil di atas menggantikannya. Jika dimatikan, melepas file di notch membuka shelf seperti sebelumnya."
           }
         }
       }

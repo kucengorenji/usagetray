@@ -740,7 +740,7 @@ A window ignores the mouse entirely or not at all. The closed notch has to
 take hover, clicks and drags from other apps while letting the menu bar
 beside it work, and the open notch has to let clicks beside its shape
 through. So a small sensor window covers exactly the closed notch (opaque
-hardware, or our own pill), and the panel that draws the shape ignores the
+hardware, or our own simulated one), and the panel that draws the shape ignores the
 mouse until the notch opens — and then only outside the shape, toggled by
 mouse-moved monitors, which need no permission.
 

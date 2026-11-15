@@ -55,7 +55,7 @@ struct NotchSettings: View {
                         app?.notch.updateVisibility()
                     }
             } footer: {
-                Text("The Tray and what's playing live in the notch. On a display without one, a small black pill at the top stands in for it. Off, dropping on the notch opens a shelf, as before.").settingsFooter()
+                Text("The Tray and what's playing live in the notch. On a display without one, a notch shaped like the MacBook's is drawn at the top and works the same. Off, dropping on the notch opens a shelf, as before.").settingsFooter()
             }
 
             Section {

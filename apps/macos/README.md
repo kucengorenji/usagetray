@@ -2,7 +2,7 @@
 
 A native macOS app that puts the notch to work, in the spirit of [NotchNook](https://getnotchnook.com/).
 Hover the notch and it peeks; click and it opens into a black panel that grows out of the hardware, with a **Tray** for files and a **Home** tab showing what's playing.
-On a Mac or display without a notch, a small black pill at the top of the screen stands in for it.
+On a Mac or display without a notch, a notch is drawn at the top of the screen, shaped like the MacBook's, and works the same.
 
 It began as a [Dropover](https://dropoverapp.com/) clone, and that is still in here: a floating shelf you summon by shaking the cursor mid-drag (or with a hotkey), drop things on, and drag back out anywhere.
 

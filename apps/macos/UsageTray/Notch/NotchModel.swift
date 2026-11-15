@@ -211,7 +211,9 @@ final class NotchModel {
 
     var bottomRadius: CGFloat {
         switch state.phase {
-        case .closed: placement.isHardware ? 9 : notchSize.height / 2
+        // The hardware's own radius, so a simulated notch is drawn the way
+        // a real one looks.
+        case .closed: NotchGeometry.bottomRadius(forHeight: notchSize.height)
         case .peek: 14
         case .open: 28
         }

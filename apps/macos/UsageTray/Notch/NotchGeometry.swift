@@ -12,8 +12,8 @@ nonisolated struct NotchScreen: Equatable, Sendable {
 }
 
 /// Where one notch lives: which display, and the closed notch's rect in
-/// screen coordinates — the hardware cut-out, or the virtual pill drawn on a
-/// display without one.
+/// screen coordinates — the hardware cut-out, or the simulated notch drawn
+/// on a display without one.
 nonisolated struct NotchPlacement: Equatable, Sendable {
     let displayID: CGDirectDisplayID
     let screenFrame: NSRect
@@ -41,10 +41,13 @@ nonisolated enum NotchGeometry {
     /// physical notch width on the 14"/16" MacBook Pro.
     static let fallbackNotchWidth: CGFloat = 200
 
-    /// The virtual notch on a display without one: a little narrower than
-    /// the hardware notch, since it covers live menu bar rather than a
-    /// camera housing.
-    static let virtualNotchWidth: CGFloat = 180
+    /// The built-in notch's width for its height when no notched display is
+    /// attached to measure: 185 × 32 pt on a 14" MacBook Pro.
+    static let defaultNotchAspect: CGFloat = 185.0 / 32.0
+
+    /// The hardware notch's bottom corner radius, as a share of its height:
+    /// 9 pt on a 32 pt notch.
+    static let bottomRadiusRatio: CGFloat = 9.0 / 32.0
 
     /// The virtual notch's height when the menu bar's height can't be read —
     /// it auto-hides, so the visible frame reaches the top of the screen.
@@ -70,20 +73,45 @@ nonisolated enum NotchGeometry {
         )
     }
 
-    /// The pill drawn on a display without a notch: centred, flush with the
-    /// top edge, as tall as the menu bar.
-    static func virtualNotchRect(screenFrame: NSRect, visibleFrame: NSRect) -> NSRect {
+    /// The notch drawn on a display without one, shaped like the hardware:
+    /// centred, flush with the top edge, as tall as that display's menu bar
+    /// and as wide as the built-in notch is for its height (`aspect`,
+    /// width ÷ height).
+    static func virtualNotchRect(screenFrame: NSRect, visibleFrame: NSRect, aspect: CGFloat = defaultNotchAspect) -> NSRect {
         let menuBar = screenFrame.maxY - visibleFrame.maxY
         let height = menuBar > 0 ? menuBar : fallbackMenuBarHeight
+        // Even, so it is centred on whole points.
+        let width = (height * aspect / 2).rounded() * 2
         return NSRect(
-            x: screenFrame.midX - (virtualNotchWidth / 2),
+            x: screenFrame.midX - width / 2,
             y: screenFrame.maxY - height,
-            width: virtualNotchWidth,
+            width: width,
             height: height
         )
     }
 
-    static func placement(for screen: NotchScreen) -> NotchPlacement {
+    /// The bottom corner radius of a notch this tall, hardware or simulated.
+    static func bottomRadius(forHeight height: CGFloat) -> CGFloat {
+        (height * bottomRadiusRatio).rounded()
+    }
+
+    /// Width ÷ height of the first hardware notch among `screens`, so a
+    /// simulated notch matches the built-in one next to it; nil without one.
+    static func hardwareAspect(of screens: [NotchScreen]) -> CGFloat? {
+        for screen in screens {
+            if let rect = notchRect(
+                screenFrame: screen.frame,
+                safeAreaTop: screen.safeAreaTop,
+                leftArea: screen.leftArea,
+                rightArea: screen.rightArea
+            ), rect.height > 0 {
+                return rect.width / rect.height
+            }
+        }
+        return nil
+    }
+
+    static func placement(for screen: NotchScreen, aspect: CGFloat = defaultNotchAspect) -> NotchPlacement {
         if let hardware = notchRect(
             screenFrame: screen.frame,
             safeAreaTop: screen.safeAreaTop,
@@ -95,7 +123,7 @@ nonisolated enum NotchGeometry {
         return NotchPlacement(
             displayID: screen.displayID,
             screenFrame: screen.frame,
-            notchRect: virtualNotchRect(screenFrame: screen.frame, visibleFrame: screen.visibleFrame),
+            notchRect: virtualNotchRect(screenFrame: screen.frame, visibleFrame: screen.visibleFrame, aspect: aspect),
             isHardware: false
         )
     }
@@ -103,7 +131,8 @@ nonisolated enum NotchGeometry {
     /// The notches to show, one per chosen display. `screens` is in
     /// `NSScreen.screens` order: the first is the one with the menu bar.
     static func placements(for screens: [NotchScreen], mode: NotchDisplayMode) -> [NotchPlacement] {
-        let all = screens.map(placement(for:))
+        let aspect = hardwareAspect(of: screens) ?? defaultNotchAspect
+        let all = screens.map { placement(for: $0, aspect: aspect) }
         switch mode {
         case .allDisplays:
             return all
