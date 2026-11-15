@@ -1,52 +1,65 @@
 import SwiftUI
 @preconcurrency import UsageTrayCore
 
-/// One limit on the Home tab: a tall card filled from the bottom to what is
-/// left, coloured by how much that is.
-struct UsageGaugeCard: View {
+/// One account on the Home tab: a ring of what is left of its tightest
+/// limit around the provider's logo, with how much and whose under it.
+struct UsageRingCell: View {
     let gauge: UsageGauge
 
     var body: some View {
         let colour = gauge.level.colour
-        GeometryReader { proxy in
-            let fill = proxy.size.height * gauge.percentLeft / 100
-            ZStack(alignment: .bottom) {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(.white.opacity(0.08))
-                VStack(spacing: 0) {
-                    Rectangle().fill(colour).frame(height: fill > 0 ? 2 : 0)
-                    LinearGradient(colors: [colour.opacity(0.42), colour.opacity(0.16)], startPoint: .top, endPoint: .bottom)
-                }
-                .frame(height: fill)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(alignment: .top) {
-                        ProviderLogo(provider: gauge.provider, size: 16)
-                        Spacer(minLength: 2)
-                        Text(verbatim: percentText(gauge.percentLeft))
-                            .font(.system(size: 13, weight: .bold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(colour)
-                            .contentTransition(.numericText())
-                    }
-                    Spacer(minLength: 0)
-                    Text(verbatim: gauge.title)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .lineLimit(1)
-                    Text(verbatim: gauge.window)
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.5))
-                        .lineLimit(1)
-                }
-                .padding(9)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        VStack(spacing: 5) {
+            UsageRing(fraction: gauge.percentLeft / 100, colour: colour, lineWidth: 5)
+                .overlay(ProviderLogo(provider: gauge.provider, size: 20))
+                .frame(width: 48, height: 48)
+            VStack(spacing: 0) {
+                Text(verbatim: percentText(gauge.percentLeft))
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(colour)
+                    .contentTransition(.numericText())
+                Text(verbatim: shortTitle)
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .animation(Motion.smooth, value: gauge.percentLeft)
+        .help(Text(verbatim: "\(gauge.title) · \(gauge.window): \(percentText(gauge.percentLeft))"))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("\(gauge.title), \(gauge.window): \(percentText(gauge.percentLeft)) left"))
+    }
+
+    /// An email's name part: "me@…" is the account, the domain isn't.
+    private var shortTitle: String {
+        gauge.title.split(separator: "@").first.map(String.init) ?? gauge.title
+    }
+}
+
+/// What is left, as a ring filled clockwise from the top over a dim track,
+/// with a soft glow in its colour.
+struct UsageRing: View {
+    let fraction: Double
+    let colour: Color
+    var lineWidth: CGFloat = 5
+
+    var body: some View {
+        let clamped = max(0, min(1, fraction))
+        ZStack {
+            Circle()
+                .stroke(.white.opacity(0.1), lineWidth: lineWidth)
+            Circle()
+                .trim(from: 0, to: clamped)
+                .stroke(
+                    AngularGradient(colors: [colour.opacity(0.7), colour], center: .center, startAngle: .degrees(0), endAngle: .degrees(360 * clamped)),
+                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+                .shadow(color: colour.opacity(0.45), radius: 4)
+        }
+        .padding(lineWidth / 2)
+        .animation(Motion.smooth, value: clamped)
     }
 }
 
@@ -222,7 +235,14 @@ private struct UsageAccountCard: View {
         }
         .padding(UsageLayout.cardPadding)
         .frame(width: UsageLayout.cardWidth, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.white.opacity(0.08)))
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(LinearGradient(colors: [.white.opacity(0.11), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(LinearGradient(colors: [.white.opacity(0.13), .white.opacity(0.03)], startPoint: .top, endPoint: .bottom), lineWidth: 0.75)
+        )
         .overlay(alignment: .leading) {
             RoundedRectangle(cornerRadius: 1.5)
                 .fill(account.provider.colour)
@@ -324,8 +344,10 @@ private struct UsageLimitBar: View {
             let width = proxy.size.width
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.12))
-                Capsule().fill(colour)
+                Capsule()
+                    .fill(LinearGradient(colors: [colour.opacity(0.75), colour], startPoint: .leading, endPoint: .trailing))
                     .frame(width: max(0, min(1, used / 100)) * width)
+                    .shadow(color: colour.opacity(0.35), radius: 3)
                 if let elapsed {
                     Rectangle()
                         .fill(.white.opacity(0.85))

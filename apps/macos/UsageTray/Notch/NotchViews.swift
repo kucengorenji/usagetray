@@ -158,7 +158,7 @@ private struct NotchOpenView: View {
                 case .tray: NotchTrayTab(tray: model.tray)
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, NotchModel.tabPadding)
             .padding(.top, 4)
             .frame(width: content.width, height: content.height)
             // A new tab is a new view, so it arrives the way the panel does.
@@ -180,11 +180,13 @@ private struct NotchOpenView: View {
 /// except the current tab, which shows its name. Settings at the end.
 private struct NotchTabPill: View {
     let model: NotchModel
+    /// The selection's highlight slides from tab to tab.
+    @Namespace private var selection
 
     var body: some View {
         HStack(spacing: 2) {
             ForEach(NotchTab.allCases, id: \.self) { tab in
-                NotchTabButton(tab: tab, isSelected: model.state.tab == tab) {
+                NotchTabButton(tab: tab, isSelected: model.state.tab == tab, selection: selection) {
                     withAnimation(Motion.notch) { model.send(.tabSelected(tab)) }
                 }
             }
@@ -208,13 +210,16 @@ private struct NotchTabPill: View {
                 Capsule().fill(Color.black)
             }
         }
+        .overlay(Capsule().strokeBorder(.white.opacity(0.1), lineWidth: 0.75))
         .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+        .help(Text("Shift-scroll to switch tabs"))
     }
 }
 
 private struct NotchTabButton: View {
     let tab: NotchTab
     let isSelected: Bool
+    let selection: Namespace.ID
     let action: () -> Void
     @State private var isHovered = false
 
@@ -233,7 +238,16 @@ private struct NotchTabButton: View {
             .padding(.horizontal, isSelected ? 10 : 8)
             .frame(height: 26)
             .foregroundStyle(isSelected ? .white : .white.opacity(isHovered ? 0.9 : 0.55))
-            .background(Capsule().fill(.white.opacity(isSelected ? 0.18 : isHovered ? 0.08 : 0)))
+            .background {
+                if isSelected {
+                    Capsule()
+                        .fill(LinearGradient(colors: [.white.opacity(0.24), .white.opacity(0.14)], startPoint: .top, endPoint: .bottom))
+                        .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
+                        .matchedGeometryEffect(id: "selection", in: selection)
+                } else if isHovered {
+                    Capsule().fill(.white.opacity(0.08))
+                }
+            }
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

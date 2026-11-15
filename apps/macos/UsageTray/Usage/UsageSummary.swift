@@ -22,32 +22,55 @@ nonisolated enum UsageLevel: Equatable, Sendable {
     }
 }
 
-/// The closed notch's reason to speak up about usage (`docs/merge-plan.md`,
-/// Behaviour): a limit at or below 20% left, or used up.
+/// The closed notch's reason to speak up about usage: an account whose
+/// weekly limit is nearly gone (5% or less left) or used up. Shorter limits
+/// come back on their own within hours and stay out of the notch.
 nonisolated struct UsageWarning: Equatable, Sendable {
     let provider: Provider
     let account: String
     let window: String
     let percentLeft: Double
+    /// How many accounts are at or under the threshold, this one included.
+    let count: Int
 
-    /// At or below this much left, the closed notch shows the limit.
-    static let threshold: Double = 20
+    /// At or below this much of a weekly limit left, the closed notch warns.
+    static let threshold: Double = 5
 
     /// Shown as 0%: used up, as far as anyone looking at it can tell.
     var isExhausted: Bool {
         percentLeft < 0.5
     }
 
-    init?(lowest: Lowest?) {
-        guard let lowest, lowest.percentLeft <= Self.threshold else { return nil }
-        provider = lowest.provider
-        account = lowest.account
-        window = lowest.window
-        percentLeft = max(0, lowest.percentLeft)
+    init(provider: Provider, account: String, window: String, percentLeft: Double, count: Int = 1) {
+        self.provider = provider
+        self.account = account
+        self.window = window
+        self.percentLeft = max(0, percentLeft)
+        self.count = count
+    }
+
+    /// The tightest weekly limit at or under the threshold, if any account
+    /// has one.
+    init?(accounts: [Account]) {
+        let low = accounts.compactMap { account -> (Account, LimitWindow)? in
+            let weekly = account.windows.filter { $0.kind == .weekly || $0.kind == .weeklyScoped }
+            guard let tightest = weekly.min(by: { $0.leftPercent < $1.leftPercent }),
+                  tightest.leftPercent <= Self.threshold
+            else { return nil }
+            return (account, tightest)
+        }
+        guard let (account, window) = low.min(by: { $0.1.leftPercent < $1.1.leftPercent }) else { return nil }
+        self.init(
+            provider: account.provider,
+            account: account.title,
+            window: window.label,
+            percentLeft: window.leftPercent,
+            count: low.count
+        )
     }
 }
 
-/// One tall card on the Home tab: an account's tightest limit.
+/// One ring on the Home tab: an account's tightest limit.
 nonisolated struct UsageGauge: Equatable, Sendable, Identifiable {
     let id: String
     let provider: Provider
@@ -61,7 +84,7 @@ nonisolated struct UsageGauge: Equatable, Sendable, Identifiable {
     }
 
     /// The accounts closest to running out, tightest first.
-    static func lowest(in accounts: [Account], limit: Int = 3) -> [UsageGauge] {
+    static func lowest(in accounts: [Account], limit: Int = 8) -> [UsageGauge] {
         let gauges = accounts
             .compactMap { account -> UsageGauge? in
                 guard let tightest = account.windows.min(by: { $0.leftPercent < $1.leftPercent }) else { return nil }

@@ -62,7 +62,7 @@ final class UsageModel {
     }
 
     var warning: UsageWarning? {
-        UsageWarning(lowest: state?.lowest)
+        UsageWarning(accounts: accounts)
     }
 
     var gauges: [UsageGauge] {

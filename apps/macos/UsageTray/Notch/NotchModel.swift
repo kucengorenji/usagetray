@@ -32,6 +32,8 @@ final class NotchModel {
     @ObservationIgnored private var dragSources: Set<NotchInputSource> = []
     @ObservationIgnored private var hoverDwell: DispatchWorkItem?
     @ObservationIgnored private var collapseGrace: DispatchWorkItem?
+    /// Where the notch was before the last tab switch (`NotchHold`).
+    @ObservationIgnored private var hold = NotchHold()
 
     /// Short: the notch should answer the pointer, not make it wait.
     static let hoverDwellDelay: TimeInterval = 0.12
@@ -83,6 +85,9 @@ final class NotchModel {
 
     func send(_ event: NotchEvent) {
         let before = state.phase
+        if case let .tabSelected(tab) = event, state.phase == .open, tab != state.tab {
+            hold.begin(around: liveRegion)
+        }
         let effects = state.handle(event, behaviour: behaviour)
         if state.phase != before {
             previousPhase = before
@@ -94,6 +99,7 @@ final class NotchModel {
             NotchPreferences.lastTab = tab
         }
         if state.phase != before {
+            if state.phase == .closed { hold.end() }
             onPhaseChange?(before, state.phase)
         }
     }
@@ -157,7 +163,7 @@ final class NotchModel {
     /// there needs a scroll; a message instead of accounts gets the old size.
     func contentSize(for tab: NotchTab) -> CGSize {
         switch tab {
-        case .home: CGSize(width: 760, height: 124)
+        case .home: CGSize(width: NotchHomeLayout.width(rings: usage.gauges.count) + 2 * Self.tabPadding, height: 124)
         case .music: CGSize(width: 440, height: 126)
         case .usage:
             usage.failure == nil && !usage.accounts.isEmpty ? usagePlan.size : CGSize(width: 700, height: 196)
@@ -171,6 +177,8 @@ final class NotchModel {
         return UsageLayout.plan(for: usage.accounts.map(UsageLayout.Card.init), maxWidth: room)
     }
 
+    /// Space either side of a tab's content, inside the body.
+    static let tabPadding: CGFloat = 16
     /// Space under a tab's content, inside the body.
     static let contentBottomInset: CGFloat = 14
     /// How much a hover swells an empty notch, from its top edge.
@@ -317,14 +325,61 @@ final class NotchModel {
         return wing.contains(point)
     }
 
-    /// What counts as "inside" the notch: its shape, and the pill under it.
+    /// What counts as "inside" the notch: its shape and the pill under it,
+    /// and while a tab switch is settling, where they were before it.
     func contains(_ point: NSPoint) -> Bool {
-        shapeFrame.contains(point) || (pillFrame?.contains(point) ?? false)
+        hold.contains(point, live: liveRegion)
+    }
+
+    /// The same, for the pointer: reaching the new shape, or leaving the
+    /// old one, ends the hold.
+    func pointerIsInside(_ point: NSPoint) -> Bool {
+        hold.update(point, live: liveRegion)
+    }
+
+    /// The shape and the pill as they are drawn now, a little forgiving
+    /// at the edges while open so brushing past a corner isn't leaving.
+    private var liveRegion: [NSRect] {
+        let slack: CGFloat = state.phase == .open ? 6 : 0
+        return [shapeFrame.insetBy(dx: -slack, dy: -slack)] + (pillFrame.map { [$0.insetBy(dx: -slack, dy: -slack)] } ?? [])
     }
 
     /// The open notch's top band, level with the hardware notch: nothing is
     /// drawn under the camera.
     var headerHeight: CGFloat {
         max(notchSize.height, 30)
+    }
+}
+
+/// A tab switch resizes the open notch, and the pill under it moves with
+/// the body's height: the pointer that just clicked a tab can end up over
+/// nothing, which used to read as leaving and closed the notch. So the
+/// shape and pill from before the switch still count as inside, until the
+/// pointer either reaches what is drawn now or leaves them too.
+nonisolated struct NotchHold: Equatable, Sendable {
+    private(set) var held: [NSRect] = []
+
+    mutating func begin(around live: [NSRect]) {
+        held += live
+    }
+
+    mutating func end() {
+        held = []
+    }
+
+    func contains(_ point: NSPoint, live: [NSRect]) -> Bool {
+        live.contains { $0.contains(point) } || held.contains { $0.contains(point) }
+    }
+
+    mutating func update(_ point: NSPoint, live: [NSRect]) -> Bool {
+        if live.contains(where: { $0.contains(point) }) {
+            held = []
+            return true
+        }
+        guard held.contains(where: { $0.contains(point) }) else {
+            held = []
+            return false
+        }
+        return true
     }
 }
