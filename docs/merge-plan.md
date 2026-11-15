@@ -78,11 +78,12 @@ This is the existing Home player moved to its own tab; nothing about the media s
 
 ### Usage
 
-Laid out like the reference's Calendar view: two columns.
+Every account and every limit is visible at once: no selection and no scrolling.
+(This replaced the first, Calendar-style layout of an account list beside the selected account's limits.)
 
-- Left: one card per account, with a coloured bar on its left edge in the provider's colour, the account name, and the next reset time.
-  A stopped instance gets a green **Start** pill where the reference has **Join**.
-- Right: the selected account's limits as bars with the window-progress marker, the reset pill, and pace.
+- One card per account, with a coloured stripe in the provider's colour, the account name, its plan, and a green **Start** pill for a stopped instance.
+- Every limit in the card on two lines: name, bar with the window-progress marker and what is left; then how much is used, when it resets and the pace.
+- Cards are packed into as few columns as keep the tab short, up to four, and the notch opens to exactly that size (`UsageLayout`).
 - Header: when the last refresh ran and when the next is due, plus Refresh.
 
 ### Tray
