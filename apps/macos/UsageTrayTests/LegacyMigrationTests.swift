@@ -131,4 +131,42 @@ final class LegacyMigrationTests: XCTestCase {
         XCTAssertFalse(LegacyMigration.generations.contains { $0.folderName == AppIdentity.name })
         XCTAssertTrue(LegacyMigration.pathFiles.contains("tray.json"))
     }
+
+    /// An empty shelves file in the new folder, as a launch or a test run
+    /// leaves it, must not keep the real one from moving in.
+    func testAnEmptyNewFileGivesWayToAnOldOneWithItems() throws {
+        let old = scratch.appendingPathComponent("Dropsini", isDirectory: true)
+        let new = scratch.appendingPathComponent("UsageTray", isDirectory: true)
+        try write(#"[{"id":"A","items":[{"id":"1"},{"id":"2"}]}]"#, to: old.appendingPathComponent("shelves.json"))
+        try write("[]", to: new.appendingPathComponent("shelves.json"))
+        try write("[]", to: new.appendingPathComponent("tray.json"))
+
+        LegacyMigration.discardEmptyFiles(in: new, replacedBy: old)
+        LegacyMigration.migrateFolder(from: old, to: new)
+
+        XCTAssertEqual(LegacyMigration.itemCount(in: new.appendingPathComponent("shelves.json")), 2)
+        XCTAssertEqual(LegacyMigration.itemCount(in: new.appendingPathComponent("tray.json")), 0, "nothing older to replace it with")
+    }
+
+    func testANewFileWithItemsIsNeverReplaced() throws {
+        let old = scratch.appendingPathComponent("Dropsini", isDirectory: true)
+        let new = scratch.appendingPathComponent("UsageTray", isDirectory: true)
+        try write(#"[{"id":"1"}]"#, to: old.appendingPathComponent("tray.json"))
+        try write(#"[{"id":"2"},{"id":"3"}]"#, to: new.appendingPathComponent("tray.json"))
+
+        LegacyMigration.discardEmptyFiles(in: new, replacedBy: old)
+
+        XCTAssertEqual(LegacyMigration.itemCount(in: new.appendingPathComponent("tray.json")), 2)
+    }
+
+    func testAnUnreadableFileIsNotEmpty() throws {
+        let file = scratch.appendingPathComponent("shelves.json")
+        try write("not json", to: file)
+        XCTAssertNil(LegacyMigration.itemCount(in: file))
+    }
+
+    func testTheTestHostNeverUsesTheRealSupportFolder() {
+        XCTAssertTrue(AppIdentity.isTestHost)
+        XCTAssertFalse(AppIdentity.supportFolder.path.contains("Library/Application Support"))
+    }
 }
