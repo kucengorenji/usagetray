@@ -37,6 +37,20 @@ settings:
     CODE_SIGN_IDENTITY: "$(LOCAL_CODE_SIGN_IDENTITY)"
     CODE_SIGNING_REQUIRED: NO
     CODE_SIGNING_ALLOWED: YES
+  configs:
+    # Debug (tests, Xcode runs) builds for this Mac only: usagetray-core is
+    # often built for the host alone. build.sh sets ARCHS for Release from
+    # the architectures the core was built for.
+    Debug:
+      ONLY_ACTIVE_ARCH: YES
+
+# usagetray-core, through UniFFI (`crates/ffi`). The XCFramework and its
+# Swift bindings are build output: build.sh makes them first, and so must
+# anything else that builds this project
+# (`../../scripts/build-xcframework.sh`).
+packages:
+  UsageTrayCore:
+    path: ../../crates/ffi/swift
 
 targets:
   Dropsini:
@@ -58,6 +72,7 @@ targets:
       - path: ThirdParty/mediaremote-adapter/LICENSE
         buildPhase: resources
     dependencies:
+      - package: UsageTrayCore
       # Embedded, never linked: only the perl script loads it, into perl.
       - target: MediaRemoteAdapter
         embed: true

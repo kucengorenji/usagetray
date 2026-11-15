@@ -28,6 +28,13 @@ if [ ! -f "$XCCONFIG" ]; then
   cp "${XCCONFIG}.template" "$XCCONFIG"
 fi
 
+# usagetray-core, which the app links as a Swift package. Always rebuilt:
+# cargo is incremental, and a stale core is a bug nobody would think to
+# look for. SKIP_CORE=1 skips it when only Swift changed.
+if [ "${SKIP_CORE:-0}" != "1" ]; then
+  ../../scripts/build-xcframework.sh
+fi
+
 if [ ! -d "$PROJECT" ]; then
   echo "⚙️  ${PROJECT} not found — generating via xcodegen..."
   xcodegen generate
@@ -64,16 +71,22 @@ if [ "$CONFIGURED_IDENTITY" != "$SIGN_IDENTITY" ]; then
   sed -i '' "s/^LOCAL_CODE_SIGN_IDENTITY *=.*/LOCAL_CODE_SIGN_IDENTITY = ${SIGN_IDENTITY}/" "$XCCONFIG"
 fi
 
-echo "🔨 Building Dropsini (${CONFIGURATION})..."
+# The signing identity comes from Signing.xcconfig, kept in step above. Not
+# passed here as well: command-line settings reach every target, including
+# the usagetray-core package, which would then demand a development team.
+#
+# The app can only be built for the architectures usagetray-core was.
+CORE_LIB="$(find ../../crates/ffi/swift/UsageTrayCoreFFI.xcframework -name '*.a' | head -1)"
+ARCHS="$(lipo -archs "$CORE_LIB")"
+
+echo "🔨 Building Dropsini (${CONFIGURATION}, ${ARCHS})..."
 
 xcodebuild \
   -project "$PROJECT" \
   -scheme "$SCHEME" \
   -configuration "$CONFIGURATION" \
   -derivedDataPath "$DERIVED_DATA_DIR" \
-  CODE_SIGN_IDENTITY="$SIGN_IDENTITY" \
-  CODE_SIGNING_REQUIRED=NO \
-  CODE_SIGNING_ALLOWED=YES \
+  ARCHS="$ARCHS" \
   build
 
 APP_SRC="${DERIVED_DATA_DIR}/Build/Products/${CONFIGURATION}/${SCHEME}.app"
