@@ -59,7 +59,7 @@ final class ShelfManager {
 
     /// Where the default shelf persists to. Injectable purely so tests can
     /// pass `nil`: the shared service writes to the *real*
-    /// ~/Library/Application Support/Dropsini/shelf.json, so a test that
+    /// ~/Library/Application Support/UsageTray/shelf.json, so a test that
     /// built a default shelf was reading — and overwriting — whatever the
     /// user actually had on their shelf.
     private let persistence: ShelfPersistenceService?

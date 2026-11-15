@@ -1,7 +1,7 @@
 @testable import UsageTray
 import XCTest
 
-/// Dropsini speaks Indonesian when asked to — System Settings → Language &
+/// UsageTray speaks Indonesian when asked to — System Settings → Language &
 /// Region → Applications, or an Indonesian system.
 @MainActor
 final class LocalizationTests: XCTestCase {

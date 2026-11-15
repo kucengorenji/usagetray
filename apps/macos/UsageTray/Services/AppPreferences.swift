@@ -169,7 +169,7 @@ nonisolated enum AppPreferences {
     }
 
     /// Custom staging root, if the user picked one — nil means the default
-    /// (~/Library/Application Support/Dropsini/Staging). Read once at
+    /// (~/Library/Application Support/UsageTray/Staging). Read once at
     /// launch by ShelfStagingService; changing it takes effect after a
     /// restart rather than migrating already-staged files live.
     static var stagingDirectoryOverride: URL? {

@@ -40,7 +40,7 @@ enum ShakePermission: String, CaseIterable, Identifiable {
     var onboardingMessage: String {
         let reason = switch self {
         case .accessibility:
-            String(localized: "Dropsini listens for the shake gesture in the background, which macOS only allows once Accessibility access is granted.")
+            String(localized: "UsageTray listens for the shake gesture in the background, which macOS only allows once Accessibility access is granted.")
         case .inputMonitoring:
             String(localized: "The shake gesture also needs Input Monitoring access — a separate permission from Accessibility — to actually receive mouse movement in the background.")
         }

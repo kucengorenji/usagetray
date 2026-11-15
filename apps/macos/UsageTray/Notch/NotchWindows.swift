@@ -475,7 +475,7 @@ final class NotchWindowController {
         let settings = NSMenuItem(title: String(localized: "Settings…"), action: #selector(AppDelegate.openSettings), keyEquivalent: ",")
         settings.target = delegate
         menu.addItem(settings)
-        let quit = NSMenuItem(title: String(localized: "Quit Dropsini"), action: #selector(AppDelegate.quitApp), keyEquivalent: "q")
+        let quit = NSMenuItem(title: String(localized: "Quit UsageTray"), action: #selector(AppDelegate.quitApp), keyEquivalent: "q")
         quit.target = delegate
         menu.addItem(quit)
         NSMenu.popUpContextMenu(menu, with: event, for: view)

@@ -169,7 +169,7 @@ final class ImageMarkup: NSObject, NSSharingServiceDelegate {
     /// an edit of the original.
     private nonisolated static func keep(_ url: URL) -> URL? {
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Dropsini-markup-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("UsageTray-markup-\(UUID().uuidString)", isDirectory: true)
         let name = "\(url.deletingPathExtension().lastPathComponent) (Markup).\(url.pathExtension.isEmpty ? "png" : url.pathExtension)"
         let destination = directory.appendingPathComponent(name)
         do {

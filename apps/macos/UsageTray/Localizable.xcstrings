@@ -588,12 +588,12 @@
         }
       }
     },
-    "Choose where Dropsini keeps shelf items": {
+    "Choose where UsageTray keeps shelf items": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pilih tempat Dropsini menyimpan isi shelf"
+            "value": "Pilih tempat UsageTray menyimpan isi shelf"
           }
         }
       }
@@ -912,12 +912,12 @@
         }
       }
     },
-    "Couldn't move Dropsini": {
+    "Couldn't move UsageTray": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dropsini tidak bisa dipindahkan"
+            "value": "UsageTray tidak bisa dipindahkan"
           }
         }
       }
@@ -1246,22 +1246,22 @@
         }
       }
     },
-    "Dropsini listens for the shake gesture in the background, which macOS only allows once Accessibility access is granted.": {
+    "UsageTray listens for the shake gesture in the background, which macOS only allows once Accessibility access is granted.": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dropsini mendengarkan gerakan goyang di latar belakang, dan macOS baru mengizinkannya setelah akses Aksesibilitas diberikan."
+            "value": "UsageTray mendengarkan gerakan goyang di latar belakang, dan macOS baru mengizinkannya setelah akses Aksesibilitas diberikan."
           }
         }
       }
     },
-    "Dropsini v%@": {
+    "UsageTray v%@": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dropsini v%@"
+            "value": "UsageTray v%@"
           }
         }
       }
@@ -1619,7 +1619,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dropsini sedang berjalan dari disk image. Di Applications, Dropsini tetap jalan setelah disk di-eject dan bisa dibuka saat login seperti app lain."
+            "value": "UsageTray sedang berjalan dari disk image. Di Applications, UsageTray tetap jalan setelah disk di-eject dan bisa dibuka saat login seperti app lain."
           }
         }
       }
@@ -1894,12 +1894,12 @@
         }
       }
     },
-    "Move Dropsini to Applications?": {
+    "Move UsageTray to Applications?": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pindahkan Dropsini ke Applications?"
+            "value": "Pindahkan UsageTray ke Applications?"
           }
         }
       }
@@ -2334,12 +2334,12 @@
         }
       }
     },
-    "Open Dropsini at login": {
+    "Open UsageTray at login": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Buka Dropsini saat login"
+            "value": "Buka UsageTray saat login"
           }
         }
       }
@@ -2638,12 +2638,12 @@
         }
       }
     },
-    "Quit Dropsini": {
+    "Quit UsageTray": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keluar dari Dropsini"
+            "value": "Keluar dari UsageTray"
           }
         }
       }
@@ -3714,12 +3714,12 @@
         }
       }
     },
-    "Welcome to Dropsini": {
+    "Welcome to UsageTray": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Selamat datang di Dropsini"
+            "value": "Selamat datang di UsageTray"
           }
         }
       }
@@ -3728,12 +3728,12 @@
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
     },
-    "Where copies of everything on your shelves are kept. A new location applies after restarting Dropsini.": {
+    "Where copies of everything on your shelves are kept. A new location applies after restarting UsageTray.": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tempat salinan semua isi shelf disimpan. Lokasi baru berlaku setelah Dropsini dibuka ulang."
+            "value": "Tempat salinan semua isi shelf disimpan. Lokasi baru berlaku setelah UsageTray dibuka ulang."
           }
         }
       }

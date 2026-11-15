@@ -17,7 +17,7 @@ class InstantActionsService {
         // fail the whole batch.
         let fileURLs = items.compactMap { $0.type == .url ? nil : $0.resolvedURL }
         guard !fileURLs.isEmpty else {
-            let error = NSError(domain: "Dropsini", code: 400, userInfo: [NSLocalizedDescriptionKey: "No file items to compress"])
+            let error = NSError(domain: "UsageTray", code: 400, userInfo: [NSLocalizedDescriptionKey: "No file items to compress"])
             DispatchQueue.main.async { completion(.failure(error)) }
             return
         }
@@ -47,7 +47,7 @@ class InstantActionsService {
         // second, and every image snippet is staged as `image.png`. `zip`
         // follows the links, so the archive holds the files, not the links.
         let scratch = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Dropsini-zip-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("UsageTray-zip-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: scratch) }
 
@@ -155,7 +155,7 @@ class InstantActionsService {
 
         guard process.terminationStatus == 0 else {
             throw NSError(
-                domain: "Dropsini",
+                domain: "UsageTray",
                 code: 500,
                 userInfo: [NSLocalizedDescriptionKey: "Zip compression failed (code \(process.terminationStatus))"]
             )

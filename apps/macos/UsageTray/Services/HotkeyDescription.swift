@@ -106,7 +106,7 @@ enum HotkeyDescription {
     ///
     /// `RegisterEventHotKey` claims a combo system-wide, so a bare key — or
     /// one held only with Shift — would swallow that key in *every* app for
-    /// as long as Dropsini runs. Requiring one of ⌘/⌥/⌃ is what every
+    /// as long as UsageTray runs. Requiring one of ⌘/⌥/⌃ is what every
     /// shortcut recorder does, and for the same reason.
     static func isRegisterable(modifiers: UInt32) -> Bool {
         let required = UInt32(cmdKey) | UInt32(optionKey) | UInt32(controlKey)

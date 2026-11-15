@@ -36,21 +36,10 @@ final class ExternalRequestTests: XCTestCase {
     func testTheSchemeFromBeforeTheRenameStillWorks() {
         XCTAssertEqual(action("dropoverclone://clipboard"), .clipboard)
     }
-}
-
-/// The shelf's Settings… item and every Shortcuts action reach the app
-/// through `AppDelegate.shared`. `NSApp.delegate as? AppDelegate` — what
-/// they used — is always nil under SwiftUI's delegate adaptor.
-@MainActor
-final class AppDelegateReachTests: XCTestCase {
-    @MainActor
-    func testTheAppDelegateCanBeReached() {
-        XCTAssertNotNil(AppDelegate.shared)
-        XCTAssertNotNil(ShelfIntentBridge.delegate)
-    }
 
     func testNotchRouteOpensATab() {
-        XCTAssertEqual(route("dropsini://notch/usage"), ExternalRequest.NotchRoute(tab: .usage))
+        XCTAssertEqual(route("usagetray://notch/usage"), ExternalRequest.NotchRoute(tab: .usage))
+        XCTAssertEqual(route("dropsini://notch/usage"), ExternalRequest.NotchRoute(tab: .usage), "the old scheme still works")
         XCTAssertEqual(route("dropsini:///notch/Music"), ExternalRequest.NotchRoute(tab: .music))
         XCTAssertEqual(route("dropsini://notch"), ExternalRequest.NotchRoute(tab: nil))
     }
@@ -64,5 +53,23 @@ final class AppDelegateReachTests: XCTestCase {
 
     private func route(_ string: String) -> ExternalRequest.NotchRoute? {
         URL(string: string).flatMap(ExternalRequest.NotchRoute.from)
+    }
+
+    func testTheNewSchemeAndTheOldOnesAllWork() {
+        for scheme in ["usagetray", "dropsini", "dropoverclone"] {
+            XCTAssertEqual(action("\(scheme)://shelf"), .shelf, scheme)
+        }
+    }
+}
+
+/// The shelf's Settings… item and every Shortcuts action reach the app
+/// through `AppDelegate.shared`. `NSApp.delegate as? AppDelegate` — what
+/// they used — is always nil under SwiftUI's delegate adaptor.
+@MainActor
+final class AppDelegateReachTests: XCTestCase {
+    @MainActor
+    func testTheAppDelegateCanBeReached() {
+        XCTAssertNotNil(AppDelegate.shared)
+        XCTAssertNotNil(ShelfIntentBridge.delegate)
     }
 }

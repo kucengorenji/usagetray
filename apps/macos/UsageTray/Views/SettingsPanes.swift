@@ -67,7 +67,7 @@ struct GeneralSettings: View {
             } header: {
                 Text("Storage")
             } footer: {
-                Text("Where copies of everything on your shelves are kept. A new location applies after restarting Dropsini.").settingsFooter()
+                Text("Where copies of everything on your shelves are kept. A new location applies after restarting UsageTray.").settingsFooter()
             }
         }
         .formStyle(.grouped)
@@ -95,7 +95,7 @@ struct GeneralSettings: View {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.prompt = String(localized: "Choose")
-        panel.message = String(localized: "Choose where Dropsini keeps shelf items")
+        panel.message = String(localized: "Choose where UsageTray keeps shelf items")
 
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }

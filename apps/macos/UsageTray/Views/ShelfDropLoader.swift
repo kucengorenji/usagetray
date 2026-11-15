@@ -105,7 +105,7 @@ nonisolated enum ShelfDropLoader {
     /// path logs what it was handed instead.
     private static func claim(_ receivers: [NSFilePromiseReceiver], completion: @escaping @MainActor ([ShelfItem]) -> Void) {
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Dropsini-promises-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("UsageTray-promises-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
         let queue = OperationQueue()
