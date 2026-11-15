@@ -10,10 +10,10 @@ struct NotchUsageActivityView: View {
     let warning: UsageWarning
 
     var body: some View {
-        HStack(spacing: 0) {
+        NotchWings(model: model) {
             ProviderLogo(provider: warning.provider, size: model.notchSize.height - 14)
-                .frame(width: NotchModel.activityWing)
-            Spacer(minLength: 0)
+                .frame(width: model.activityWing)
+        } right: {
             ZStack(alignment: .topTrailing) {
                 UsageAlertSign(level: warning.tightest.level, size: 13)
                     .symbolEffect(.pulse, options: .repeating, isActive: warning.isExhausted)
@@ -27,7 +27,7 @@ struct NotchUsageActivityView: View {
                         .offset(x: 7, y: -5)
                 }
             }
-            .frame(width: NotchModel.activityWing)
+            .frame(width: model.activityWing)
         }
         .frame(height: model.notchSize.height)
         .frame(maxHeight: .infinity, alignment: .top)
@@ -50,12 +50,12 @@ struct NotchMediaActivityView: View {
         let height = model.notchSize.height
         let cover = (height * 0.6).rounded()
         let showsControl = isOverControl && model.state.showsQuickPeek
-        HStack(spacing: 0) {
+        NotchWings(model: model) {
             NotchArtwork(media: model.media, size: cover, cornerRadius: (cover * 0.27).rounded(), showsAppIcon: false)
                 .scaleEffect(isPlaying ? 1 : 0.85)
                 .opacity(isPlaying ? 1 : 0.6)
-                .frame(width: NotchModel.activityWing)
-            Spacer(minLength: 0)
+                .frame(width: model.activityWing)
+        } right: {
             ZStack {
                 NotchVisualizer(isPlaying: isPlaying, colour: model.media.accent)
                     .scaleEffect(showsControl ? 1.25 : 1)
@@ -68,7 +68,7 @@ struct NotchMediaActivityView: View {
                         .transition(.blurReplace)
                 }
             }
-            .frame(width: NotchModel.activityWing, height: height)
+            .frame(width: model.activityWing, height: height)
             .contentShape(Rectangle())
             .onHover { isOverControl = $0 }
             .onTapGesture { model.media.togglePlayPause() }
@@ -96,12 +96,12 @@ struct NotchActivityView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
+        NotchWings(model: model) {
             Image(systemName: "tray.full.fill")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.75))
-                .frame(width: NotchModel.activityWing)
-            Spacer(minLength: 0)
+                .frame(width: model.activityWing)
+        } right: {
             Text(store.items.count, format: .number)
                 .font(.system(size: 11, weight: .semibold, design: .rounded))
                 .monospacedDigit()
@@ -109,7 +109,7 @@ struct NotchActivityView: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .background(Capsule().fill(.white.opacity(0.16)))
-                .frame(width: NotchModel.activityWing)
+                .frame(width: model.activityWing)
                 .contentTransition(.numericText())
                 .animation(Motion.snappy, value: store.items.count)
         }
@@ -117,6 +117,24 @@ struct NotchActivityView: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text("\(store.items.count) items in the Tray"))
+    }
+}
+
+/// The closed notch's two wings, either side of the camera — or, where the
+/// menu bar's icons leave no room right of it, both on the left, so the
+/// notch never covers an icon (`NotchModel.wingsOnLeft`).
+struct NotchWings<Left: View, Right: View>: View {
+    let model: NotchModel
+    @ViewBuilder let left: Left
+    @ViewBuilder let right: Right
+
+    var body: some View {
+        HStack(spacing: 0) {
+            left
+            if model.wingsOnLeft { right }
+            Spacer(minLength: 0)
+            if !model.wingsOnLeft { right }
+        }
     }
 }
 

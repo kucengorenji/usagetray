@@ -8,8 +8,6 @@ import SwiftUI
 /// same layout, so the controls don't wander to the corners there.
 struct NotchTabBar: View {
     let model: NotchModel
-    /// The selection's highlight slides from tab to tab.
-    @Namespace private var selection
 
     var body: some View {
         HStack(spacing: 0) {
@@ -34,13 +32,31 @@ struct NotchTabBar: View {
     /// Clear of the camera housing's rounded corners.
     private static let cameraMargin: CGFloat = 6
 
+    /// Each tab's width, and the gap between two.
+    private static let tabWidth: CGFloat = 32
+    private static let tabSpacing: CGFloat = 2
+
+    /// The highlight is one capsule under the row, moved by the current
+    /// tab's place in it, so it always glides straight from the tab before.
+    /// A `matchedGeometryEffect` highlight measured in window coordinates,
+    /// and the panel's window moves and grows for a wider tab such as
+    /// Usage: it flew in from the far right instead.
     private var tabs: some View {
-        HStack(spacing: 2) {
+        let index = CGFloat(NotchTab.allCases.firstIndex(of: model.state.tab) ?? 0)
+        return HStack(spacing: Self.tabSpacing) {
             ForEach(NotchTab.allCases, id: \.self) { tab in
-                NotchTabButton(tab: tab, isSelected: model.state.tab == tab, selection: selection) {
+                NotchTabButton(tab: tab, isSelected: model.state.tab == tab, width: Self.tabWidth) {
                     withAnimation(Motion.notchTab) { model.send(.tabSelected(tab)) }
                 }
             }
+        }
+        .background(alignment: .leading) {
+            Capsule()
+                .fill(LinearGradient(colors: [.white.opacity(0.24), .white.opacity(0.14)], startPoint: .top, endPoint: .bottom))
+                .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
+                .frame(width: Self.tabWidth)
+                .offset(x: index * (Self.tabWidth + Self.tabSpacing))
+                .animation(Motion.notchTab, value: model.state.tab)
         }
         .padding(2)
         .background(Capsule().fill(.white.opacity(0.06)))
@@ -69,7 +85,7 @@ struct NotchTabBar: View {
 private struct NotchTabButton: View {
     let tab: NotchTab
     let isSelected: Bool
-    let selection: Namespace.ID
+    let width: CGFloat
     let action: () -> Void
     @State private var isHovered = false
 
@@ -77,15 +93,11 @@ private struct NotchTabButton: View {
         Button(action: action) {
             Image(systemName: tab.icon)
                 .font(.system(size: 12, weight: .semibold))
-                .frame(width: 32, height: 26)
+                .frame(width: width, height: 26)
                 .foregroundStyle(isSelected ? .white : .white.opacity(isHovered ? 0.9 : 0.55))
                 .background {
-                    if isSelected {
-                        Capsule()
-                            .fill(LinearGradient(colors: [.white.opacity(0.24), .white.opacity(0.14)], startPoint: .top, endPoint: .bottom))
-                            .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
-                            .matchedGeometryEffect(id: "selection", in: selection)
-                    } else if isHovered {
+                    // The current tab's highlight is the row's.
+                    if isHovered, !isSelected {
                         Capsule().fill(.white.opacity(0.08))
                     }
                 }

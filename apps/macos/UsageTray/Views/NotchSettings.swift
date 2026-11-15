@@ -85,7 +85,7 @@ struct NotchSettings: View {
             } header: {
                 Text("Opening")
             } footer: {
-                Text("Two fingers down on the notch opens it, up closes it; left and right over the player skip tracks. Dragging a file to the notch always opens the Tray.").settingsFooter()
+                Text("Two fingers down on the notch opens it, up closes it; left and right switch tabs. Dragging a file to the notch always opens the Tray.").settingsFooter()
             }
             .disabled(!isEnabled)
             .onChange(of: opensOnHover) { _, _ in saveBehaviour() }

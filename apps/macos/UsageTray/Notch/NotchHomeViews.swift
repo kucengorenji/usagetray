@@ -144,7 +144,22 @@ struct NotchMusicTab: View {
                     ) { media.togglePlayPause() }
                     NotchMediaButton(systemName: "forward.fill", size: 14, help: "Next") { media.next() }
                 }
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .trailing) {
+                    if media.hasQueue {
+                        NotchQueueToggle(media: media)
+                            .transition(.opacity)
+                    }
+                }
+                if media.isQueueShown, media.hasQueue {
+                    NotchQueueList(media: media)
+                        .frame(height: NotchModel.queueHeight - 8)
+                        // In from just under the player as the notch grows
+                        // down to it.
+                        .transition(.offset(y: -12).combined(with: .opacity))
+                }
             }
+            .frame(maxHeight: .infinity, alignment: .top)
         } else {
             NotchNothingPlaying()
         }

@@ -53,15 +53,17 @@ pub struct Settings {
 }
 
 fn default_refresh_secs() -> u64 {
-    REFRESH_CHOICES[0]
+    3600
 }
 
 fn deserialize_refresh_secs<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
     u64::deserialize(d).map(normalize_refresh_secs)
 }
 
-/// Choices offered in Settings, in seconds.
-pub const REFRESH_CHOICES: [u64; 3] = [3600, 7200, 10800];
+/// Choices offered in Settings, in seconds: every 5 to 45 minutes for
+/// fresher numbers, or every 1 to 3 hours to probe less. One hour is the
+/// default.
+pub const REFRESH_CHOICES: [u64; 8] = [300, 600, 900, 1800, 2700, 3600, 7200, 10800];
 
 pub fn normalize_refresh_secs(secs: u64) -> u64 {
     if REFRESH_CHOICES.contains(&secs) {
@@ -665,7 +667,7 @@ mod tests {
         let old = r#"{"notifications":true,"idr_per_usd":null,"cost_mode":"usd"}"#;
         let s: Settings = serde_json::from_str(old).unwrap();
         assert_eq!(s.refresh_interval_secs, 3600);
-        for secs in [0, 30, 60, 300, 1800, 3600, 7200, 10800, u64::MAX] {
+        for secs in [0, 30, 60, 300, 600, 900, 1800, 2700, 3600, 7200, 10800, u64::MAX] {
             let old = serde_json::json!({"notifications":true,"idr_per_usd":null,"cost_mode":"usd",
                 "refresh_background_secs":secs,"refresh_open_secs":30});
             let s: Settings = serde_json::from_value(old).unwrap();
@@ -679,6 +681,8 @@ mod tests {
         assert_eq!(interval_label(10800), "3 hours");
         assert_eq!(interval_label(30), "30s");
         assert_eq!(interval_label(900), "15 min");
+        assert_eq!(interval_label(2700), "45 min");
+        assert!(REFRESH_CHOICES.contains(&default_refresh_secs()));
     }
 
     #[test]

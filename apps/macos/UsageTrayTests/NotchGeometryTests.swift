@@ -64,4 +64,16 @@ final class NotchGeometryTests: XCTestCase {
 
         XCTAssertEqual(rect?.width, NotchGeometry.fallbackNotchWidth)
     }
+
+    func testWingsStopShortOfTheFirstMenuBarIcon() {
+        let wing = { (icons: [CGFloat]) in
+            NotchGeometry.activityWing(notchMaxX: 1000, iconMinXs: icons, flare: 10, minimum: 22, maximum: 34)
+        }
+        XCTAssertEqual(wing([]), 34, "no icons: full width")
+        XCTAssertEqual(wing([1100, 1200]), 34, "icons far off: full width")
+        XCTAssertEqual(wing([1200, 1040]), 26, "the nearest icon, less the flare and a gap")
+        XCTAssertEqual(wing([1036]), 22, "as narrow as still holds a cover")
+        XCTAssertNil(wing([1017]), "no room for a wing on the right at all")
+        XCTAssertEqual(wing([990, 1100]), 34, "an icon under the notch is hidden anyway")
+    }
 }

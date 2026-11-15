@@ -175,7 +175,7 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 | Tell pinned shelves apart | Pinning gives a shelf a colour no other shelf is using — its grab handle and its border carry it. Pick a different one from ⌄ → This Shelf → Colour |
 | Pin a shelf | ⌄ → Pin Shelf — keeps it open and excludes it from the next shake, which opens a *new* shelf instead (this is how multiple shelves exist at once) |
 | Close a shelf | ✕ (also unpins it) |
-| Quit / Settings / manual toggle | Menu bar icon (left-click toggles the default shelf, right-click for the menu) |
+| Quit / Settings / manual toggle | Right-click the notch, or the notch's gear; with the menu bar icon switched on, it too (left-click toggles the default shelf, right-click for the menu) |
 
 Settings (right-click the notch, or the menu bar icon → Settings…) has six tabs: **General** (Launch at Login, Liquid Glass or classic, the hotkey, where items are staged), **Notch** (on/off, which displays, how it opens, gestures, haptics, hide in fullscreen, media, the menu bar icon), **Shelves** (hold-a-key, the menu bar and notch targets, where shelves appear and drops go, copy vs move), **Shake** (on/off, sensitivity, permissions, diagnostics), **Automation** (watched folders, custom actions) and **Excluded Apps**.
 
@@ -191,7 +191,7 @@ See [Using it → The notch](#the-notch).
 - **Now Playing** from any app (Music, Spotify, a browser, a web app), through MediaRemote. Since macOS 15.4 only Apple-entitled binaries can read it, so it goes through `/usr/bin/perl` and the bundled, built-from-source [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) (BSD 3-Clause).
 - **Every display**: a simulated notch, shaped like the MacBook's, where there is no real one. By default the notch is on every display with one and on the main display, so it follows you to an external monitor. Settings → Notch → Show On also offers the main display only, or every display.
 - **Gestures and haptics**: swipe down to open, up to close, left and right to skip.
-- **Out of the way**: hidden for fullscreen apps and the lock screen. The menu bar icon can be hidden too.
+- **Out of the way**: hidden for fullscreen apps and the lock screen. The menu bar icon is off by default (the notch's gear and right-click menu reach Settings and Quit); Settings → Notch turns it on.
 - Under the hood: macOS 14+, Swift 6 with main-actor default isolation.
 
 The roadmap and every decision behind it are in [`docs/roadmap/`](docs/roadmap/v1-notch.md).

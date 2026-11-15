@@ -38,6 +38,25 @@ nonisolated enum NotchDisplayMode: String, CaseIterable, Sendable {
 /// Where the notch is, as pure geometry so the rules are testable without a
 /// notched display attached.
 nonisolated enum NotchGeometry {
+    /// How wide the closed notch's right wing can be: up to `maximum`, but
+    /// stopping, flare and all, `gap` short of the nearest menu bar icon
+    /// right of the notch. Nil when that leaves less than `minimum`, too
+    /// little for what a wing holds. `iconMinXs` are the left edges of the
+    /// icons on the notch's display, in screen points.
+    static func activityWing(
+        notchMaxX: CGFloat,
+        iconMinXs: [CGFloat],
+        flare: CGFloat,
+        gap: CGFloat = 4,
+        minimum: CGFloat,
+        maximum: CGFloat
+    ) -> CGFloat? {
+        // An icon starting under the notch is one it hides anyway.
+        guard let nearest = iconMinXs.filter({ $0 >= notchMaxX }).min() else { return maximum }
+        let room = (nearest - notchMaxX - flare - gap).rounded(.down)
+        return room >= minimum ? min(maximum, room) : nil
+    }
+
     /// Used when macOS reports a top safe-area inset (i.e. there *is* a
     /// notch) but not the auxiliary areas either side of it. Roughly the
     /// physical notch width on the 14"/16" MacBook Pro.

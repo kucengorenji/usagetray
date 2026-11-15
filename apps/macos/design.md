@@ -797,6 +797,23 @@ MediaRemote-only, so the scrubber is read-only while YouTube Music is
 controlled through its buttons. `MediaPriority` holds the rule and its
 tests.
 
+### 12.5 The queue is read with JavaScript, after all
+
+The Music tab can show YouTube Music's queue ("Up next") under the player,
+behind a toggle, off until asked for. Accessibility can't read it: the page
+builds the queue into its accessibility tree only while the full player page
+is open, and under the mini player there is no queue in the tree at all
+(measured: about 3,500 nodes, none of them a queue item). The page always
+has it in its DOM, so `YouTubeMusicQueue` runs a line of JavaScript in the
+web app's window over Apple Events, through `osascript` so it can run off
+the main thread. This brings back the browser's "Allow JavaScript from Apple
+Events" switch that §12.4 got rid of for the controls — but only for this
+one feature, chosen by the user, and the list says how to turn it on when
+it's off. Playing a song from the list clicks it on the page. The list is
+read again every 3 seconds while it is shown and at once when the song
+changes; the panel's window keeps room for it, so showing it is only the
+shape growing.
+
 ## 13. Alcove as the style reference
 
 [Alcove](https://tryalcove.com/) is the reference for how the notch *moves and feels*; `docs/merge-plan.md` ("UI direction") still decides what is in it.

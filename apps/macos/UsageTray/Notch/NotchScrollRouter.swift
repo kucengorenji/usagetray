@@ -3,14 +3,14 @@ import SwiftUI
 
 /// What scrolling does to one notch: two fingers down over the closed notch
 /// open it and up over the top band close it (D18); sideways, or Shift and
-/// scroll, steps through the tabs; sideways over the player skips tracks.
+/// scroll, steps through the tabs. Sideways over the player used to skip
+/// tracks, which made the same gesture mean two things in one panel; the
+/// player's buttons do that.
 final class NotchScrollRouter {
     private let model: NotchModel
     private weak var panel: NSPanel?
     private weak var sensorWindow: NSWindow?
     private var swipe = NotchSwipeTracker()
-    /// Left and right over the player, for skipping tracks.
-    private var skipSwipe = NotchSwipeTracker()
     /// Shift-scrolling through the tabs.
     private var tabScroll = NotchTabScroll()
     /// Two fingers sideways through the tabs.
@@ -30,7 +30,6 @@ final class NotchScrollRouter {
         if stepTabIfShiftScrolled(event) { return true }
         guard event.hasPreciseScrollingDeltas else { return false }
         if stepTabIfSwipedSideways(event) { return true }
-        skipIfSwipedSideways(event)
         let location = NSEvent.mouseLocation
         let overSensor = event.window === sensorWindow
         let overHeader = event.window === panel
@@ -79,9 +78,9 @@ final class NotchScrollRouter {
     }
 
     /// Two fingers sideways over the open notch: left for the next tab,
-    /// right for the previous, one tab per gesture (`NotchTabSwipe`). Over
-    /// content that already uses the gesture — the player skips tracks, a
-    /// full Tray scrolls — only the top band switches tabs.
+    /// right for the previous, one tab per gesture (`NotchTabSwipe`). Over a
+    /// full Tray, which scrolls its files sideways, only the top band
+    /// switches tabs.
     private func stepTabIfSwipedSideways(_ event: NSEvent) -> Bool {
         // Every gesture starts over, wherever it started.
         if event.phase == .began || event.phase == .mayBegin {
@@ -113,9 +112,8 @@ final class NotchScrollRouter {
     /// Whether the current tab's own content takes a sideways swipe.
     private var contentScrollsSideways: Bool {
         switch model.state.tab {
-        case .music: model.media.nowPlaying != nil
         case .tray: !model.tray.store.items.isEmpty
-        case .home, .usage: false
+        case .home, .music, .usage: false
         }
     }
 
@@ -134,32 +132,6 @@ final class NotchScrollRouter {
         withAnimation(Motion.notchTab) { model.send(.tabSelected(tabs[target])) }
         if model.behaviour.hapticsEnabled {
             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-        }
-    }
-
-    /// Two fingers left skips to the next track, right goes back (D18).
-    /// Only on the Music tab, over the player rather than the top band, and
-    /// only for a gesture that is mostly sideways.
-    private func skipIfSwipedSideways(_ event: NSEvent) {
-        guard model.behaviour.gesturesEnabled, model.phase == .open, !event.modifierFlags.contains(.shift),
-              model.state.tab == .music, !isOverHeader(NSEvent.mouseLocation),
-              model.media.nowPlaying != nil, event.window === panel,
-              model.shapeFrame.contains(NSEvent.mouseLocation)
-        else {
-            return
-        }
-        if event.phase == .began {
-            skipSwipe.begin()
-        }
-        guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return }
-        let rightward = NotchSwipeTracker.fingerDownDelta(
-            scrollingDeltaY: event.scrollingDeltaX,
-            isDirectionInverted: event.isDirectionInvertedFromDevice
-        )
-        switch skipSwipe.add(fingerDownDelta: rightward) {
-        case .down: model.media.previous()
-        case .up: model.media.next()
-        case nil: break
         }
     }
 }

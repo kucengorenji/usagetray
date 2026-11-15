@@ -17,6 +17,20 @@ final class MediaModel {
     /// instant a track is paused, nor stay forever after.
     private(set) var isLive = false
 
+    /// YouTube Music's queue, while it is shown (`isQueueShown`).
+    private(set) var queue: [QueueItem] = []
+    /// Why there is no queue to show, if there isn't.
+    private(set) var queueFailure: YouTubeMusicQueue.Failure?
+    /// The queue has been read at least once since it was shown.
+    private(set) var hasReadQueue = false
+    /// The Music tab shows the queue under the player. Off until asked for.
+    var isQueueShown = false {
+        didSet {
+            guard !isQueueShown else { return }
+            hasReadQueue = false
+        }
+    }
+
     /// Called when `isLive` changes.
     @ObservationIgnored var onLiveChange: ((Bool) -> Void)?
 
@@ -152,6 +166,47 @@ final class MediaModel {
     func openSourceApp() {
         guard let url = appURL else { return }
         NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    // MARK: - Queue
+
+    /// Only YouTube Music has a queue that can be read.
+    var hasQueue: Bool {
+        source == .youtubeMusic && queueBrowser != nil
+    }
+
+    /// The browser the YouTube Music web app runs in.
+    private var queueBrowser: String? {
+        YouTubeMusicControl.runningApp?.bundleIdentifier.flatMap(YouTubeMusicQueue.browser(ofWebApp:))
+    }
+
+    /// Reads the queue again, off the main actor.
+    func refreshQueue() async {
+        guard let browser = queueBrowser else {
+            queue = []
+            queueFailure = .unavailable
+            return
+        }
+        let result = await Task.detached(priority: .userInitiated) { YouTubeMusicQueue.read(browser: browser) }.value
+        switch result {
+        case let .success(items):
+            if items != queue { queue = items }
+            queueFailure = nil
+        case let .failure(failure):
+            queue = []
+            queueFailure = failure
+        }
+        hasReadQueue = true
+    }
+
+    /// Plays a song from the queue, then reads the queue again to show it
+    /// playing.
+    func play(_ item: QueueItem) async {
+        guard let browser = queueBrowser else { return }
+        let index = item.index
+        await Task.detached(priority: .userInitiated) { YouTubeMusicQueue.play(index: index, browser: browser) }.value
+        try? await Task.sleep(for: .milliseconds(400))
+        await refreshQueue()
     }
 
     // MARK: - Updates

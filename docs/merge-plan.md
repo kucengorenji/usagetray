@@ -61,16 +61,22 @@ The features are the ones above; the reference sets only how they look and move.
   A simulated notch on an external display gets the same layout as the hardware one, so nothing wanders off to the corners there.
   (The first version floated them in a glass pill under the panel; a later one put them in a row under the band, which left too much empty space above the content.)
 - Icons only, every tab the same width, the active one in a filled capsule: switching tabs moves only the highlight, never the row.
+  The highlight is one capsule under the row, placed by the tab's index, so it glides straight from the previous tab; a `matchedGeometryEffect` one flew in from the far right whenever the panel's window grew for a wider tab.
   The gear, which opens Settings, sits right next to the notch, and the active tab's name just right of the gear.
 - Switching tabs springs the panel to the new tab's size; each tab has its own size instead of one fixed size, never narrower than the tab bar needs.
   The old tab's content slides out sideways and the new one's in, the way the tabs went, with no blur (blurring a whole tab every frame made switching lag).
   Both halves read the direction as the slide runs: a view going away keeps the transition it last rendered with, so a stored direction sent the old tab out the way the previous switch went.
-  The open notch's content is laid out at a fixed width (the screen's), centred on the notch, and only cut down to the body: laid out at the body's own width, every switch moved the layout's origin by half the change in width, so the outgoing and incoming tab, the highlight and the tab's name swept sideways the way the panel grew, not the way the tabs went.
+  The open notch's content sits outside the shape's frame, laid out at the panel's width, which doesn't change from tab to tab, and is only masked to the body: inside the body's frame, whose origin moves as the body widens, the outgoing and incoming tab and the tab's name rode that origin and swept sideways by half the change in width, the way the panel grew, not the way the tabs went.
 - Stepping stops at the first and last tab instead of running on round to the other end, which sent the highlight back against the hand.
 - Shift-scrolling over the open notch steps through the tabs: a wheel click is one tab, trackpad scrolling one tab per short stretch, and never two tabs closer together than a switch takes (`NotchTabScroll`).
-- Two fingers sideways over the open notch switch tabs too, left for the next: over Home and Usage anywhere, over Music and a full Tray only in the top band, since there the gesture already skips tracks or scrolls the files.
+- Two fingers sideways over the open notch switch tabs too, left for the next: anywhere over Home, Music and Usage, and over a full Tray only in the top band, since there the gesture scrolls the files.
+  Swiping sideways over the player no longer skips tracks: one gesture meaning two things in one panel made switching tabs unpredictable, and the player's buttons skip.
   One tab per gesture, by the fingers' net movement (`NotchTabSwipe`).
   The axis waits for a few points of movement and has to be clearly sideways, so a scroll down that starts with a pixel of sideways jitter never switches tabs, and fingers settling back as they lift never step the other way.
+
+- The closed notch's wings never cover a menu bar icon.
+  macOS puts the icons as close to the notch as they fit, so each time the wings come out the icons are measured (each app's `AXExtrasMenuBar`, with the Accessibility permission the shake gesture already has; the menu bar draws every icon in one window, so there is nothing to measure without it).
+  The right wing narrows to stop short of the first icon, and with no room for one at all both wings go left of the camera.
 
 ### Home
 
