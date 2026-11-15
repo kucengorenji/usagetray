@@ -41,15 +41,41 @@ struct NotchRootView: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)).animation(Motion.snappy))
         case .peek, .closed:
             if model.state.hasActivity {
-                NotchActivityView(model: model)
-                    .transition(.opacity)
+                if model.media.isLive, let nowPlaying = model.media.nowPlaying {
+                    NotchMediaActivityView(model: model, isPlaying: nowPlaying.isPlaying)
+                        .transition(.opacity)
+                } else {
+                    NotchActivityView(model: model)
+                        .transition(.opacity)
+                }
             }
         }
     }
 }
 
-/// The closed notch's wings while there is something to show (D11): for
-/// now, how much is in the Tray. Media takes the leading wing in chunk 7.
+/// The closed notch's wings while media plays: the cover on the left, bars
+/// in its colour on the right.
+private struct NotchMediaActivityView: View {
+    let model: NotchModel
+    let isPlaying: Bool
+
+    var body: some View {
+        HStack(spacing: 0) {
+            NotchArtwork(media: model.media, size: model.notchSize.height - 10, cornerRadius: 5, showsAppIcon: false)
+                .frame(width: NotchModel.activityWing)
+            Spacer(minLength: 0)
+            NotchVisualizer(isPlaying: isPlaying, colour: model.media.accent)
+                .frame(width: NotchModel.activityWing)
+        }
+        .frame(height: model.notchSize.height)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Now playing: \(model.media.nowPlaying?.title ?? "")"))
+    }
+}
+
+/// The closed notch's wings when the Tray has something in it and nothing
+/// is playing: how much is there.
 private struct NotchActivityView: View {
     let model: NotchModel
     @ObservedObject private var store: ShelfStore
@@ -250,8 +276,14 @@ private struct NotchHomeTab: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            NotchNothingPlaying()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Group {
+                if let nowPlaying = model.media.nowPlaying {
+                    NotchPlayerView(media: model.media, nowPlaying: nowPlaying)
+                } else {
+                    NotchNothingPlaying()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -294,7 +326,7 @@ private struct NotchHomeTab: View {
     }
 }
 
-/// Media comes in chunk 7; until then the left half says so plainly.
+/// The left half when no app is reporting anything.
 private struct NotchNothingPlaying: View {
     var body: some View {
         HStack(spacing: 12) {

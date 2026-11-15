@@ -728,3 +728,39 @@ Doing this found that the card had filled its whole window since v3.9,
 when `.padding(shadowPadding)` went missing: the shadow was clipped and the
 card was 44pt bigger than `ShelfMetrics` said. The metrics are now the
 sizes that were actually on screen, and the margin is back.
+
+## 12. The notch (6.0)
+
+The plan and every decision behind it are in `docs/roadmap/v1-notch.md`; this
+section keeps only what isn't obvious from the code.
+
+### 12.1 Two windows per notch
+
+A window ignores the mouse entirely or not at all. The closed notch has to
+take hover, clicks and drags from other apps while letting the menu bar
+beside it work, and the open notch has to let clicks beside its shape
+through. So a small sensor window covers exactly the closed notch (opaque
+hardware, or our own pill), and the panel that draws the shape ignores the
+mouse until the notch opens — and then only outside the shape, toggled by
+mouse-moved monitors, which need no permission.
+
+### 12.2 Now Playing through perl
+
+Since macOS 15.4 MediaRemote only answers Apple-entitled processes.
+`/usr/bin/perl` is one, so the vendored mediaremote-adapter
+(`ThirdParty/mediaremote-adapter/VENDORED.md`) runs its script in perl, which
+loads the adapter framework — embedded in the app but never linked — and
+streams JSON lines. Built from source by the `MediaRemoteAdapter` target, so
+there is no binary in the repo to trust. The stream is diffed; the merge is
+`NowPlayingStream` and is tested against real output. Everything about it
+sits behind `NowPlayingSource`, so if Apple closes this door, only that one
+type changes.
+
+### 12.3 The visualizer is Core Animation
+
+It doesn't show the audio — that needs a capture permission — only that
+something plays. Written as a repeating SwiftUI animation it cost ~8% CPU,
+permanently, while music played: SwiftUI re-evaluates the view every frame
+in-process. As `CABasicAnimation`s on layers it runs in the render server
+and the app sits at 0%.
+

@@ -106,6 +106,8 @@ final class NotchWindowController {
     /// The last place a drag from outside was seen over the panel.
     private var lastDragPoint: CGPoint?
     private var swipe = NotchSwipeTracker()
+    /// Left and right over the player, for skipping tracks.
+    private var skipSwipe = NotchSwipeTracker()
 
     init(model: NotchModel) {
         self.model = model
@@ -291,6 +293,7 @@ final class NotchWindowController {
     /// open notch's top band closes it. Lower down, scrolling is the Tray's.
     func scrolled(_ event: NSEvent) {
         guard event.hasPreciseScrollingDeltas else { return }
+        skipIfSwipedSideways(event)
         let location = NSEvent.mouseLocation
         let overSensor = event.window === sensorWindow
         let overHeader = event.window === panel
@@ -308,6 +311,31 @@ final class NotchWindowController {
         switch swipe.add(fingerDownDelta: delta) {
         case .down: model.send(.swipedDown)
         case .up: model.send(.swipedUp)
+        case nil: break
+        }
+    }
+
+    /// Two fingers left skips to the next track, right goes back (D18).
+    /// Only on the Home tab, over the open notch's body, and only for a
+    /// gesture that is mostly sideways.
+    private func skipIfSwipedSideways(_ event: NSEvent) {
+        guard model.behaviour.gesturesEnabled, model.phase == .open, model.state.tab == .home,
+              model.media.nowPlaying != nil, event.window === panel,
+              model.shapeFrame.contains(NSEvent.mouseLocation)
+        else {
+            return
+        }
+        if event.phase == .began {
+            skipSwipe.begin()
+        }
+        guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return }
+        let rightward = NotchSwipeTracker.fingerDownDelta(
+            scrollingDeltaY: event.scrollingDeltaX,
+            isDirectionInverted: event.isDirectionInvertedFromDevice
+        )
+        switch skipSwipe.add(fingerDownDelta: rightward) {
+        case .down: model.media.previous()
+        case .up: model.media.next()
         case nil: break
         }
     }

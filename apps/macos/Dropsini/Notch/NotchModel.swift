@@ -18,6 +18,7 @@ nonisolated enum NotchInputSource: Hashable, Sendable {
 final class NotchModel {
     let placement: NotchPlacement
     let tray: TrayModel
+    let media: MediaModel
     private(set) var state = NotchState()
     var behaviour: NotchBehaviour
 
@@ -36,12 +37,19 @@ final class NotchModel {
     /// inside it.
     static let collapseGraceDelay: TimeInterval = 0.35
 
-    init(placement: NotchPlacement, tray: TrayModel, behaviour: NotchBehaviour = NotchPreferences.behaviour) {
+    init(placement: NotchPlacement, tray: TrayModel, media: MediaModel, behaviour: NotchBehaviour = NotchPreferences.behaviour) {
         self.placement = placement
         self.tray = tray
+        self.media = media
         self.behaviour = behaviour
         state.tab = NotchPreferences.lastTab
-        state.hasActivity = !tray.store.items.isEmpty
+        state.hasActivity = Self.hasActivity(tray: tray, media: media)
+    }
+
+    /// Something worth widening the closed notch for: media playing, or
+    /// anything in the Tray.
+    static func hasActivity(tray: TrayModel, media: MediaModel) -> Bool {
+        media.isLive || !tray.store.items.isEmpty
     }
 
     var phase: NotchPhase {

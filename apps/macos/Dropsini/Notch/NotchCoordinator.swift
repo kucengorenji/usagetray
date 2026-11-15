@@ -8,13 +8,15 @@ import Combine
 /// closing the lid, changing resolution all move, add or remove notches.
 final class NotchCoordinator {
     let tray: TrayModel
+    let media: MediaModel
     private(set) var controllers: [NotchWindowController] = []
     private var monitors: [Any] = []
     private var trayCount: AnyCancellable?
     private var isRunning = false
 
-    init(tray: TrayModel) {
+    init(tray: TrayModel, media: MediaModel) {
         self.tray = tray
+        self.media = media
     }
 
     func start() {
@@ -30,11 +32,13 @@ final class NotchCoordinator {
         trayCount = tray.store.$items
             .map(\.isEmpty)
             .removeDuplicates()
-            .sink { [weak self] isEmpty in
-                for controller in self?.controllers ?? [] {
-                    controller.activityChanged(!isEmpty)
-                }
+            .dropFirst()
+            .sink { [weak self] _ in
+                // Published before the change lands; read it after.
+                DispatchQueue.main.async { self?.activityChanged() }
             }
+        media.onLiveChange = { [weak self] _ in self?.activityChanged() }
+        media.start()
         rebuild()
     }
 
@@ -47,6 +51,8 @@ final class NotchCoordinator {
         }
         monitors.removeAll()
         trayCount = nil
+        media.onLiveChange = nil
+        media.stop()
         teardownControllers()
     }
 
@@ -63,6 +69,13 @@ final class NotchCoordinator {
         }
     }
 
+    private func activityChanged() {
+        let active = NotchModel.hasActivity(tray: tray, media: media)
+        for controller in controllers {
+            controller.activityChanged(active)
+        }
+    }
+
     @objc private func screensChanged() {
         rebuild()
     }
@@ -73,7 +86,7 @@ final class NotchCoordinator {
         let placements = NotchGeometry.placements(for: screens, mode: NotchPreferences.displayMode)
         let behaviour = NotchPreferences.behaviour
         controllers = placements.map { placement in
-            NotchWindowController(model: NotchModel(placement: placement, tray: tray, behaviour: behaviour))
+            NotchWindowController(model: NotchModel(placement: placement, tray: tray, media: media, behaviour: behaviour))
         }
         Log.app.info("Notch on \(placements.count, privacy: .public) display(s).")
     }

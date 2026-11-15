@@ -48,6 +48,17 @@ targets:
         excludes:
           - "Info.plist"
           - "Dropsini.entitlements"
+      # Run by /usr/bin/perl, which is entitled to MediaRemoteAdapter's
+      # framework below; the licence ships with it.
+      - path: ThirdParty/mediaremote-adapter/bin/mediaremote-adapter.pl
+        buildPhase: resources
+      - path: ThirdParty/mediaremote-adapter/LICENSE
+        buildPhase: resources
+    dependencies:
+      # Embedded, never linked: only the perl script loads it, into perl.
+      - target: MediaRemoteAdapter
+        embed: true
+        link: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mikelrisyad.dropsini
@@ -69,6 +80,33 @@ targets:
           DEPLOYMENT_POSTPROCESSING: YES
           STRIP_INSTALLED_PRODUCT: YES
           STRIP_STYLE: all
+
+  # Now Playing through MediaRemote (ThirdParty/mediaremote-adapter/VENDORED.md).
+  MediaRemoteAdapter:
+    type: framework
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: ThirdParty/mediaremote-adapter/src
+        excludes:
+          - "test/**"
+      - path: ThirdParty/mediaremote-adapter/include
+        headerVisibility: public
+    settings:
+      base:
+        PRODUCT_NAME: MediaRemoteAdapter
+        PRODUCT_BUNDLE_IDENTIFIER: com.mikelrisyad.dropsini.MediaRemoteAdapter
+        GENERATE_INFOPLIST_FILE: YES
+        CLANG_ENABLE_OBJC_ARC: YES
+        # The script calls into the framework by symbol name.
+        OTHER_CFLAGS: "-fvisibility=default"
+        GCC_SYMBOLS_PRIVATE_EXTERN: NO
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/ThirdParty/mediaremote-adapter/src $(SRCROOT)/ThirdParty/mediaremote-adapter/include"
+        DEFINES_MODULE: NO
+        SKIP_INSTALL: YES
+        # Upstream code, built as upstream builds it.
+        GCC_WARN_INHIBIT_ALL_WARNINGS: YES
+        SWIFT_VERSION: "6.0"
 
   DropsiniTests:
     type: bundle.unit-test
