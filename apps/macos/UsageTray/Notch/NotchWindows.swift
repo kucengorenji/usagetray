@@ -286,6 +286,30 @@ final class NotchWindowController {
         syncSensorFrame()
     }
 
+    /// Narrows the wings so they don't cover the first menu bar icon right
+    /// of the notch — macOS puts the icons as close to the notch as they
+    /// fit, and a full menu bar has one right beside it — or, with no room
+    /// for a wing there at all, puts both wings left of the camera.
+    /// `iconDistances` are from `MenuBarIcons.distancesFromRightEdge`.
+    func fitActivityWings(iconDistances: [CGFloat]) {
+        let screen = model.placement.screenFrame
+        let wing = NotchGeometry.activityWing(
+            notchMaxX: model.placement.notchRect.maxX,
+            iconMinXs: iconDistances.map { screen.maxX - $0 },
+            flare: NotchModel.activityFlare,
+            minimum: NotchModel.minActivityWing,
+            maximum: NotchModel.maxActivityWing
+        )
+        let width = wing ?? NotchModel.maxActivityWing
+        let onLeft = wing == nil
+        guard width != model.activityWing || onLeft != model.wingsOnLeft else { return }
+        withAnimation(Motion.smooth) {
+            model.activityWing = width
+            model.wingsOnLeft = onLeft
+        }
+        syncSensorFrame()
+    }
+
     /// The panel is as big as the largest tab, and Usage grows with the
     /// accounts in it: keep the panel big enough, anchored to the top.
     func syncPanelFrame() {

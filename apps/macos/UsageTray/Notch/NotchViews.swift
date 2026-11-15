@@ -10,15 +10,20 @@ struct NotchRootView: View {
         let shape = model.shapeSize
         let body = model.bodySize
         ZStack(alignment: .top) {
-            NotchBackground(model: model)
-                .frame(width: shape.width, height: shape.height, alignment: .top)
+            ZStack(alignment: .top) {
+                NotchBackground(model: model)
+                    .frame(width: shape.width, height: shape.height, alignment: .top)
 
-            content
-                .frame(width: body.width, height: body.height)
-                .clipShape(NotchShape(topRadius: 0, bottomRadius: model.bottomRadius))
+                closedContent
+                    .frame(width: body.width, height: body.height)
+                    .clipShape(NotchShape(topRadius: 0, bottomRadius: model.bottomRadius))
+            }
+            .frame(width: shape.width, height: shape.height)
+            .scaleEffect(model.scale, anchor: .top)
+            .offset(x: model.bodyOffsetX)
+
+            openContent
         }
-        .frame(width: shape.width, height: shape.height)
-        .scaleEffect(model.scale, anchor: .top)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(Motion.notchMove(from: model.previousPhase, to: model.phase, hasActivity: model.state.hasActivity), value: model.phase)
         .animation(Motion.notchTab, value: model.state.tab)
@@ -28,30 +33,38 @@ struct NotchRootView: View {
         .environment(\.colorScheme, .dark)
     }
 
+    /// The open notch's content sits outside the shape's frame, laid out at
+    /// the panel's width, which doesn't change from tab to tab, and is only
+    /// masked to the body. Inside the body's frame, whose origin moves as
+    /// the body widens, whatever came or went in a tab switch — the old tab,
+    /// the new one, the tab's name — rode that moving origin and swept
+    /// sideways by half the change in width, the way the panel grew rather
+    /// than the way the tabs went. Views that stayed put were corrected for
+    /// it; views coming and going are not.
     @ViewBuilder
-    private var content: some View {
-        switch model.phase {
-        case .open:
-            // Laid out at a width that never changes, centred on the notch,
-            // and only cut down to the body. Laid out at the body's own
-            // width, every tab switch moved the layout's origin by half the
-            // change in width, and what was coming or going — the old tab,
-            // the new one, the highlight, the tab's name — swept that far
-            // sideways, the way the panel grew rather than the way the tabs
-            // went.
+    private var openContent: some View {
+        if model.phase == .open {
+            let body = model.bodySize
             NotchOpenView(model: model)
-                .frame(width: model.placement.screenFrame.width, height: model.bodySize.height, alignment: .top)
+                .frame(width: model.panelSize.width, height: body.height, alignment: .top)
+                .mask(alignment: .top) {
+                    NotchShape(topRadius: 0, bottomRadius: model.bottomRadius)
+                        .frame(width: body.width, height: body.height)
+                }
                 .transition(.notchContent)
-        case .peek, .closed:
-            if model.state.hasActivity, let activity = model.activity {
-                ZStack(alignment: .top) {
-                    wings(for: activity)
-                    if model.state.showsQuickPeek {
-                        NotchQuickPeekLine(model: model, activity: activity)
-                            .frame(height: NotchModel.quickPeekHeight)
-                            .padding(.top, model.notchSize.height)
-                            .transition(.notchQuickPeekLine)
-                    }
+        }
+    }
+
+    @ViewBuilder
+    private var closedContent: some View {
+        if model.phase != .open, model.state.hasActivity, let activity = model.activity {
+            ZStack(alignment: .top) {
+                wings(for: activity)
+                if model.state.showsQuickPeek {
+                    NotchQuickPeekLine(model: model, activity: activity)
+                        .frame(height: NotchModel.quickPeekHeight)
+                        .padding(.top, model.notchSize.height)
+                        .transition(.notchQuickPeekLine)
                 }
             }
         }

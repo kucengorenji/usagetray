@@ -1600,6 +1600,16 @@
         }
       }
     },
+    "Hide Up Next": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sembunyikan Berikutnya"
+          }
+        }
+      }
+    },
     "Hide in Full Screen": {
       "localizations": {
         "id": {
@@ -2340,6 +2350,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tidak ada yang diputar"
+          }
+        }
+      }
+    },
+    "Nothing up next": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak ada lagu berikutnya"
           }
         }
       }
@@ -3298,6 +3318,16 @@
         }
       }
     },
+    "Show Up Next": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilkan Berikutnya"
+          }
+        }
+      }
+    },
     "Show What's Playing": {
       "localizations": {
         "id": {
@@ -3560,6 +3590,16 @@
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
     },
+    "To see the queue, turn on View → Developer → Allow JavaScript from Apple Events in Chrome.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untuk melihat antrean, nyalakan View → Developer → Allow JavaScript from Apple Events di Chrome."
+          }
+        }
+      }
+    },
     "Tokens": {
       "localizations": {
         "id": {
@@ -3634,12 +3674,12 @@
         }
       }
     },
-    "Two fingers down on the notch opens it, up closes it; left and right over the player skip tracks. Dragging a file to the notch always opens the Tray.": {
+    "Two fingers down on the notch opens it, up closes it; left and right switch tabs. Dragging a file to the notch always opens the Tray.": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dua jari ke bawah di notch membukanya, ke atas menutupnya; ke kiri dan kanan di atas pemutar melompati lagu. Menyeret file ke notch selalu membuka Tray."
+            "value": "Dua jari ke bawah di notch membukanya, ke atas menutupnya; ke kiri dan kanan berpindah tab. Menyeret file ke notch selalu membuka Tray."
           }
         }
       }
@@ -3650,6 +3690,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lepas Sematan Shelf"
+          }
+        }
+      }
+    },
+    "Up Next": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berikutnya"
           }
         }
       }
@@ -3918,12 +3968,32 @@
         }
       }
     },
+    "YouTube Music's queue isn't available right now.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antrean YouTube Music sedang tidak tersedia."
+          }
+        }
+      }
+    },
     "Your notch, put to work: a Tray for files, what's playing, and a shelf for whatever you're dragging.": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
             "value": "Notch kamu kini bekerja: Tray untuk file, yang sedang diputar, dan shelf untuk apa pun yang kamu seret."
+          }
+        }
+      }
+    },
+    "Allow UsageTray to control Chrome in System Settings → Privacy & Security → Automation.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izinkan UsageTray mengontrol Chrome di Pengaturan Sistem → Privasi & Keamanan → Otomatisasi."
           }
         }
       }

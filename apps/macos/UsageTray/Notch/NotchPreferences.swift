@@ -64,10 +64,12 @@ nonisolated enum NotchPreferences {
         set { defaults.set(newValue, forKey: Key.prefersYouTubeMusic) }
     }
 
-    /// The menu bar icon (D17). Only ever hidden while the notch is on —
-    /// otherwise nothing would be left to reach Settings from.
+    /// The menu bar icon (D17). Off unless switched on: the notch is the
+    /// app's home, and its gear and right-click menu reach Settings and
+    /// Quit. Always shown while the notch is off — otherwise nothing would
+    /// be left to reach Settings from.
     static var showsMenuBarIcon: Bool {
-        get { !isEnabled || (defaults.object(forKey: Key.showsMenuBarIcon) as? Bool ?? true) }
+        get { !isEnabled || (defaults.object(forKey: Key.showsMenuBarIcon) as? Bool ?? false) }
         set { defaults.set(newValue, forKey: Key.showsMenuBarIcon) }
     }
 

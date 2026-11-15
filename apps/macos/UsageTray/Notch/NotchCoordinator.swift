@@ -113,8 +113,35 @@ final class NotchCoordinator {
 
     private func activityChanged() {
         let active = NotchModel.activity(tray: tray, media: media, usage: usage) != nil
+        if active, !wasActive { measureMenuBarIcons() }
+        wasActive = active
         for controller in controllers {
             controller.activityChanged(active)
+        }
+    }
+
+    /// Whether the closed notch showed something last time it was asked.
+    private var wasActive = false
+    /// A measurement of the menu bar's icons is under way.
+    private var isMeasuringIcons = false
+
+    /// Each time the wings come out, where the menu bar's icons are now —
+    /// they come and go with the apps that own them — so the wings stop
+    /// short of them. Takes a moment, off the main actor; until it's back
+    /// the wings keep the width they had.
+    private func measureMenuBarIcons() {
+        guard !isMeasuringIcons else { return }
+        isMeasuringIcons = true
+        let screens = NSScreen.screens.map(\.frame)
+        Task { [weak self] in
+            let distances = await Task.detached(priority: .utility) {
+                MenuBarIcons.distancesFromRightEdge(screens: screens)
+            }.value
+            guard let self else { return }
+            isMeasuringIcons = false
+            for controller in controllers {
+                controller.fitActivityWings(iconDistances: distances)
+            }
         }
     }
 
@@ -163,6 +190,8 @@ final class NotchCoordinator {
         }
         Log.app.info("Notch on \(placements.count, privacy: .public) display(s).")
         updateVisibility()
+        // New notches, maybe on new displays: where are the icons now.
+        measureMenuBarIcons()
     }
 
     // MARK: - Visibility

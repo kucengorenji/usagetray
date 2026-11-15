@@ -32,7 +32,7 @@ D6, D10 and D19 are superseded by "UI direction" in the UsageTray workspace's `d
 | D14 | Notch hides while an app is fullscreen on that display (configurable), and never shows on the login or lock screen. |
 | D15 | Unit tests for pure logic only (geometry, state machine, parsers, display rules). UI is tested by hand. Existing tests stay green. |
 | D16 | Docs: this file and `v2.md`. `PRD.md`, `design.md`, `README.md` are rewritten in the last chunk. |
-| D17 | Menu bar icon stays (Settings, Quit, shake shelf), with an option to hide it; the notch's right-click menu then reaches Settings. |
+| D17 | Menu bar icon (Settings, Quit, shake shelf) is off by default and can be switched on; the notch's gear and right-click menu reach Settings and Quit. |
 | D18 | Gestures: two-finger swipe down on the notch opens, swipe up or click outside closes, swipe left/right on the player skips tracks. All can be switched off. |
 | D19 | Open size is fixed at about 640×190 pt. No user resizing and no size slider in v1. |
 | D20 | Settings gets **Notch** and **Media** panes, the existing shelf panes merge into **Shake Shelf**. Onboarding introduces the notch first and asks for a permission only when the feature that needs it is turned on. |
