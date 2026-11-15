@@ -19,8 +19,10 @@ final class NotchModel {
     let placement: NotchPlacement
     let tray: TrayModel
     let media: MediaModel
+    let usage: UsageModel
     private(set) var state = NotchState()
     var behaviour: NotchBehaviour
+    var appearance: NotchAppearance
 
     /// Called after every change of phase, so the window controller can let
     /// the pointer through (or not) and take or give up the keyboard.
@@ -37,19 +39,36 @@ final class NotchModel {
     /// inside it.
     static let collapseGraceDelay: TimeInterval = 0.35
 
-    init(placement: NotchPlacement, tray: TrayModel, media: MediaModel, behaviour: NotchBehaviour = NotchPreferences.behaviour) {
+    init(
+        placement: NotchPlacement,
+        tray: TrayModel,
+        media: MediaModel,
+        usage: UsageModel,
+        behaviour: NotchBehaviour = NotchPreferences.behaviour,
+        appearance: NotchAppearance = NotchPreferences.appearance
+    ) {
         self.placement = placement
         self.tray = tray
         self.media = media
+        self.usage = usage
         self.behaviour = behaviour
+        self.appearance = appearance
         state.tab = NotchPreferences.lastTab
-        state.hasActivity = Self.hasActivity(tray: tray, media: media)
+        state.hasActivity = Self.activity(tray: tray, media: media, usage: usage) != nil
     }
 
-    /// Something worth widening the closed notch for: media playing, or
-    /// anything in the Tray.
-    static func hasActivity(tray: TrayModel, media: MediaModel) -> Bool {
-        media.isLive || !tray.store.items.isEmpty
+    /// What the closed notch widens to show, if anything (`NotchActivity`).
+    static func activity(tray: TrayModel, media: MediaModel, usage: UsageModel) -> NotchActivity? {
+        NotchActivity.choose(warning: usage.warning, isMediaLive: media.isLive, trayCount: tray.store.items.count)
+    }
+
+    var activity: NotchActivity? {
+        Self.activity(tray: tray, media: media, usage: usage)
+    }
+
+    /// Liquid Glass while open; black whenever closed or peeking.
+    var showsGlass: Bool {
+        appearance == .liquidGlass && state.phase == .open
     }
 
     var phase: NotchPhase {
@@ -123,18 +142,43 @@ final class NotchModel {
 
     // MARK: - Geometry
 
-    /// The open notch's body, not counting the concave flare (D19).
-    static let openSize = CGSize(width: 640, height: 190)
+    /// Each tab's content, below the band level with the hardware notch.
+    /// Sized per tab rather than one size for all (`docs/merge-plan.md`, UI
+    /// direction): the player is small, Home is a wide row of cards.
+    static func contentSize(for tab: NotchTab) -> CGSize {
+        switch tab {
+        case .home: CGSize(width: 760, height: 124)
+        case .music: CGSize(width: 420, height: 118)
+        case .usage: CGSize(width: 700, height: 196)
+        case .tray: CGSize(width: 660, height: 128)
+        }
+    }
+
+    /// Space under a tab's content, inside the body.
+    static let contentBottomInset: CGFloat = 14
     /// What a peek adds to the closed notch.
     static let peekGrowth = CGSize(width: 36, height: 8)
     /// How far each side of the closed notch widens to show live content.
     static let activityWing: CGFloat = 34
+    /// The tab pill, floating under the open body.
+    static let pillHeight: CGFloat = 34
+    static let pillGap: CGFloat = 8
+    /// Wide enough for every tab with one label showing, plus Settings.
+    static let pillHitWidth: CGFloat = 320
 
     /// Room around the shape for its shadow, inside the panel.
     static let shadowMargin: CGFloat = 28
+    /// The largest open flare (`topRadius` while open).
+    private static let openTopRadius: CGFloat = 14
 
     var notchSize: CGSize {
         placement.notchRect.size
+    }
+
+    /// The open body for a tab, not counting the concave flare.
+    func openSize(for tab: NotchTab) -> CGSize {
+        let content = Self.contentSize(for: tab)
+        return CGSize(width: content.width, height: headerHeight + content.height + Self.contentBottomInset)
     }
 
     /// The body's size in the current phase.
@@ -150,7 +194,7 @@ final class NotchModel {
                 height: notchSize.height + Self.peekGrowth.height
             )
         case .open:
-            return Self.openSize
+            return openSize(for: state.tab)
         }
     }
 
@@ -161,7 +205,7 @@ final class NotchModel {
         switch state.phase {
         case .closed: placement.isHardware && !state.showsActivity ? 0 : 6
         case .peek: 8
-        case .open: 14
+        case .open: Self.openTopRadius
         }
     }
 
@@ -169,7 +213,7 @@ final class NotchModel {
         switch state.phase {
         case .closed: placement.isHardware ? 9 : notchSize.height / 2
         case .peek: 14
-        case .open: 24
+        case .open: 28
         }
     }
 
@@ -178,16 +222,22 @@ final class NotchModel {
         CGSize(width: bodySize.width + 2 * topRadius, height: bodySize.height)
     }
 
-    /// The panel is sized once, to the open shape plus room for its shadow,
-    /// and never resized — the shape animates inside it.
-    static func panelSize() -> CGSize {
-        CGSize(width: openSize.width + 2 * 14 + 2 * shadowMargin, height: openSize.height + shadowMargin)
+    /// The panel is sized once, to the largest open shape, the tab pill and
+    /// room for their shadow, and never resized — the shape animates inside.
+    var panelSize: CGSize {
+        let largest = NotchTab.allCases.map(openSize(for:))
+        let width = largest.map(\.width).max() ?? 0
+        let height = largest.map(\.height).max() ?? 0
+        return CGSize(
+            width: width + 2 * Self.openTopRadius + 2 * Self.shadowMargin,
+            height: height + Self.pillGap + Self.pillHeight + Self.shadowMargin
+        )
     }
 
     /// The panel's frame in screen coordinates: centred on the notch, flush
     /// with the top of the screen.
     var panelFrame: NSRect {
-        let size = Self.panelSize()
+        let size = panelSize
         return NSRect(
             x: placement.notchRect.midX - size.width / 2,
             y: placement.screenFrame.maxY - size.height,
@@ -196,7 +246,7 @@ final class NotchModel {
         )
     }
 
-    /// The shape's frame in screen coordinates — what counts as "inside".
+    /// The shape's frame in screen coordinates.
     var shapeFrame: NSRect {
         let size = shapeSize
         return NSRect(
@@ -207,8 +257,26 @@ final class NotchModel {
         )
     }
 
-    /// The open notch's top band, level with the hardware notch: the tab bar
-    /// sits either side of the camera, never under it.
+    /// The tab pill and the gap above it, in screen coordinates, while open.
+    /// The gap counts so moving from the body to the pill isn't leaving.
+    var pillFrame: NSRect? {
+        guard state.phase == .open else { return nil }
+        let top = placement.screenFrame.maxY - bodySize.height
+        return NSRect(
+            x: placement.notchRect.midX - Self.pillHitWidth / 2,
+            y: top - Self.pillGap - Self.pillHeight,
+            width: Self.pillHitWidth,
+            height: Self.pillGap + Self.pillHeight
+        )
+    }
+
+    /// What counts as "inside" the notch: its shape, and the pill under it.
+    func contains(_ point: NSPoint) -> Bool {
+        shapeFrame.contains(point) || (pillFrame?.contains(point) ?? false)
+    }
+
+    /// The open notch's top band, level with the hardware notch: nothing is
+    /// drawn under the camera.
     var headerHeight: CGFloat {
         max(notchSize.height, 30)
     }

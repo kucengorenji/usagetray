@@ -1,53 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// The Home tab's player: artwork, title and artist, a scrubber that seeks,
-/// and the three controls, tinted with the cover's own colour.
-struct NotchPlayerView: View {
-    let media: MediaModel
-    let nowPlaying: NowPlaying
-
-    var body: some View {
-        HStack(spacing: 14) {
-            NotchArtwork(media: media, size: 84, cornerRadius: 12)
-                .onTapGesture { media.openSourceApp() }
-                .help("Show the app that's playing")
-
-            VStack(alignment: .leading, spacing: 6) {
-                VStack(alignment: .leading, spacing: 2) {
-                    MarqueeText(text: nowPlaying.title, font: .system(size: 14, weight: .semibold), maxWidth: 200)
-                        .foregroundStyle(.white)
-                    if let artist = nowPlaying.artist {
-                        MarqueeText(text: artist, font: .system(size: 12), maxWidth: 200)
-                            .foregroundStyle(.white.opacity(0.55))
-                    }
-                    if let sourceName = media.sourceName {
-                        Text(verbatim: sourceName)
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(media.accent.opacity(0.9))
-                            .lineLimit(1)
-                            .accessibilityLabel(Text("Playing in \(sourceName)"))
-                    }
-                }
-
-                NotchScrubber(media: media, nowPlaying: nowPlaying)
-
-                HStack(spacing: 22) {
-                    NotchMediaButton(systemName: "backward.fill", size: 14, help: "Previous") { media.previous() }
-                    NotchMediaButton(
-                        systemName: nowPlaying.isPlaying ? "pause.fill" : "play.fill",
-                        size: 20,
-                        help: nowPlaying.isPlaying ? "Pause" : "Play"
-                    ) { media.togglePlayPause() }
-                    NotchMediaButton(systemName: "forward.fill", size: 14, help: "Next") { media.next() }
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-}
-
 /// The cover, or a note on a plain tile when there isn't one yet; the app's
 /// icon in the corner says where it is playing.
 struct NotchArtwork: View {
@@ -85,7 +38,7 @@ struct NotchArtwork: View {
 
 /// Elapsed and remaining, with a bar that seeks on a drag or a click.
 /// Redrawn twice a second while playing, and not at all while paused.
-private struct NotchScrubber: View {
+struct NotchScrubber: View {
     let media: MediaModel
     let nowPlaying: NowPlaying
     @State private var dragProgress: Double?
@@ -144,7 +97,7 @@ private struct NotchScrubber: View {
     }
 }
 
-private struct NotchMediaButton: View {
+struct NotchMediaButton: View {
     let systemName: String
     let size: CGFloat
     let help: LocalizedStringKey

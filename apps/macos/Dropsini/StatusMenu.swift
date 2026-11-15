@@ -1,4 +1,5 @@
 import AppKit
+@preconcurrency import UsageTrayCore
 
 /// The status item's right-click menu.
 ///
@@ -19,6 +20,7 @@ extension AppDelegate {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         menu.addItem(NSMenuItem(title: String(localized: "Dropsini v\(version)"), action: nil, keyEquivalent: ""))
         menu.addItem(NSMenuItem.separator())
+        addUsageSection(to: menu)
 
         // The one visible sign that the shake gesture is inert — without it,
         // dismissing the onboarding alert (which now never re-appears by
@@ -77,6 +79,45 @@ extension AppDelegate {
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: String(localized: "Quit Dropsini"), action: #selector(quitApp), keyEquivalent: "q"))
         return menu
+    }
+
+    /// Every account's lowest limit, each opening the notch's Usage tab, and
+    /// Refresh. The menu bar app's popover, folded into this menu
+    /// (`docs/merge-plan.md`, Behaviour).
+    private func addUsageSection(to menu: NSMenu) {
+        let accounts = usage.accounts
+        guard !accounts.isEmpty || usage.failure != nil else { return }
+        let header = NSMenuItem(title: String(localized: "Usage"), action: nil, keyEquivalent: "")
+        header.isEnabled = false
+        menu.addItem(header)
+        if let failure = usage.failure {
+            let item = NSMenuItem(title: failure, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+        }
+        for account in accounts {
+            let left = account.leftPercent.map { String(localized: "\(percentText($0)) left") } ?? "—"
+            let item = NSMenuItem(
+                title: "\(account.provider.displayName) · \(account.title) — \(left)",
+                action: #selector(openUsage),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.image = account.provider.logo.map { logo in
+                let small = logo.copy() as? NSImage ?? logo
+                small.size = NSSize(width: 16, height: 16)
+                return small
+            }
+            menu.addItem(item)
+        }
+        let refresh = NSMenuItem(
+            title: usage.isRefreshing ? String(localized: "Refreshing Usage…") : String(localized: "Refresh Usage"),
+            action: usage.isRefreshing ? nil : #selector(refreshUsage),
+            keyEquivalent: "r"
+        )
+        refresh.target = self
+        menu.addItem(refresh)
+        menu.addItem(NSMenuItem.separator())
     }
 
     /// Every open shelf, so none of them can become unreachable.

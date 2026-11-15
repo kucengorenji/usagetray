@@ -40,9 +40,14 @@ extension AppDelegate {
         }
     }
 
-    /// `dropsini://` URLs, so a script or a launcher can open a shelf.
+    /// `dropsini://` URLs, so a script or a launcher can open a shelf or the
+    /// notch.
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
+            if let route = ExternalRequest.NotchRoute.from(url) {
+                notch.open(tab: route.tab ?? NotchPreferences.lastTab)
+                continue
+            }
             switch ExternalRequest.Action.from(url) {
             case .clipboard:
                 newShelfFromClipboard()
