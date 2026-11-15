@@ -4,8 +4,10 @@ import Foundation
 /// UserDefaults-backed user preferences. Values here are read once at
 /// startup (by GlobalHotkeyManager, CursorShakeDetector, ShelfStagingService)
 /// and updated live from SettingsView when the user changes them.
-enum AppPreferences {
-    private static let defaults = UserDefaults.standard
+nonisolated enum AppPreferences {
+    /// UserDefaults is documented thread-safe; it just isn't annotated
+    /// Sendable. Read from the staging service's drop-loading queues too.
+    private nonisolated(unsafe) static let defaults = UserDefaults.standard
 
     private enum Key {
         static let hotkeyKeyCode = "hotkeyKeyCode"

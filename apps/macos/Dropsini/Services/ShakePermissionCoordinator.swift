@@ -148,7 +148,9 @@ final class ShakePermissionCoordinator {
         }
     }
 
-    deinit {
+    /// Isolated: a timer has to be invalidated on the run loop it was
+    /// scheduled on, which is the main one.
+    isolated deinit {
         pollTimer?.invalidate()
     }
 }

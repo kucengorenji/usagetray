@@ -4,6 +4,7 @@ import XCTest
 /// The notch's rect is derived from what macOS reports about the menu bar,
 /// so `NotchGeometry` keeps that as pure arithmetic — otherwise none of it
 /// could be checked without a notched display physically attached.
+@MainActor
 final class NotchGeometryTests: XCTestCase {
     /// A 16" MacBook Pro's built-in display, roughly.
     private let screen = NSRect(x: 0, y: 0, width: 1728, height: 1117)

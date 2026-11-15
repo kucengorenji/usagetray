@@ -6,7 +6,7 @@ import ImageIO
 /// Dropover shows it under every image ("159 KB • 735x1105"), and it's
 /// what tells a thumbnail-sized screenshot from the full-resolution one
 /// when two tiles look alike.
-enum ImageDimensions {
+nonisolated enum ImageDimensions {
     /// Nil for anything that isn't an image ImageIO can read. The size is
     /// as the picture is *shown*: a portrait photo stored sideways with an
     /// EXIF rotation reports as portrait.
@@ -22,7 +22,8 @@ enum ImageDimensions {
 
     /// Views ask on every render, and a file's header doesn't change under
     /// a staged copy — reading it once is enough.
-    private static let cache = NSCache<NSURL, NSValue>()
+    /// NSCache is thread-safe; it just isn't annotated Sendable.
+    private nonisolated(unsafe) static let cache = NSCache<NSURL, NSValue>()
 
     private static func read(_ url: URL) -> CGSize? {
         let options = [kCGImageSourceShouldCache: false] as CFDictionary

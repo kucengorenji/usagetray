@@ -3,6 +3,7 @@ import XCTest
 
 /// Dropsini offers to move itself into Applications only when it is running
 /// from somewhere it shouldn't live.
+@MainActor
 final class InstallLocationTests: XCTestCase {
     private let home = "/Users/someone"
 

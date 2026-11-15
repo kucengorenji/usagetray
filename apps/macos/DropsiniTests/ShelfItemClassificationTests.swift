@@ -2,6 +2,7 @@ import AppKit
 @testable import Dropsini
 import XCTest
 
+@MainActor
 final class ShelfItemClassificationTests: XCTestCase {
     func testHTTPURLIsClassifiedAsURLType() {
         let item = ShelfItem(url: URL(string: "http://example.com")!)

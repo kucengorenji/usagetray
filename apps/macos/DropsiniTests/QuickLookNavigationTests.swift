@@ -2,6 +2,7 @@
 import XCTest
 
 /// Stepping through a shelf with ← and → while Quick Look is open.
+@MainActor
 final class QuickLookNavigationTests: XCTestCase {
     func testArrowsMoveOneItemAtATime() {
         XCTAssertEqual(QuickLookNavigation.index(from: 0, offset: 1, count: 3), 1)

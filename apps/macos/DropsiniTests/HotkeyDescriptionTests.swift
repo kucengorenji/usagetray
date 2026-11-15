@@ -2,6 +2,7 @@ import Carbon.HIToolbox
 @testable import Dropsini
 import XCTest
 
+@MainActor
 final class HotkeyDescriptionTests: XCTestCase {
     // MARK: - Key names
 

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 // The Settings panes. Each is its own view so the window can size itself to

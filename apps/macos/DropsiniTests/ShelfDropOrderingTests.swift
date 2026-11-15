@@ -6,6 +6,7 @@ import XCTest
 /// whatever order their loads finish in. These providers deliberately finish
 /// in *reverse*, so an implementation that stages each item straight from its
 /// own load callback fails.
+@MainActor
 final class ShelfDropOrderingTests: XCTestCase {
     /// A text provider whose load handler answers after `delay`.
     private func provider(text: String, delay: TimeInterval) -> NSItemProvider {
@@ -75,6 +76,7 @@ final class ShelfDropOrderingTests: XCTestCase {
 /// The pasteboard used to be read later, on a background queue. A drag
 /// pasteboard only reliably holds the drag while the drop is being performed,
 /// so by then it could already be empty, and the drop was lost silently.
+@MainActor
 final class PasteboardDropLoadingTests: XCTestCase {
     func testThePasteboardIsReadBeforeTheCallReturns() {
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("DropsiniTests-\(UUID().uuidString)"))

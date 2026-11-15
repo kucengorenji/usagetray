@@ -259,8 +259,4 @@ class CursorShakeDetector {
             }
         }
     }
-
-    deinit {
-        stopMonitoring()
-    }
 }

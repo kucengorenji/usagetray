@@ -6,6 +6,7 @@ import XCTest
 ///
 /// The modifier is read as the drag *starts*, not as it lands: by the drop
 /// the key may already be released, and the destination app has no say.
+@MainActor
 final class DragOutOperationTests: XCTestCase {
     func testItFollowsThePreferenceWithNoModifier() {
         XCTAssertEqual(DragOutOperation.current(default: .copy, modifiers: []), .copy)

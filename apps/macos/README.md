@@ -6,8 +6,8 @@ No Dock icon, no main window — it lives in the menu bar.
 
 ## Requirements
 
-- macOS 13.0+
-- Xcode 15+ (built and tested with Xcode 26.6 / Swift 5.9 tools)
+- macOS 14.0+
+- Xcode 26+ (Swift 6.2 or later: the app is built in Swift 6 language mode with main-actor default isolation; tested with Xcode 27.0 / Swift 6.4)
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen) — `brew install xcodegen`
 - Optional, for the lint/format step: `brew install swiftlint swiftformat`
 
@@ -505,7 +505,7 @@ Measured against [Dropover's tips](https://dropoverapp.com/tips) and the feature
 | Watched folders (Tip #6) | ✅ | New files land on a shelf once they've finished arriving. No rules engine (filter by name/size/kind) — every new file comes |
 | Custom scripts / actions (Tip #14) | ✅ | Shell commands run on the selection, from ⌄ → Custom Actions |
 | Instant AirDrop | ✅ | A button in the expanded header, for the selection |
-| Terminal + Shortcuts integration (Tips #4, #5) | ⚠️ Partial | `dropsini://` URL scheme, Shortcuts actions and a Services entry; no share extension (needs an Apple Developer team — see `task.md`) |
+| Terminal + Shortcuts integration (Tips #4, #5) | ⚠️ Partial | `dropsini://` URL scheme, Shortcuts actions and a Services entry; no share extension (needs an Apple Developer team — see `docs/roadmap/v1-notch.md`) |
 | Dropover Cloud, S3/Drive/OneDrive uploads | ❌ | Out of scope — this app never talks to a network |
 | Desktop widgets, Alfred/Raycast extensions | ❌ | |
 | Colour-coded shelves | ✅ | A fixed palette, per shelf; pinning assigns an unused colour automatically, since that is when two shelves share a screen |

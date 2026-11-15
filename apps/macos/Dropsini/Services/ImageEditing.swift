@@ -109,16 +109,16 @@ final class ImageMarkup: NSObject, NSSharingServiceDelegate {
     private static var current: ImageMarkup?
 
     private weak var window: NSWindow?
-    private let completion: (URL) -> Void
+    private let completion: @MainActor (URL) -> Void
 
-    private init(window: NSWindow?, completion: @escaping (URL) -> Void) {
+    private init(window: NSWindow?, completion: @escaping @MainActor (URL) -> Void) {
         self.window = window
         self.completion = completion
     }
 
     /// Returns false if the editor couldn't be opened for this file.
     @discardableResult
-    static func edit(_ url: URL, in window: NSWindow?, completion: @escaping (URL) -> Void) -> Bool {
+    static func edit(_ url: URL, in window: NSWindow?, completion: @escaping @MainActor (URL) -> Void) -> Bool {
         guard let service = NSSharingService(named: serviceName), service.canPerform(withItems: [url]) else { return false }
         let session = ImageMarkup(window: window, completion: completion)
         current = session
@@ -167,7 +167,7 @@ final class ImageMarkup: NSObject, NSSharingServiceDelegate {
 
     /// Copies the edited file somewhere that outlives the editor, named as
     /// an edit of the original.
-    private static func keep(_ url: URL) -> URL? {
+    private nonisolated static func keep(_ url: URL) -> URL? {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("Dropsini-markup-\(UUID().uuidString)", isDirectory: true)
         let name = "\(url.deletingPathExtension().lastPathComponent) (Markup).\(url.pathExtension.isEmpty ? "png" : url.pathExtension)"

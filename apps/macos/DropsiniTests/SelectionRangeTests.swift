@@ -4,6 +4,7 @@ import XCTest
 /// Exercises the same range-selection math ShelfView.handleSelection uses
 /// for Shift-click, applied directly to a ShelfStore's items so it doesn't
 /// need a SwiftUI view under test.
+@MainActor
 final class SelectionRangeTests: XCTestCase {
     private func rangeSelection(items: [ShelfItem], anchorID: ShelfItem.ID, targetID: ShelfItem.ID) -> Set<ShelfItem.ID>? {
         guard let anchorIndex = items.firstIndex(where: { $0.id == anchorID }),

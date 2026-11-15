@@ -7,6 +7,7 @@ import XCTest
 /// These test the harness, not the gesture — a resampler that quietly
 /// distorts the path would produce exactly the kind of confident, wrong
 /// evidence that design.md §10.3 and §10.5 are both about.
+@MainActor
 final class ShakeTraceTests: XCTestCase {
     /// A smooth oscillation, as a stand-in until the real corpus lands.
     private func syntheticTrace(rate: Double, amplitude: CGFloat, cycles: Double = 4) -> ShakeTrace {
@@ -95,6 +96,7 @@ final class ShakeTraceTests: XCTestCase {
 /// Every service that owns a location must be usable without touching the
 /// user's real files (`PRD.md` Q3). This is the audit, as a test — the
 /// selection tests once cleared a real shelf, staged files and all.
+@MainActor
 final class TestIsolationTests: XCTestCase {
     func testStagingCanBePointedAtAScratchDirectory() throws {
         let scratch = FileManager.default.temporaryDirectory

@@ -143,12 +143,15 @@ extension ShelfItemDrag {
 }
 
 /// Holds its delegate alive for the length of the drag.
-final class ShelfArchivePromiseProvider: NSFilePromiseProvider {
+final nonisolated class ShelfArchivePromiseProvider: NSFilePromiseProvider {
     var retainedDelegate: NSFilePromiseProviderDelegate?
 }
 
 /// Builds the archive when — and only when — the destination accepts the drop.
-final class ShelfArchivePromiseDelegate: NSObject, NSFilePromiseProviderDelegate {
+///
+/// Nonisolated: AppKit calls it on `queue`, never on the main thread, and
+/// everything it holds is immutable.
+final nonisolated class ShelfArchivePromiseDelegate: NSObject, NSFilePromiseProviderDelegate {
     private let fileURLs: [URL]
     private let shelfName: String
     private let queue = OperationQueue()

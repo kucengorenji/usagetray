@@ -5,6 +5,7 @@ import XCTest
 /// Verifies InstantActionsService.compressSync actually flattens paths —
 /// i.e. the fix for M2, where the original implementation baked each
 /// item's full absolute directory hierarchy into the archive.
+@MainActor
 final class ZipFlatteningTests: XCTestCase {
     func testArchiveContainsFlatNamesNotAbsolutePaths() throws {
         let workDir = FileManager.default.temporaryDirectory.appendingPathComponent("zip_test_\(UUID().uuidString)")
@@ -89,6 +90,7 @@ final class ZipFlatteningTests: XCTestCase {
 /// return one item. A shelf of screenshots is all staged as `image.png`, so
 /// the archive renamed them — and before that was fixed, kept only the last
 /// one. The files go out as files now.
+@MainActor
 final class WholeShelfDragTests: XCTestCase {
     private func scratchDirectory() throws -> URL {
         let scratch = FileManager.default.temporaryDirectory

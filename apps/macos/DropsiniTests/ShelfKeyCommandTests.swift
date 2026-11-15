@@ -7,6 +7,7 @@ import XCTest
 /// They live on the shelf rather than in a view so they behave the same
 /// whether the collapsed card or the detail view is showing — which is also
 /// what makes them testable without either.
+@MainActor
 final class ShelfKeyCommandTests: XCTestCase {
     private func makeShelf() -> ManagedShelf {
         let manager = ShelfManager(persistence: nil)
@@ -100,6 +101,7 @@ final class ShelfKeyCommandTests: XCTestCase {
 /// They used to reach whatever app was actually active — the shelf's panel is
 /// non-activating, so clicking it didn't take the keyboard and the arrows
 /// moved Finder's selection instead of the shelf's.
+@MainActor
 final class ShelfArrowKeyTests: XCTestCase {
     private func shelf(withItems count: Int) -> ManagedShelf {
         let shelf = ManagedShelf(name: "Shelf", store: ShelfStore(persistence: nil))

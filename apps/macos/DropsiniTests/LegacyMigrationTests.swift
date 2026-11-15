@@ -2,6 +2,7 @@
 import XCTest
 
 /// Shelves and settings kept under the app's old name survive the rename.
+@MainActor
 final class LegacyMigrationTests: XCTestCase {
     private var scratch: URL!
 

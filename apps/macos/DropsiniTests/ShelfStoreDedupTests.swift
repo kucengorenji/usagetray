@@ -2,6 +2,7 @@ import AppKit
 @testable import Dropsini
 import XCTest
 
+@MainActor
 final class ShelfStoreDedupTests: XCTestCase {
     func testAddingTheSameTextTwiceIsIgnored() {
         let store = ShelfStore(persistence: nil)
@@ -100,6 +101,7 @@ final class ShelfStoreDedupTests: XCTestCase {
 /// the old one — and `remove` deletes the item's staged copy, which the item
 /// still pointed at on its new shelf. An image snippet, which has no source
 /// to fall back to, arrived broken.
+@MainActor
 final class ShelfStoreHandOffTests: XCTestCase {
     func testDetachingKeepsTheStagedCopyForTheItemsNewShelf() throws {
         let item = ShelfItem(image: NSImage(size: NSSize(width: 4, height: 4), flipped: false) { rect in

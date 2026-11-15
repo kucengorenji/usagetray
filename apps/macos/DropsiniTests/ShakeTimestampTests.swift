@@ -15,6 +15,7 @@ import XCTest
 /// derived. The live guard is `ShakeDiagnostics.clockRatio`, which compares
 /// this conversion against the wall clock — a reference we don't control,
 /// which is exactly why it caught what these tests could not.
+@MainActor
 final class ShakeTimestampTests: XCTestCase {
     func testTheRawValueIsNanoseconds() {
         // Stated as a fact about the unit, not as a round trip.

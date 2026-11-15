@@ -3,6 +3,7 @@ import XCTest
 
 /// Rubber-band selection, where a dragged item lands, and a drag back onto
 /// its own shelf being a reorder rather than a second copy.
+@MainActor
 final class ShelfReorderTests: XCTestCase {
     /// Three 100x120 tiles a row, 10pt apart — the grid's shape.
     private func gridFrames(count: Int) -> [(index: Int, frame: CGRect)] {

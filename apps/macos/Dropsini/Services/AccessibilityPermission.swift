@@ -15,7 +15,9 @@ enum AccessibilityPermission {
     /// act in System Settings before it flips to true).
     @discardableResult
     static func requestPrompt() -> Bool {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        // The literal value of `kAXTrustedCheckOptionPrompt`, which is imported
+        // as a mutable global and so can't be read under strict concurrency.
+        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
         return AXIsProcessTrustedWithOptions(options)
     }
 

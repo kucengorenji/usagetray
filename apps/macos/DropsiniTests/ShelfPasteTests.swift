@@ -4,6 +4,7 @@ import XCTest
 
 /// The Paste Clipboard button goes idle when there is nothing to paste, and
 /// a toast only ever takes down itself.
+@MainActor
 final class ShelfPasteTests: XCTestCase {
     private var pasteboard: NSPasteboard!
 

@@ -3,6 +3,7 @@ import XCTest
 
 /// Dropsini speaks Indonesian when asked to — System Settings → Language &
 /// Region → Applications, or an Indonesian system.
+@MainActor
 final class LocalizationTests: XCTestCase {
     private func indonesian() throws -> Bundle {
         let path = try XCTUnwrap(Bundle.main.path(forResource: "id", ofType: "lproj"), "the app ships no Indonesian table")

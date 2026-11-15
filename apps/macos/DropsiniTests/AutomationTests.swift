@@ -2,6 +2,7 @@
 import XCTest
 
 /// Watched folders, custom actions and excluded apps.
+@MainActor
 final class AutomationTests: XCTestCase {
     // MARK: - Excluded apps
 

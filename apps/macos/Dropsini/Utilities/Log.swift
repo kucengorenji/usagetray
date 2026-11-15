@@ -1,6 +1,6 @@
 import os
 
-enum Log {
+nonisolated enum Log {
     static let subsystem = "com.mikelrisyad.dropsini"
 
     static let app = Logger(subsystem: subsystem, category: "app")

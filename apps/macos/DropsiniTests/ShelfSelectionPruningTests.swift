@@ -4,6 +4,7 @@ import XCTest
 /// Removing an item used to leave its id in the selection — only the
 /// multi-select delete path cleared anything — so the detail header's
 /// "n selected" counted rows that no longer existed.
+@MainActor
 final class ShelfSelectionPruningTests: XCTestCase {
     private struct Fixture {
         let manager: ShelfManager

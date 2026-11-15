@@ -3,6 +3,7 @@ import XCTest
 
 /// Every "Compress to ZIP" and every whole-shelf drag-out writes an archive,
 /// and nothing ever removed them — the directory only grew.
+@MainActor
 final class ArchiveExpiryTests: XCTestCase {
     private var archives: URL!
 

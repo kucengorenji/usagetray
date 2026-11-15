@@ -2,6 +2,7 @@
 import XCTest
 
 /// The URL scheme a script or launcher can use to reach a shelf.
+@MainActor
 final class ExternalRequestTests: XCTestCase {
     private func action(_ string: String) -> ExternalRequest.Action? {
         guard let url = URL(string: string) else { return nil }
@@ -40,6 +41,7 @@ final class ExternalRequestTests: XCTestCase {
 /// The shelf's Settings… item and every Shortcuts action reach the app
 /// through `AppDelegate.shared`. `NSApp.delegate as? AppDelegate` — what
 /// they used — is always nil under SwiftUI's delegate adaptor.
+@MainActor
 final class AppDelegateReachTests: XCTestCase {
     @MainActor
     func testTheAppDelegateCanBeReached() {

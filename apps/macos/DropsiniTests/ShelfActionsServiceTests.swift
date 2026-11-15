@@ -2,6 +2,7 @@
 import XCTest
 
 /// The file operations behind the shelf's actions menu.
+@MainActor
 final class ShelfActionsServiceTests: XCTestCase {
     private func scratchDirectory() throws -> URL {
         let scratch = FileManager.default.temporaryDirectory
@@ -77,6 +78,7 @@ final class ShelfActionsServiceTests: XCTestCase {
 }
 
 /// Renaming a shelf's worth of files at once.
+@MainActor
 final class BatchRenameTests: XCTestCase {
     func testFilesAreNumberedAndKeepTheirExtensions() {
         let names = BatchRename.names(base: "Holiday", forFilesNamed: ["a.jpg", "b.png", "c.jpg"])

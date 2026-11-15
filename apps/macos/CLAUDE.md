@@ -7,14 +7,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 A menu-bar-only macOS agent app (no Dock icon, no main window) that reimplements
 [Dropover](https://dropoverapp.com/)'s shelf: a floating card you summon mid-drag
 (cursor shake or ⌥Space), drop files/text/links/images onto, and drag back out
-into another app. macOS 13+, SwiftUI for the shelf's contents, AppKit for
+into another app. macOS 14+, SwiftUI for the shelf's contents, AppKit for
 everything that has to float above other apps.
 
 Three docs carry the context, keep them in sync when the relevant thing changes:
 - `README.md` — how to build/run, the permissions story, feature parity vs Dropover.
 - `design.md` — the *why*: app shape, and the rationale behind each non-obvious choice.
-- `task.md` — the **live** list of open bugs and what's next. `TASKS.md` is the
-  frozen historical log (T0.1–T4.6) and is not added to any more.
+- `docs/roadmap/v1-notch.md` — the **live** task list: the 6.0 overhaul into a
+  NotchNook-style notch app, chunk by chunk, plus the bugs carried over from 5.0.
+  `docs/roadmap/v2.md` is what comes after. The old `task.md` / `TASKS.md`
+  live in git history.
 
 ## Commands
 
@@ -149,6 +151,28 @@ shake/hotkey/drop triggers) → `ShelfManager` (owns every open shelf) →
 
 The pure, unit-tested cores: `ShakeGestureRecognizer` (shake algorithm, no
 AppKit), `ShelfItemSummary`, `NotchDropTarget` geometry, `PanelPlacement`.
+
+## Concurrency (Swift 6)
+
+The app target builds in Swift 6 language mode with
+`SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor`: every type is main-actor isolated
+unless it says otherwise. The test target is nonisolated by default and each
+`XCTestCase` is marked `@MainActor`.
+
+- **Anything that runs on a background queue must be `nonisolated`** — the
+  type, or the function. A closure *written* in main-actor code is isolated
+  to the main actor, and when a framework calls it on another queue it traps
+  at runtime (this is how `CustomActions` crashed the hang test). The ones
+  that are: `ShelfDropLoader`, `ShelfItem`, `ShelfStagingService`,
+  `CustomActions`, `AppPreferences`, `Log`, `FileSize`, `ImageDimensions`,
+  the zip helpers in `InstantActionsService`, `ShelfArchivePromiseDelegate`.
+- Completions that hop back to main are typed `@MainActor (…) -> Void`.
+- `nonisolated(unsafe)` / `@unchecked Sendable` only with a comment saying
+  why it is safe (NSCache, UserDefaults, a lock-guarded class).
+- New observable models use `@Observable`. `ShelfStore` and `ManagedShelf`
+  stay `ObservableObject`: `ShelfManager` drives persistence and panel sizing
+  from their Combine publishers, and macOS 14 has no continuous replacement
+  (`Observations` needs macOS 26).
 
 ## Conventions
 

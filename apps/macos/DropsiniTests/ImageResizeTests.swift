@@ -4,6 +4,7 @@ import XCTest
 
 /// A smaller copy of a picture, never a larger one, and never in place of
 /// the original.
+@MainActor
 final class ImageResizeTests: XCTestCase {
     private var directory: URL!
 
