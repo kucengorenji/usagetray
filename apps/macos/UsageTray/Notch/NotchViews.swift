@@ -44,20 +44,33 @@ struct NotchRootView: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)).animation(Motion.snappy))
         case .peek, .closed:
             if model.state.hasActivity, let activity = model.activity {
-                switch activity {
-                case let .usage(warning):
-                    NotchUsageActivityView(model: model, warning: warning)
-                        .transition(.opacity)
-                case .media:
-                    if let nowPlaying = model.media.nowPlaying {
-                        NotchMediaActivityView(model: model, isPlaying: nowPlaying.isPlaying)
-                            .transition(.opacity)
+                ZStack(alignment: .top) {
+                    wings(for: activity)
+                    if model.state.showsQuickPeek {
+                        NotchQuickPeekLine(model: model, activity: activity)
+                            .frame(height: NotchModel.quickPeekHeight)
+                            .padding(.top, model.notchSize.height)
+                            .transition(.notchQuickPeekLine)
                     }
-                case .tray:
-                    NotchActivityView(model: model)
-                        .transition(.opacity)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func wings(for activity: NotchActivity) -> some View {
+        switch activity {
+        case let .usage(warning):
+            NotchUsageActivityView(model: model, warning: warning)
+                .transition(.notchWing)
+        case .media:
+            if let nowPlaying = model.media.nowPlaying {
+                NotchMediaActivityView(model: model, isPlaying: nowPlaying.isPlaying)
+                    .transition(.notchWing)
+            }
+        case .tray:
+            NotchActivityView(model: model)
+                .transition(.notchWing)
         }
     }
 }
