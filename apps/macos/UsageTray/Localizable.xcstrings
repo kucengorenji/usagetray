@@ -44,6 +44,16 @@
         }
       }
     },
+    "%@ used": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ terpakai"
+          }
+        }
+      }
+    },
     "%@, %@: %@ left": {
       "localizations": {
         "id": {
@@ -1232,6 +1242,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "File yang Dilepas Masuk ke"
+          }
+        }
+      }
+    },
+    "No limits reported": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak ada limit yang dilaporkan"
           }
         }
       }

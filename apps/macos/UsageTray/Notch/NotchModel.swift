@@ -152,13 +152,23 @@ final class NotchModel {
     /// Each tab's content, below the band level with the hardware notch.
     /// Sized per tab rather than one size for all (`docs/merge-plan.md`, UI
     /// direction): the player is small, Home is a wide row of cards.
-    static func contentSize(for tab: NotchTab) -> CGSize {
+    ///
+    /// Usage is as big as every account in it (`UsageLayout`), so nothing
+    /// there needs a scroll; a message instead of accounts gets the old size.
+    func contentSize(for tab: NotchTab) -> CGSize {
         switch tab {
         case .home: CGSize(width: 760, height: 124)
         case .music: CGSize(width: 440, height: 126)
-        case .usage: CGSize(width: 700, height: 196)
+        case .usage:
+            usage.failure == nil && !usage.accounts.isEmpty ? usagePlan.size : CGSize(width: 700, height: 196)
         case .tray: CGSize(width: 660, height: 128)
         }
+    }
+
+    /// Every account's card, in columns that fit this display.
+    var usagePlan: UsageLayout.Plan {
+        let room = placement.screenFrame.width - 2 * (Self.openTopRadius + Self.shadowMargin) - 40
+        return UsageLayout.plan(for: usage.accounts.map(UsageLayout.Card.init), maxWidth: room)
     }
 
     /// Space under a tab's content, inside the body.
@@ -189,7 +199,7 @@ final class NotchModel {
 
     /// The open body for a tab, not counting the concave flare.
     func openSize(for tab: NotchTab) -> CGSize {
-        let content = Self.contentSize(for: tab)
+        let content = contentSize(for: tab)
         return CGSize(width: content.width, height: headerHeight + content.height + Self.contentBottomInset)
     }
 

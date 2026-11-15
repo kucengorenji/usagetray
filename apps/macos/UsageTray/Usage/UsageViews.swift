@@ -52,18 +52,19 @@ struct UsageGaugeCard: View {
 
 // MARK: - Usage tab
 
-/// Every account's limits, laid out like the reference's Calendar view:
-/// accounts on the left, the selected one's limits on the right.
+/// Every account and every limit at once: a card per account, packed into
+/// columns by `UsageLayout`, so nothing needs a click or a scroll to be seen.
 struct NotchUsageTab: View {
     let usage: UsageModel
-    @State private var selectedKey: String?
+    let plan: UsageLayout.Plan
 
     var body: some View {
         // Relative times ("in 2h", "5 min ago") move on while the tab is
         // visible; nothing ticks while it isn't.
         TimelineView(.periodic(from: .now, by: 30)) { context in
-            VStack(spacing: 8) {
+            VStack(spacing: UsageLayout.tabHeaderSpacing) {
                 UsageHeader(usage: usage, now: context.date)
+                    .frame(height: UsageLayout.tabHeader)
                 if let failure = usage.failure {
                     UsageMessage(title: "Usage unavailable", detail: failure)
                 } else if usage.accounts.isEmpty {
@@ -72,33 +73,27 @@ struct NotchUsageTab: View {
                         detail: "Usage is read from the Claude, Codex, Antigravity and Grok apps and CLIs you're signed in to."
                     )
                 } else {
-                    HStack(spacing: 10) {
-                        ScrollView(.vertical, showsIndicators: false) {
-                            VStack(spacing: 6) {
-                                ForEach(usage.accounts, id: \.key) { account in
-                                    UsageAccountRow(
-                                        usage: usage,
-                                        account: account,
-                                        isSelected: account.key == selected?.key,
-                                        now: context.date
-                                    ) { selectedKey = account.key }
+                    let accounts = usage.accounts
+                    HStack(alignment: .top, spacing: UsageLayout.gap) {
+                        ForEach(Array(plan.columns.enumerated()), id: \.offset) { _, column in
+                            VStack(spacing: UsageLayout.gap) {
+                                ForEach(column.filter(accounts.indices.contains), id: \.self) { index in
+                                    UsageAccountCard(usage: usage, account: accounts[index], now: context.date)
                                 }
                             }
-                        }
-                        .frame(width: 250)
-
-                        if let selected {
-                            UsageAccountDetail(account: selected, now: context.date)
-                                .notchCard()
+                            .frame(width: UsageLayout.cardWidth)
                         }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
             }
         }
     }
+}
 
-    private var selected: Account? {
-        usage.accounts.first { $0.key == selectedKey } ?? usage.accounts.first
+extension UsageLayout.Card {
+    init(_ account: Account) {
+        self.init(windows: account.windows.count, hasNote: (account.hint ?? account.note) != nil)
     }
 }
 
@@ -161,66 +156,6 @@ private struct UsageMessage: View {
     }
 }
 
-/// One account in the list: a bar in the provider's colour, its name and
-/// next reset, and either what is left or a Start button for a stopped
-/// instance.
-private struct UsageAccountRow: View {
-    let usage: UsageModel
-    let account: Account
-    let isSelected: Bool
-    let now: Date
-    let select: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            RoundedRectangle(cornerRadius: 1.5)
-                .fill(account.provider.colour)
-                .frame(width: 3)
-                .padding(.vertical, 2)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 5) {
-                    ProviderLogo(provider: account.provider, size: 12)
-                    Text(verbatim: account.title)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                }
-                Text(verbatim: subtitle)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.white.opacity(0.5))
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 4)
-            if account.syncing {
-                ProgressView().controlSize(.mini)
-            }
-            if let stopped = account.instances.first(where: { $0.canStart && !$0.running }) {
-                UsageStartButton(usage: usage, instance: stopped)
-            } else if let left = account.leftPercent {
-                Text(verbatim: percentText(left))
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(UsageLevel(left: left).colour)
-            }
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(isSelected ? 0.14 : 0.06)))
-        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .onTapGesture(perform: select)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-    }
-
-    private var subtitle: String {
-        let reset = account.windows.compactMap(\.resetsAt).filter { $0 > now }.min()
-        if let reset {
-            return String(localized: "Resets in \(UsageTime.span(from: now, to: reset))")
-        }
-        return account.subtitle ?? ""
-    }
-}
-
 /// The green pill that starts a stopped instance, as the reference's Join.
 private struct UsageStartButton: View {
     let usage: UsageModel
@@ -245,55 +180,89 @@ private struct UsageStartButton: View {
             .background(Capsule().fill(Color(nsColor: .systemGreen)))
         }
         .buttonStyle(.plain)
+        .fixedSize()
         .disabled(busy)
         .help(Text("Start \(instance.label)"))
     }
 }
 
-/// The selected account's limits: a bar per window, with the marker for
-/// how far through the window you are, its reset, and its pace.
-private struct UsageAccountDetail: View {
+/// One account, all of it: a stripe in the provider's colour, its name,
+/// a Start button for a stopped instance, and every limit with its bar,
+/// what is left, when it resets and how the pace looks.
+private struct UsageAccountCard: View {
+    let usage: UsageModel
     let account: Account
     let now: Date
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                ProviderLogo(provider: account.provider, size: 16)
-                Text(verbatim: account.title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
-                if let subtitle = account.subtitle {
-                    Text(verbatim: subtitle)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.5))
-                }
-                Spacer(minLength: 0)
-                if account.freshness != .fresh {
-                    Text("Read \(UsageTime.relative.localizedString(for: account.observedAt, relativeTo: now))")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.45))
-                }
-            }
-            .lineLimit(1)
-
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: UsageLayout.headerSpacing) {
+            header
+                .frame(height: UsageLayout.cardHeader)
+            if account.windows.isEmpty {
+                Text("No limits reported")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.45))
+                    .frame(height: UsageLayout.emptyRow)
+            } else {
+                VStack(alignment: .leading, spacing: UsageLayout.windowSpacing) {
                     ForEach(Array(account.windows.enumerated()), id: \.offset) { _, window in
                         UsageLimitRow(window: window, now: now)
-                    }
-                    if let note = account.hint ?? account.note {
-                        Text(verbatim: note)
-                            .font(.system(size: 10))
-                            .foregroundStyle(.white.opacity(0.5))
-                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(height: UsageLayout.windowRow)
                     }
                 }
             }
+            if let note = account.hint ?? account.note {
+                Text(verbatim: note)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(2)
+                    .frame(height: UsageLayout.note, alignment: .topLeading)
+                    .padding(.top, UsageLayout.windowSpacing - UsageLayout.headerSpacing)
+            }
         }
+        .padding(UsageLayout.cardPadding)
+        .frame(width: UsageLayout.cardWidth, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.white.opacity(0.08)))
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(account.provider.colour)
+                .frame(width: 3)
+                .padding(.vertical, 14)
+                .padding(.leading, 4)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var header: some View {
+        HStack(spacing: 6) {
+            ProviderLogo(provider: account.provider, size: 14)
+            Text(verbatim: account.title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white)
+                .layoutPriority(1)
+            if let subtitle = account.subtitle {
+                Text(verbatim: subtitle)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+            Spacer(minLength: 4)
+            if account.syncing {
+                ProgressView().controlSize(.mini)
+            }
+            if let stopped = account.instances.first(where: { $0.canStart && !$0.running }) {
+                UsageStartButton(usage: usage, instance: stopped)
+            } else if account.freshness != .fresh {
+                Text("Read \(UsageTime.relative.localizedString(for: account.observedAt, relativeTo: now))")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.45))
+            }
+        }
+        .lineLimit(1)
     }
 }
 
+/// One limit on two lines: name, bar and what is left; then how much is
+/// used, when it resets and whether it lasts at this pace.
 private struct UsageLimitRow: View {
     let window: LimitWindow
     let now: Date
@@ -304,42 +273,42 @@ private struct UsageLimitRow: View {
             HStack(spacing: 8) {
                 Text(verbatim: window.label)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.75))
-                    .frame(width: 74, alignment: .leading)
+                    .foregroundStyle(.white.opacity(0.8))
+                    .frame(width: 104, alignment: .leading)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 UsageLimitBar(used: window.usedPercent, elapsed: window.elapsedPercent, colour: level.colour)
                 Text(verbatim: percentText(window.leftPercent))
                     .font(.system(size: 11, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(level.colour)
-                    .frame(width: 36, alignment: .trailing)
-                if let reset = window.resetsAt, reset > now {
-                    Text(verbatim: UsageTime.span(from: now, to: reset))
-                        .font(.system(size: 10, weight: .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.7))
-                        .padding(.horizontal, 6)
-                        .frame(height: 16)
-                        .background(Capsule().fill(.white.opacity(0.1)))
-                        .frame(width: 64, alignment: .trailing)
-                } else {
-                    Color.clear.frame(width: 64, height: 16)
-                }
+                    .frame(width: 38, alignment: .trailing)
             }
-            if let pace = window.pace {
-                Group {
-                    if pace.lastsUntilReset {
-                        Text("Lasts until reset")
-                    } else if let out = pace.runsOutAt, out > now {
-                        Text("At this pace, runs out in \(UsageTime.span(from: now, to: out))")
-                    }
-                }
-                .font(.system(size: 10))
-                .foregroundStyle(.white.opacity(0.45))
-                .padding(.leading, 82)
-            }
+            .frame(height: 14)
+            Text(verbatim: details)
+                .font(.system(size: 10).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.5))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(height: 13)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// "62% used · Resets in 2h 10m · At this pace, runs out in 1h 5m".
+    private var details: String {
+        var parts = [String(localized: "\(percentText(window.usedPercent)) used")]
+        if let reset = window.resetsAt, reset > now {
+            parts.append(String(localized: "Resets in \(UsageTime.span(from: now, to: reset))"))
+        }
+        if let pace = window.pace {
+            if pace.lastsUntilReset {
+                parts.append(String(localized: "Lasts until reset"))
+            } else if let out = pace.runsOutAt, out > now {
+                parts.append(String(localized: "At this pace, runs out in \(UsageTime.span(from: now, to: out))"))
+            }
+        }
+        return parts.joined(separator: " · ")
     }
 }
 
