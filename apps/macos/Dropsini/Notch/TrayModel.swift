@@ -29,6 +29,10 @@ final class TrayModel {
     /// A drag is over the AirDrop zone.
     var airDropTargeted = false
 
+    /// Items whose drag out asked for a move: they leave once something
+    /// has accepted the drop, never before (see `ManagedShelf.finishDragOut`).
+    @ObservationIgnored private var itemsToRemoveAfterDragOut: Set<ShelfItem.ID> = []
+
     /// Where share sheets and the Markup editor hang from.
     @ObservationIgnored weak var anchorWindow: NSWindow?
     /// Lifts items onto a new shake shelf — wired by `AppDelegate`, which
@@ -44,7 +48,10 @@ final class TrayModel {
     /// Reads a drop on the open Tray, or on the closed notch.
     func receiveDrop(from pasteboard: NSPasteboard) {
         if let origin = ShelfItemDrag.origin, origin.shelfID == id {
-            return // the Tray's own items, dragged out and let go over it
+            // The Tray's own items, let go back over it: nothing arrives,
+            // and a move that ends here hasn't moved them anywhere.
+            itemsToRemoveAfterDragOut.removeAll()
+            return
         }
         isReceiving = true
         ShelfDropLoader.loadItems(from: pasteboard) { [weak self] items in
@@ -179,7 +186,12 @@ final class TrayModel {
             },
             onDragStarted: { [weak self] in
                 guard let self else { return }
-                ShelfItemDrag.origin = (id, targets(for: item).map(\.id))
+                let carried = targets(for: item).map(\.id)
+                ShelfItemDrag.origin = (id, carried)
+                // Copy or move, by the same preference (and ⌘) as a shelf.
+                if DragOutOperation.current() == .move {
+                    itemsToRemoveAfterDragOut.formUnion(carried)
+                }
                 // ⇧ means "keep the shelf open" on a shake shelf; dragging
                 // out of the Tray must not summon one either.
                 CursorShakeDetector.shared.isDraggingFromOwnShelf = true
@@ -187,6 +199,21 @@ final class TrayModel {
             onResizeImage: { [weak self] preset in self?.resize(item, to: preset) },
             onMarkup: { [weak self] in self?.markup(item) }
         )
+    }
+
+    /// A drag out of the Tray ended. Only a drop something accepted takes
+    /// moved items off it, and they leave by `detach`: the destination may
+    /// still be reading the staged file, and the launch sweep reclaims it.
+    func finishDragOut(operation: NSDragOperation) {
+        let moved = itemsToRemoveAfterDragOut
+        itemsToRemoveAfterDragOut.removeAll()
+        guard !operation.isEmpty, !moved.isEmpty else { return }
+        withAnimation(Motion.items) {
+            for item in store.items where moved.contains(item.id) {
+                store.detach(item)
+            }
+        }
+        selectedIDs.subtract(moved)
     }
 
     private func remove(_ items: [ShelfItem]) {

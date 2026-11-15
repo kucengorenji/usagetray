@@ -634,4 +634,3 @@ Dropsini/
 - Dragging *one* item out of the expanded shelf drags only that item, even when several are selected — the whole-shelf stack is the only multi-item drag.
 - Now Playing depends on a private framework reached through `/usr/bin/perl`. If a macOS update closes that route, Home shows "Nothing playing" and everything else keeps working.
 - The visualizer moves while something plays, but it doesn't follow the audio: following it would need an audio capture permission.
-- Dragging between the Tray and a shelf copies the item; it doesn't move it.

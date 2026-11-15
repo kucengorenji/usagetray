@@ -110,7 +110,7 @@ Code: `TrayModel.swift`, `NotchViews.swift`.
 - [x] AirDrop zone at the end of the Tray: a drop on it goes to AirDrop and stays out of the Tray.
 - [x] Home tab: the latest four Tray items (draggable) plus "Open Tray".
 - [x] Closed wings with the Tray item count (gone at 0). Clear button in the header on the Tray tab.
-- [ ] Dragging between the Tray and shake shelves **copies** for now: each side stages its own copy. Making it a move needs the drag-end operation and `ShelfItemDrag.origin` handled the way `ManagedShelf.finishDragOut` does.
+- [x] Dragging between the Tray and shake shelves follows the copy/move preference (done later, see "Still open in v1").
 - [x] Quick Look (Space) and keyboard selection in the Tray (done later, see "Still open in v1").
 
 **Check by hand:** drop from Finder, a browser image and text; drag out to Finder, Mail and Slack; AirDrop to a phone; quit and relaunch and the Tray is still full.
@@ -173,7 +173,7 @@ Code: `NotchVisibility.swift`, `NotchCoordinator.observeVisibility()`.
 
 Small things, found while building, that are worth doing before v2:
 
-- [ ] Tray ↔ shake shelf drags **move** instead of copy (see Chunk 5).
+- [x] Dragging out of the Tray follows the shelf preference, Settings → Shelves → copy or move (⌘ flips it). A move takes items off the Tray only once a drop has been accepted, and never when they were let go back over the Tray.
 - [x] Quick Look (Space) and the keyboard in the Tray: ← → step the selection or the preview, ⌘A ⌘C ⌘V ⌘⌫. The notch stays open while a preview is up.
 - [ ] Media: an app to ignore list in Settings → Notch → Media (planned in Chunk 9, not yet needed).
 
