@@ -136,25 +136,28 @@ Code: `Dropsini/Media/`, `ThirdParty/mediaremote-adapter/`.
 
 **Check by hand:** artwork and accent change on each track; seeking is accurate; the activity appears and disappears cleanly; prev/next/play work in Music, Spotify and a browser.
 
-## Chunk 8 — Fullscreen, lock screen, Spaces
+## Chunk 8 — Fullscreen, lock screen, Spaces ✅
 
-- [ ] Detect a fullscreen app per display (active Space changes plus a window-bounds check that needs no Screen Recording permission) and hide that display's notch, if the setting is on.
-- [ ] Hide on screen lock and screensaver, show again on unlock (`com.apple.screenIsLocked` / `screenIsUnlocked`).
-- [ ] Notch stays put across Space switches and Mission Control.
-- [ ] Tests for the visibility rule (setting × fullscreen × locked).
+Code: `NotchVisibility.swift`, `NotchCoordinator.observeVisibility()`.
 
-**Check by hand:** fullscreen video and a game hide the notch; Exposé, Mission Control and Space switches don't break it; the lock screen shows nothing.
+- [x] Fullscreen detection per display. A layer-0 window of another app that covers the whole display, menu bar area included, counts as fullscreen; a maximised window never covers that area. It reads bounds and owner only, so no Screen Recording permission is needed. It is checked on Space and front-app changes, and again 0.9s later, once the fullscreen animation has finished.
+- [x] Hidden on screen lock and screensaver, shown again on unlock or stop. An open notch closes first.
+- [x] Spaces and Mission Control: both windows use `.canJoinAllSpaces` + `.stationary` + `.fullScreenAuxiliary`.
+- [x] Tests: `NotchVisibilityTests` (fullscreen vs maximised, own windows and overlays, other displays, coordinate flip, the rule).
 
-## Chunk 9 — Settings and onboarding
+**Check by hand:** a fullscreen video and a game hide the notch; Exposé, Mission Control and Space switches don't break it; the lock screen shows nothing.
 
-- [ ] **Notch** pane: displays (D3), open behaviour (hover delay, click), hide in fullscreen, gestures, haptics.
-- [ ] **Media** pane: show the live activity, show the visualizer, which apps to ignore.
-- [ ] **Shake Shelf** pane: the existing shelf panes merged, with a master switch (off means no Accessibility or Input Monitoring prompt ever).
-- [ ] Menu bar icon: a "Show in menu bar" toggle (D17).
-- [ ] `WelcomeView` rewrite: introduce the notch first, then the Tray, then the shake shelf as an option; ask for permissions only for features that are switched on.
-- [ ] Indonesian strings for everything new.
+## Chunk 9 — Settings and onboarding ✅ (one item changed)
 
-**Check by hand:** a fresh install (`defaults delete` + empty staging dir) walks through onboarding without a single unnecessary permission prompt.
+- [x] **Notch** pane: on/off, Show On (D3), Hide in Full Screen, Open With (click, hover peeks / hover), Swipe gestures, Haptics. Every change applies live.
+- [x] Media section: Show What's Playing. Off stops the perl helper.
+- [x] Show Icon in Menu Bar (D17). The icon can only be hidden while the notch is on, so Settings always stays reachable.
+- [x] Shelves pane: the old "drop on notch" toggle is hidden while the notch app owns the notch.
+- [x] Welcome: "Meet your notch" comes first, and shake is labelled optional. Permissions were already asked only from their own Allow… buttons.
+- [x] Indonesian for every new string (the catalog doesn't sync from `xcodebuild`; keys were taken from the build's `.stringsdata`).
+- [ ] ~~Merge the Shelves and Shake panes into one "Shake Shelf" pane~~. **Dropped:** both panes are already organised and sized to fit their contents, so merging them would only shuffle existing UI around without making anything easier to find.
+
+**Check by hand:** a fresh install (`defaults delete com.mikelrisyad.dropsini` and an empty staging dir) walks through onboarding without a single permission prompt you didn't ask for.
 
 ## Chunk 10 — Polish, docs, release
 

@@ -175,6 +175,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         button.addSubview(dropView)
         menuBarDropView = dropView
+        applyMenuBarIconVisibility()
+    }
+
+    /// Settings → Notch can hide the icon; the notch's own menu then reaches
+    /// Settings.
+    func applyMenuBarIconVisibility() {
+        statusItem?.isVisible = NotchPreferences.showsMenuBarIcon
     }
 
     /// New files in a watched folder land on a shelf the way a drop on the

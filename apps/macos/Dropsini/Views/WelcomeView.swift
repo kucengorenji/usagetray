@@ -26,7 +26,15 @@ struct WelcomeView: View {
                 .padding(.bottom, 22)
 
             VStack(spacing: 12) {
-                step(number: 1, title: "Open a shelf") {
+                if NotchPreferences.isEnabled {
+                    step(number: 1, title: "Meet your notch") {
+                        Text("Hover the notch to peek, click to open it. Drop files on it to keep them in the Tray, and see what's playing on Home.")
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                step(number: stepNumber(2), title: "Open a shelf") {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) {
                             Text("Press")
@@ -43,7 +51,7 @@ struct WelcomeView: View {
                     }
                 }
 
-                step(number: 2, title: "Allow the shake gesture") {
+                step(number: stepNumber(3), title: "Allow the shake gesture (optional)") {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(ShakePermission.allCases) { permission in
                             permissionRow(permission)
@@ -55,7 +63,7 @@ struct WelcomeView: View {
                     }
                 }
 
-                step(number: 3, title: "Keep it around") {
+                step(number: stepNumber(4), title: "Keep it around") {
                     Toggle("Open Dropsini at login", isOn: launchAtLoginBinding)
                         .toggleStyle(.switch)
                         .controlSize(.small)
@@ -66,7 +74,7 @@ struct WelcomeView: View {
             Spacer(minLength: 20)
 
             HStack {
-                Text("Settings live in the menu bar icon's menu.")
+                Text(NotchPreferences.isEnabled ? "Right-click the notch for Settings." : "Settings live in the menu bar icon's menu.")
                     .font(.caption)
                     .foregroundColor(.secondary)
                 Spacer()
@@ -77,7 +85,7 @@ struct WelcomeView: View {
             .padding(.horizontal, 28)
             .padding(.bottom, 22)
         }
-        .frame(width: 520, height: 560)
+        .frame(width: 520, height: NotchPreferences.isEnabled ? 660 : 560)
         .onReceive(permissionPoll) { _ in
             permissionStates = Self.currentPermissionStates()
         }
@@ -91,10 +99,17 @@ struct WelcomeView: View {
                 .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
             Text("Welcome to Dropsini")
                 .font(.system(size: 24, weight: .bold, design: .rounded))
-            Text("A shelf for whatever you're dragging. It lives in your menu bar.")
+            Text(NotchPreferences.isEnabled
+                ? "Your notch, put to work: a Tray for files, what's playing, and a shelf for whatever you're dragging."
+                : "A shelf for whatever you're dragging. It lives in your menu bar.")
                 .foregroundColor(.secondary)
         }
         .multilineTextAlignment(.center)
+    }
+
+    /// Steps count from 1 whether or not the notch step is shown.
+    private func stepNumber(_ withNotch: Int) -> Int {
+        NotchPreferences.isEnabled ? withNotch : withNotch - 1
     }
 
     private func step(number: Int, title: LocalizedStringKey, @ViewBuilder content: () -> some View) -> some View {

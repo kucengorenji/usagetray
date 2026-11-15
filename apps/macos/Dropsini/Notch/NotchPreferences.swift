@@ -13,6 +13,9 @@ nonisolated enum NotchPreferences {
         static let gesturesEnabled = "notch.gestures"
         static let hapticsEnabled = "notch.haptics"
         static let lastTab = "notch.lastTab"
+        static let hidesInFullscreen = "notch.hidesInFullscreen"
+        static let mediaEnabled = "notch.media"
+        static let showsMenuBarIcon = "showsMenuBarIcon"
     }
 
     /// The notch is the app's home, so it is on unless switched off.
@@ -39,6 +42,25 @@ nonisolated enum NotchPreferences {
             defaults.set(newValue.gesturesEnabled, forKey: Key.gesturesEnabled)
             defaults.set(newValue.hapticsEnabled, forKey: Key.hapticsEnabled)
         }
+    }
+
+    /// A fullscreen video or game hides that display's notch.
+    static var hidesInFullscreen: Bool {
+        get { defaults.object(forKey: Key.hidesInFullscreen) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Key.hidesInFullscreen) }
+    }
+
+    /// Now Playing in the notch. Off stops the helper process altogether.
+    static var mediaEnabled: Bool {
+        get { defaults.object(forKey: Key.mediaEnabled) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Key.mediaEnabled) }
+    }
+
+    /// The menu bar icon (D17). Only ever hidden while the notch is on —
+    /// otherwise nothing would be left to reach Settings from.
+    static var showsMenuBarIcon: Bool {
+        get { !isEnabled || (defaults.object(forKey: Key.showsMenuBarIcon) as? Bool ?? true) }
+        set { defaults.set(newValue, forKey: Key.showsMenuBarIcon) }
     }
 
     static var lastTab: NotchTab {
