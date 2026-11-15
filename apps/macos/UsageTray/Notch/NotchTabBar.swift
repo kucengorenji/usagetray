@@ -1,41 +1,30 @@
 import SwiftUI
 
 /// The tabs, in the open notch's top band: a row of icons that never
-/// changes width, so switching tabs moves nothing but the highlight. The
-/// current tab's name and Settings are on the other side. Either side of the
-/// camera on a hardware notch — the tabs left of it, hugging it; the name
-/// right of it, hugging it, and Settings at the far end — and in one row
-/// where the band is empty.
+/// changes width, so switching tabs moves nothing but the highlight. Either
+/// side of the notch, on every display, hugging it the way a MacBook's
+/// camera has them: the tabs on the left, Settings and the current tab's
+/// name on the right. The simulated notch on an external display gets the
+/// same layout, so the controls don't wander to the corners there.
 struct NotchTabBar: View {
     let model: NotchModel
     /// The selection's highlight slides from tab to tab.
     @Namespace private var selection
 
     var body: some View {
-        Group {
-            if model.placement.isHardware {
-                HStack(spacing: 0) {
-                    HStack(spacing: 0) {
-                        Spacer(minLength: 0)
-                        tabs
-                    }
-                    .frame(maxWidth: .infinity)
-                    Color.clear.frame(width: model.notchSize.width + 2 * Self.cameraMargin)
-                    HStack(spacing: 6) {
-                        title
-                        Spacer(minLength: 0)
-                        settings
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            } else {
-                HStack(spacing: 6) {
-                    tabs
-                    Spacer(minLength: 0)
-                    title
-                    settings
-                }
+        HStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                tabs
             }
+            .frame(maxWidth: .infinity)
+            Color.clear.frame(width: model.notchSize.width + 2 * Self.cameraMargin)
+            HStack(spacing: 6) {
+                settings
+                title
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, 6)
         .padding(.top, 2)

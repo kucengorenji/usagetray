@@ -226,6 +226,24 @@ private struct NotchTrayCountText: View {
 
 /// Live content arriving the way Alcove's does: un-blurring and widening out
 /// of the middle of the notch, from behind the camera.
+/// One side of a tab switch: the new tab in from the side the tabs went
+/// (`side` +1), the old one out to the other (-1). The direction is read from
+/// the model as the slide runs, not stored with the transition: a view going
+/// away keeps the transition it last rendered with, so a stored direction
+/// sent the old tab out the way the switch before went while the new one came
+/// in this way — the two halves sliding against each other.
+private struct NotchTabSlide: ViewModifier {
+    let model: NotchModel
+    let side: CGFloat
+    let isActive: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .offset(x: isActive ? side * CGFloat(model.tabDirection) * 18 : 0)
+            .opacity(isActive ? 0 : 1)
+    }
+}
+
 private struct BlurSqueeze: ViewModifier {
     let blur: CGFloat
     let scaleX: CGFloat
@@ -269,13 +287,12 @@ extension AnyTransition {
     }
 
     /// A tab's content giving way to the next one's: a short slide the way
-    /// the tabs went (`direction` +1 for a later tab) and a fade. No blur:
-    /// blurring a whole tab every frame of the switch is what made it lag.
-    static func notchTab(direction: Int) -> AnyTransition {
-        let shift = CGFloat(direction == 0 ? 1 : direction.signum()) * 14
-        return .asymmetric(
-            insertion: .offset(y: shift).combined(with: .opacity),
-            removal: .offset(y: -shift).combined(with: .opacity)
+    /// the tabs went, sideways like the tabs and the swipe, and a fade. No
+    /// blur: blurring a whole tab every frame of the switch made it lag.
+    static func notchTab(model: NotchModel) -> AnyTransition {
+        .asymmetric(
+            insertion: .modifier(active: NotchTabSlide(model: model, side: 1, isActive: true), identity: NotchTabSlide(model: model, side: 1, isActive: false)),
+            removal: .modifier(active: NotchTabSlide(model: model, side: -1, isActive: true), identity: NotchTabSlide(model: model, side: -1, isActive: false))
         )
     }
 

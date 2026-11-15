@@ -14,7 +14,7 @@ final class NotchScrollRouter {
     /// Shift-scrolling through the tabs.
     private var tabScroll = NotchTabScroll()
     /// Two fingers sideways through the tabs.
-    private var tabSwipe = NotchTabScroll(sidewaysOnly: true)
+    private var tabSwipe = NotchTabSwipe()
 
     init(model: NotchModel, panel: NSPanel, sensorWindow: NSWindow) {
         self.model = model
@@ -79,22 +79,23 @@ final class NotchScrollRouter {
     }
 
     /// Two fingers sideways over the open notch: left for the next tab,
-    /// right for the previous, one tab per stretch (`NotchTabScroll`). Over
+    /// right for the previous, one tab per gesture (`NotchTabSwipe`). Over
     /// content that already uses the gesture — the player skips tracks, a
     /// full Tray scrolls — only the top band switches tabs.
     private func stepTabIfSwipedSideways(_ event: NSEvent) -> Bool {
+        // Every gesture starts over, wherever it started.
+        if event.phase == .began || event.phase == .mayBegin {
+            tabSwipe.begin()
+        }
         let location = NSEvent.mouseLocation
         guard model.behaviour.gesturesEnabled, model.phase == .open, !event.modifierFlags.contains(.shift),
-              event.window === panel, model.contains(location)
+              event.window === panel, model.contains(location),
+              // The glide after the fingers lift isn't more swiping.
+              event.momentumPhase.isEmpty,
+              isOverHeader(location) || !contentScrollsSideways
         else {
-            tabSwipe.reset()
             return false
         }
-        if event.phase == .began || event.phase == .mayBegin {
-            tabSwipe.reset()
-        }
-        guard event.momentumPhase.isEmpty, isOverHeader(location) || !contentScrollsSideways else { return false }
-        // As the fingers moved: left is negative, the next tab.
         let rightward = NotchSwipeTracker.fingerDownDelta(
             scrollingDeltaY: event.scrollingDeltaX,
             isDirectionInverted: event.isDirectionInvertedFromDevice
@@ -103,9 +104,10 @@ final class NotchScrollRouter {
             scrollingDeltaY: event.scrollingDeltaY,
             isDirectionInverted: event.isDirectionInvertedFromDevice
         )
-        guard let step = tabSwipe.add(dx: rightward, dy: -downward, isPrecise: true) else { return false }
-        stepTab(by: step)
-        return true
+        if let step = tabSwipe.add(dx: rightward, dy: downward) {
+            stepTab(by: step)
+        }
+        return tabSwipe.isSideways
     }
 
     /// Whether the current tab's own content takes a sideways swipe.
@@ -121,11 +123,15 @@ final class NotchScrollRouter {
         location.y >= model.placement.screenFrame.maxY - model.headerHeight
     }
 
+    /// The next or previous tab, stopping at either end: running on from
+    /// the last tab to the first sent the highlight flying back the other
+    /// way from the one the hand went.
     private func stepTab(by step: Int) {
         let tabs = NotchTab.allCases
         let index = tabs.firstIndex(of: model.state.tab) ?? 0
-        let next = tabs[(index + step + tabs.count) % tabs.count]
-        withAnimation(Motion.notchTab) { model.send(.tabSelected(next)) }
+        let target = index + step
+        guard tabs.indices.contains(target) else { return }
+        withAnimation(Motion.notchTab) { model.send(.tabSelected(tabs[target])) }
         if model.behaviour.hapticsEnabled {
             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         }

@@ -192,10 +192,9 @@ final class NotchModel {
     }
 
     /// The narrowest the open notch can be: the tab bar sits in the band
-    /// level with the hardware notch, either side of the camera where there
-    /// is one, in the middle where there isn't.
+    /// level with the notch, either side of it, the simulated one too.
     var minimumOpenWidth: CGFloat {
-        placement.isHardware ? notchSize.width + 2 * Self.tabBarSide : Self.tabBarSide + 2 * Self.tabPadding
+        notchSize.width + 2 * Self.tabBarSide
     }
 
     /// Space either side of a tab's content, inside the body.
@@ -211,8 +210,8 @@ final class NotchModel {
     static let quickPeekHeight: CGFloat = 24
     /// How far each side of the closed notch widens to show live content.
     static let activityWing: CGFloat = 34
-    /// Room for the tabs (one with its label showing) beside the camera,
-    /// or for the tabs and Settings together where there is no camera.
+    /// Room for the tabs on one side of the notch, Settings and the tab's
+    /// name on the other.
     static let tabBarSide: CGFloat = 200
 
     /// Room around the shape for its shadow, inside the panel.

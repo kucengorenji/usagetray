@@ -98,12 +98,35 @@ final class NotchTabScrollTests: XCTestCase {
         XCTAssertEqual(scroll.add(dx: 30, dy: -11, isPrecise: true, now: 10.02), 1)
     }
 
-    func testASidewaysSwipeIgnoresUpAndDown() {
-        var swipe = NotchTabScroll(sidewaysOnly: true)
-        XCTAssertNil(swipe.add(dx: 2, dy: -40, isPrecise: true, now: 10), "up and down opens and closes the notch")
-        XCTAssertNil(swipe.add(dx: -40, dy: 0, isPrecise: true, now: 10.01), "still the same, vertical, gesture")
-        swipe.reset()
-        XCTAssertEqual(swipe.add(dx: -40, dy: 3, isPrecise: true, now: 10.5), 1, "fingers left: the next tab")
-        XCTAssertNil(swipe.add(dy: -1, isPrecise: false, now: 12), "a wheel isn't a swipe")
+    func testASidewaysSwipeIsOneTabTheWayTheFingersWent() {
+        var swipe = NotchTabSwipe()
+        XCTAssertNil(swipe.add(dx: -20, dy: 2))
+        XCTAssertEqual(swipe.add(dx: -20, dy: 1), 1, "fingers left: the next tab")
+        swipe.begin()
+        XCTAssertNil(swipe.add(dx: 20, dy: 0))
+        XCTAssertEqual(swipe.add(dx: 20, dy: 0), -1, "fingers right: the previous tab")
+    }
+
+    func testAGestureStepsOnlyOnceEvenIfTheFingersSettleBack() {
+        var swipe = NotchTabSwipe()
+        XCTAssertEqual(swipe.add(dx: -40, dy: 0), 1)
+        XCTAssertNil(swipe.add(dx: -40, dy: 0), "still the same gesture")
+        XCTAssertNil(swipe.add(dx: 100, dy: 0), "drifting back as the fingers lift isn't the other way")
+        XCTAssertTrue(swipe.isSideways)
+    }
+
+    func testAScrollDownWithSidewaysJitterIsNotATab() {
+        var swipe = NotchTabSwipe()
+        // A pixel sideways first used to decide the whole gesture's axis.
+        XCTAssertNil(swipe.add(dx: 2, dy: 0))
+        XCTAssertNil(swipe.add(dx: 1, dy: 30))
+        XCTAssertNil(swipe.add(dx: 40, dy: 30), "up and down opens and closes the notch")
+        XCTAssertFalse(swipe.isSideways)
+    }
+
+    func testADiagonalGestureIsNotATab() {
+        var swipe = NotchTabSwipe()
+        XCTAssertNil(swipe.add(dx: -30, dy: 25))
+        XCTAssertNil(swipe.add(dx: -30, dy: 0))
     }
 }
