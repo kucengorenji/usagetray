@@ -214,8 +214,9 @@ final class NotchModel {
     /// black bump on the menu bar.
     var topRadius: CGFloat {
         switch state.phase {
-        case .closed: placement.isHardware && !state.showsActivity ? 0 : 6
-        case .peek: state.showsQuickPeek ? 8 : 6
+        case .closed where state.showsActivity: 10
+        case .closed: placement.isHardware ? 0 : 6
+        case .peek: state.showsQuickPeek ? 10 : 6
         case .open: Self.openTopRadius
         }
     }
@@ -231,9 +232,12 @@ final class NotchModel {
         switch state.phase {
         // The hardware's own radius, so a simulated notch is drawn the way
         // a real one looks.
-        case .peek where state.showsQuickPeek: (bodySize.height * 0.27).rounded()
+        // Wider than the hardware, the shape can round off more than the
+        // camera housing does: Alcove's is about four tenths of the height.
+        case .closed where state.showsActivity: (notchSize.height * 0.42).rounded()
+        case .peek where state.showsQuickPeek: (bodySize.height * 0.36).rounded()
         case .closed, .peek: NotchGeometry.bottomRadius(forHeight: notchSize.height)
-        case .open: 28
+        case .open: 32
         }
     }
 
