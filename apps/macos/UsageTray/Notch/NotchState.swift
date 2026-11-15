@@ -39,7 +39,13 @@ nonisolated enum NotchEvent: Equatable, Sendable {
     case hoverDwellElapsed
     /// The grace period after leaving passed with nothing back inside.
     case collapseGraceElapsed
+    /// The closed or peeking notch was clicked (an accessibility press, the
+    /// menu's Open Notch). A pointer click is `pressed` then `released`.
     case clicked
+    /// The mouse button went down on the closed or peeking notch.
+    case pressed
+    /// It came up again — over the notch, or after sliding off it.
+    case released(inside: Bool)
     case clickedOutside
     case escapePressed
     case dragEntered
@@ -69,10 +75,20 @@ nonisolated struct NotchState: Equatable, Sendable {
     var isPointerInside = false
     var isDragInside = false
     var hasActivity = false
+    /// Held down: the notch squashes a little until the button comes up,
+    /// and opens only then (`design.md` §13.1).
+    var isPressed = false
 
     /// Closed but widened to show live content.
     var showsActivity: Bool {
         phase == .closed && hasActivity
+    }
+
+    /// Hovered with live content: the notch drops a little to say what the
+    /// content is, under the wings (Alcove's QuickPeek). Without live
+    /// content a peek only swells.
+    var showsQuickPeek: Bool {
+        phase == .peek && hasActivity
     }
 
     // swiftlint:disable:next cyclomatic_complexity function_body_length
@@ -105,7 +121,19 @@ nonisolated struct NotchState: Equatable, Sendable {
             guard phase != .open else { return [] }
             return [.cancelHoverDwell] + open(behaviour)
 
+        case .pressed:
+            guard phase != .open else { return [] }
+            isPressed = true
+            return []
+
+        case let .released(inside):
+            let wasPressed = isPressed
+            isPressed = false
+            guard wasPressed, inside, phase != .open else { return [] }
+            return [.cancelHoverDwell] + open(behaviour)
+
         case .clickedOutside, .escapePressed:
+            isPressed = false
             guard phase != .closed else { return [] }
             phase = .closed
             return [.cancelHoverDwell, .cancelCollapse]

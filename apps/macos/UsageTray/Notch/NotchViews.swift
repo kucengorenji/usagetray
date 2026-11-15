@@ -1,14 +1,6 @@
 import AppKit
 import SwiftUI
 
-extension Motion {
-    /// The notch growing out of the hardware and back into it. A little
-    /// slower than layout, because it is the biggest thing that moves.
-    static var notch: Animation? {
-        isReduced ? nil : .spring(response: 0.38, dampingFraction: 0.82)
-    }
-}
-
 /// Everything drawn in the notch panel: the shape, whatever the current
 /// phase shows inside it, and the tab pill under it while open.
 struct NotchRootView: View {
@@ -27,6 +19,7 @@ struct NotchRootView: View {
                     .clipShape(NotchShape(topRadius: 0, bottomRadius: model.bottomRadius))
             }
             .frame(width: shape.width, height: shape.height)
+            .scaleEffect(model.scale, anchor: .top)
 
             if model.phase == .open {
                 NotchTabPill(model: model)
@@ -35,9 +28,10 @@ struct NotchRootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .animation(Motion.notch, value: model.phase)
+        .animation(Motion.notchMove(from: model.previousPhase, to: model.phase, hasActivity: model.state.hasActivity), value: model.phase)
         .animation(Motion.notch, value: model.state.tab)
-        .animation(Motion.notch, value: model.state.showsActivity)
+        .animation(model.state.hasActivity ? Motion.notchActivityGrow : Motion.notchActivityShrink, value: model.state.hasActivity)
+        .animation(Motion.notchPress, value: model.state.isPressed)
         .animation(Motion.smooth, value: model.appearance)
         .environment(\.colorScheme, .dark)
     }
@@ -102,8 +96,18 @@ private struct NotchBackground: View {
 
             NotchShape(topRadius: model.topRadius, bottomRadius: radius)
                 .fill(Color.black)
-                .shadow(color: .black.opacity(model.phase == .open ? 0.5 : 0), radius: 16, y: 6)
+                .shadow(color: .black.opacity(shadowOpacity), radius: model.phase == .open ? 14 : 8, y: model.phase == .open ? 6 : 2)
                 .opacity(glass ? 0 : 1)
+        }
+    }
+
+    /// Lifted off the screen while it is out: lightly on a hover, more when
+    /// open — Alcove's is soft, and lighter than ours was.
+    private var shadowOpacity: Double {
+        switch model.phase {
+        case .closed: 0
+        case .peek: 0.25
+        case .open: 0.35
         }
     }
 

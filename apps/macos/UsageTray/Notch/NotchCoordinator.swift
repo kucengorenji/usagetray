@@ -169,19 +169,18 @@ final class NotchCoordinator {
                 self?.updateVisibility()
             }
         }
-        let observations: [(NotificationCenter, Notification.Name, @MainActor () -> Void)] = [
-            (workspace, NSWorkspace.activeSpaceDidChangeNotification, recheck),
-            (workspace, NSWorkspace.didActivateApplicationNotification, recheck),
-            (distributed, Notification.Name("com.apple.screenIsLocked"), lock(true)),
-            (distributed, Notification.Name("com.apple.screenIsUnlocked"), lock(false)),
-            (distributed, Notification.Name("com.apple.screensaver.didstart"), lock(true)),
-            (distributed, Notification.Name("com.apple.screensaver.didstop"), lock(false))
-        ]
-        visibilityObservers = observations.map { center, name, handler in
-            (center, center.addObserver(forName: name, object: nil, queue: .main) { _ in
+        func observe(_ center: NotificationCenter, _ name: Notification.Name, _ handler: @escaping @MainActor () -> Void) {
+            let observer = center.addObserver(forName: name, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated { handler() }
-            })
+            }
+            visibilityObservers.append((center, observer))
         }
+        observe(workspace, NSWorkspace.activeSpaceDidChangeNotification, recheck)
+        observe(workspace, NSWorkspace.didActivateApplicationNotification, recheck)
+        observe(distributed, Notification.Name("com.apple.screenIsLocked"), lock(true))
+        observe(distributed, Notification.Name("com.apple.screenIsUnlocked"), lock(false))
+        observe(distributed, Notification.Name("com.apple.screensaver.didstart"), lock(true))
+        observe(distributed, Notification.Name("com.apple.screensaver.didstop"), lock(false))
     }
 
     func updateVisibility() {
@@ -219,10 +218,10 @@ final class NotchCoordinator {
                 controller.updatePointer(at: location)
             }
         }
-        let onDown: (NSEvent) -> Void = { [weak self] _ in
+        let onDown: (NSEvent) -> Void = { [weak self] event in
             let location = NSEvent.mouseLocation
             for controller in self?.controllers ?? [] {
-                controller.mouseDown(at: location)
+                controller.mouseDown(at: location, isLeft: event.type == .leftMouseDown)
             }
         }
 
@@ -233,8 +232,13 @@ final class NotchCoordinator {
                 return event
             },
             NSEvent.addGlobalMonitorForEvents(matching: downs, handler: onDown),
-            NSEvent.addLocalMonitorForEvents(matching: downs) { event in
-                onDown(event)
+            // Ups only locally: a press is only ever on the notch's own windows.
+            NSEvent.addLocalMonitorForEvents(matching: downs.union(.leftMouseUp)) { [weak self] event in
+                if event.type == .leftMouseUp {
+                    self?.controllers.forEach { $0.mouseUp(at: NSEvent.mouseLocation) }
+                } else {
+                    onDown(event)
+                }
                 return event
             },
             NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
