@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// Carries shelves and settings over from the app's earlier names.
 ///
@@ -37,10 +37,18 @@ nonisolated enum LegacyMigration {
     private static func run() {
         // Not in the test host, which is this app: a test run would move the
         // user's data out from under a copy of the old app still running.
-        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
+        guard !AppIdentity.isTestHost,
               let domain = Bundle.main.bundleIdentifier,
               !generations.contains(where: { $0.bundleID == domain })
         else { return }
+        // An older copy still running saves its shelves as it quits, and
+        // would write them back into the folder just moved away. Its data
+        // moves on the next launch instead.
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        if let busy = generations.first(where: { running.contains($0.bundleID) }) {
+            Log.app.info("\(busy.folderName, privacy: .public) is still running; its data moves on the next launch.")
+            return
+        }
 
         // First: the custom staging location, if any, is itself a setting.
         for generation in generations {
@@ -52,6 +60,7 @@ nonisolated enum LegacyMigration {
         var moves: [(from: URL, to: URL)] = []
         for generation in generations {
             let oldFolder = support.appendingPathComponent(generation.folderName, isDirectory: true)
+            discardEmptyFiles(in: newFolder, replacedBy: oldFolder)
             if migrateFolder(from: oldFolder, to: newFolder) {
                 moves.append((oldFolder, newFolder))
                 Log.app.info("Moved data from \(generation.folderName, privacy: .public) to \(AppIdentity.name, privacy: .public)")
@@ -69,6 +78,36 @@ nonisolated enum LegacyMigration {
         guard !moves.isEmpty else { return }
         for file in pathFiles {
             rewritePaths(in: newFolder.appendingPathComponent(file), moves: moves)
+        }
+    }
+
+    /// Removes a shelf file from `new` that holds no items while `old` has
+    /// the same file, so the old one moves in instead of being kept back by
+    /// "never overwrite". An empty file is what a launch, or a test run,
+    /// leaves before there is anything to keep.
+    static func discardEmptyFiles(in new: URL, replacedBy old: URL, fileManager: FileManager = .default) {
+        for file in pathFiles {
+            let newFile = new.appendingPathComponent(file)
+            let oldFile = old.appendingPathComponent(file)
+            guard fileManager.fileExists(atPath: newFile.path), fileManager.fileExists(atPath: oldFile.path),
+                  itemCount(in: newFile) == 0, itemCount(in: oldFile) != 0
+            else { continue }
+            try? fileManager.removeItem(at: newFile)
+        }
+    }
+
+    /// How many items a shelf file holds: `shelves.json` is a list of
+    /// shelves with `items`, `tray.json` and `shelf.json` a list of items.
+    /// Nil when it can't be read, which never counts as empty.
+    static func itemCount(in file: URL) -> Int? {
+        guard let data = try? Data(contentsOf: file),
+              let list = (try? JSONSerialization.jsonObject(with: data)) as? [Any]
+        else { return nil }
+        return list.reduce(0) { count, entry in
+            if let shelf = entry as? [String: Any], let items = shelf["items"] as? [Any] {
+                return count + items.count
+            }
+            return count + 1
         }
     }
 
