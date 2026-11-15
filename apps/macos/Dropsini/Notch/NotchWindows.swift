@@ -165,6 +165,27 @@ final class NotchWindowController {
         panel.contentView = nil
     }
 
+    // MARK: - Visibility
+
+    private(set) var isHidden = false
+
+    /// Off screen while a fullscreen app owns the display, or the Mac is
+    /// locked. An open notch closes first, so it comes back closed.
+    func setHidden(_ hidden: Bool) {
+        guard hidden != isHidden else { return }
+        isHidden = hidden
+        if hidden {
+            if model.phase != .closed {
+                model.send(.clickedOutside)
+            }
+            sensorWindow.orderOut(nil)
+            panel.orderOut(nil)
+        } else {
+            sensorWindow.orderFrontRegardless()
+            panel.orderFrontRegardless()
+        }
+    }
+
     // MARK: - Wiring
 
     private func wireSensor(_ sensor: NotchSensorView) {

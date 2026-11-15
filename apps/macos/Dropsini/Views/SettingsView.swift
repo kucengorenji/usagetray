@@ -14,6 +14,7 @@ private struct SettingsPane {
     static var all: [SettingsPane] {
         [
             SettingsPane(title: String(localized: "General"), symbol: "gearshape", height: 470, view: AnyView(GeneralSettings())),
+            SettingsPane(title: String(localized: "Notch"), symbol: "rectangle.topthird.inset.filled", height: 640, view: AnyView(NotchSettings())),
             SettingsPane(title: String(localized: "Shelves"), symbol: "square.stack.3d.up", height: 650, view: AnyView(ShelvesSettings())),
             SettingsPane(title: String(localized: "Shake"), symbol: "hand.wave", height: 470, view: AnyView(ShakeSettings())),
             SettingsPane(title: String(localized: "Automation"), symbol: "bolt", height: 500, view: AnyView(AutomationSettings())),
@@ -59,6 +60,7 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }
+            NotchSettings().tabItem { Label("Notch", systemImage: "rectangle.topthird.inset.filled") }
             ShelvesSettings().tabItem { Label("Shelves", systemImage: "square.stack.3d.up") }
             ShakeSettings().tabItem { Label("Shake", systemImage: "hand.wave") }
             AutomationSettings().tabItem { Label("Automation", systemImage: "bolt") }

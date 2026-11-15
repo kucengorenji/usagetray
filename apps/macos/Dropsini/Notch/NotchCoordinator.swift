@@ -13,6 +13,8 @@ final class NotchCoordinator {
     private var monitors: [Any] = []
     private var trayCount: AnyCancellable?
     private var isRunning = false
+    private var isLocked = false
+    private var visibilityObservers: [(NotificationCenter, NSObjectProtocol)] = []
 
     init(tray: TrayModel, media: MediaModel) {
         self.tray = tray
@@ -29,6 +31,7 @@ final class NotchCoordinator {
             object: nil
         )
         installMonitors()
+        observeVisibility()
         trayCount = tray.store.$items
             .map(\.isEmpty)
             .removeDuplicates()
@@ -38,7 +41,9 @@ final class NotchCoordinator {
                 DispatchQueue.main.async { self?.activityChanged() }
             }
         media.onLiveChange = { [weak self] _ in self?.activityChanged() }
-        media.start()
+        if NotchPreferences.mediaEnabled {
+            media.start()
+        }
         rebuild()
     }
 
@@ -51,6 +56,10 @@ final class NotchCoordinator {
         }
         monitors.removeAll()
         trayCount = nil
+        for (center, observer) in visibilityObservers {
+            center.removeObserver(observer)
+        }
+        visibilityObservers.removeAll()
         media.onLiveChange = nil
         media.stop()
         teardownControllers()
@@ -76,6 +85,23 @@ final class NotchCoordinator {
         }
     }
 
+    /// Settings → Notch changed how the notch opens.
+    func applyBehaviour() {
+        let behaviour = NotchPreferences.behaviour
+        for controller in controllers {
+            controller.model.behaviour = behaviour
+        }
+    }
+
+    func applyMediaEnabled() {
+        guard isRunning else { return }
+        if NotchPreferences.mediaEnabled {
+            media.start()
+        } else {
+            media.stop()
+        }
+    }
+
     @objc private func screensChanged() {
         rebuild()
     }
@@ -89,6 +115,53 @@ final class NotchCoordinator {
             NotchWindowController(model: NotchModel(placement: placement, tray: tray, media: media, behaviour: behaviour))
         }
         Log.app.info("Notch on \(placements.count, privacy: .public) display(s).")
+        updateVisibility()
+    }
+
+    // MARK: - Visibility
+
+    /// Fullscreen is checked when the Space or the front app changes — and
+    /// again once the fullscreen animation has had time to finish, since
+    /// the window only fills the display at the end of it.
+    private func observeVisibility() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        let distributed = DistributedNotificationCenter.default()
+        let recheck: @MainActor () -> Void = { [weak self] in
+            self?.updateVisibility()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { self?.updateVisibility() }
+        }
+        let lock: (Bool) -> @MainActor () -> Void = { locked in
+            { [weak self] in
+                self?.isLocked = locked
+                self?.updateVisibility()
+            }
+        }
+        let observations: [(NotificationCenter, Notification.Name, @MainActor () -> Void)] = [
+            (workspace, NSWorkspace.activeSpaceDidChangeNotification, recheck),
+            (workspace, NSWorkspace.didActivateApplicationNotification, recheck),
+            (distributed, Notification.Name("com.apple.screenIsLocked"), lock(true)),
+            (distributed, Notification.Name("com.apple.screenIsUnlocked"), lock(false)),
+            (distributed, Notification.Name("com.apple.screensaver.didstart"), lock(true)),
+            (distributed, Notification.Name("com.apple.screensaver.didstop"), lock(false))
+        ]
+        visibilityObservers = observations.map { center, name, handler in
+            (center, center.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { handler() }
+            })
+        }
+    }
+
+    func updateVisibility() {
+        let hides = NotchPreferences.hidesInFullscreen
+        let windows = hides ? NotchVisibility.onScreenWindows() : []
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        for controller in controllers {
+            let bounds = NotchVisibility.displayBounds(of: controller.model.placement.screenFrame, primaryHeight: primaryHeight)
+            let fullscreen = hides && NotchVisibility.isFullscreen(windows: windows, displayBounds: bounds, ownPID: ownPID)
+            let visible = NotchVisibility.isVisible(hidesInFullscreen: hides, isFullscreen: fullscreen, isLocked: isLocked)
+            controller.setHidden(!visible)
+        }
     }
 
     private func teardownControllers() {

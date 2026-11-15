@@ -57,6 +57,16 @@
         }
       }
     },
+    "%lld items in the Tray": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld item di Tray"
+          }
+        }
+      }
+    },
     "%lld px (longest side)": {
       "localizations": {
         "id": {
@@ -77,6 +87,19 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld%%"
+          }
+        }
+      }
+    },
+    "+%lld": {
+      "shouldTranslate": false
+    },
+    "A click (hovering peeks)": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klik (hover mengintip)"
           }
         }
       }
@@ -265,22 +288,22 @@
         }
       }
     },
+    "AirDrop isn't available right now": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AirDrop sedang tidak tersedia"
+          }
+        }
+      }
+    },
     "All Actions": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
             "value": "Semua Aksi"
-          }
-        }
-      }
-    },
-    "Allow the shake gesture": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Izinkan gerakan goyang"
           }
         }
       }
@@ -301,6 +324,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Izinkan…"
+          }
+        }
+      }
+    },
+    "Already in the Tray": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sudah ada di Tray"
           }
         }
       }
@@ -803,6 +836,16 @@
         }
       }
     },
+    "Displays with a notch": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Layar dengan notch"
+          }
+        }
+      }
+    },
     "Document": {
       "localizations": {
         "id": {
@@ -933,6 +976,36 @@
         }
       }
     },
+    "Drop files here to send them with AirDrop": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lepas file di sini untuk mengirimnya lewat AirDrop"
+          }
+        }
+      }
+    },
+    "Drop files here. They stay until you remove them.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lepas file di sini. File tetap ada sampai kamu menghapusnya."
+          }
+        }
+      }
+    },
+    "Drop files on the notch to keep them here": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lepas file di notch untuk menyimpannya di sini"
+          }
+        }
+      }
+    },
     "Drop files on these to put them on a shelf without opening one first.": {
       "localizations": {
         "id": {
@@ -1009,6 +1082,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kosong"
+          }
+        }
+      }
+    },
+    "Every display": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semua layar"
           }
         }
       }
@@ -1207,6 +1290,26 @@
         }
       }
     },
+    "Haptic Feedback": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Umpan Balik Haptik"
+          }
+        }
+      }
+    },
+    "Hide in Full Screen": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sembunyikan di Layar Penuh"
+          }
+        }
+      }
+    },
     "Hold a Key While Dragging": {
       "localizations": {
         "id": {
@@ -1227,6 +1330,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tahan tombol sebentar saat menyeret dan shelf akan terbuka. Tidak butuh gerakan apa pun, jadi tetap jalan saat goyang tidak. Pengaturan goyang ada di tab Goyang."
+          }
+        }
+      }
+    },
+    "Home": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beranda"
+          }
+        }
+      }
+    },
+    "Hovering": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hover"
           }
         }
       }
@@ -1411,6 +1534,26 @@
         }
       }
     },
+    "Media": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Media"
+          }
+        }
+      }
+    },
+    "Menu Bar": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bar Menu"
+          }
+        }
+      }
+    },
     "Menu Bar Icon": {
       "localizations": {
         "id": {
@@ -1457,6 +1600,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pindahkan Dropsini ke Applications?"
+          }
+        }
+      }
+    },
+    "Move Here": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pindahkan ke Sini"
           }
         }
       }
@@ -1571,6 +1724,26 @@
         }
       }
     },
+    "Music and video from any app, with its controls on the Home tab and its cover in the closed notch.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Musik dan video dari app apa pun, dengan kontrolnya di tab Beranda dan sampulnya di notch yang tertutup."
+          }
+        }
+      }
+    },
+    "Music and video will show up here.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Musik dan video akan muncul di sini."
+          }
+        }
+      }
+    },
     "Name": {
       "localizations": {
         "id": {
@@ -1627,6 +1800,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Baru di %@"
+          }
+        }
+      }
+    },
+    "Next": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berikutnya"
           }
         }
       }
@@ -1691,12 +1874,42 @@
         }
       }
     },
+    "Nothing AirDrop can send": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak ada yang bisa dikirim lewat AirDrop"
+          }
+        }
+      }
+    },
     "Nothing on the clipboard to add": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
             "value": "Tidak ada yang bisa ditambahkan dari clipboard"
+          }
+        }
+      }
+    },
+    "Nothing playing": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak ada yang diputar"
+          }
+        }
+      }
+    },
+    "Now playing: %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sedang diputar: %@"
           }
         }
       }
@@ -1771,6 +1984,16 @@
         }
       }
     },
+    "Open Notch": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka Notch"
+          }
+        }
+      }
+    },
     "Open Shake Diagnostics…": {
       "localizations": {
         "id": {
@@ -1787,6 +2010,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Buka Pengaturan Sistem"
+          }
+        }
+      }
+    },
+    "Open Tray": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka Tray"
           }
         }
       }
@@ -1817,6 +2050,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Buka shelf"
+          }
+        }
+      }
+    },
+    "Opening": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Membuka"
           }
         }
       }
@@ -1881,6 +2124,16 @@
         }
       }
     },
+    "Pause": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jeda"
+          }
+        }
+      }
+    },
     "Permissions": {
       "localizations": {
         "id": {
@@ -1925,6 +2178,16 @@
         }
       }
     },
+    "Play": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Putar"
+          }
+        }
+      }
+    },
     "Press": {
       "localizations": {
         "id": {
@@ -1941,6 +2204,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tekan tombol… (Esc untuk batal)"
+          }
+        }
+      }
+    },
+    "Previous": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sebelumnya"
           }
         }
       }
@@ -2009,6 +2282,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hapus"
+          }
+        }
+      }
+    },
+    "Remove everything from the Tray": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hapus semua dari Tray"
           }
         }
       }
@@ -2215,6 +2498,16 @@
         }
       }
     },
+    "Settings": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pengaturan"
+          }
+        }
+      }
+    },
     "Settings live in the menu bar icon's menu.": {
       "localizations": {
         "id": {
@@ -2395,6 +2688,46 @@
         }
       }
     },
+    "Show Icon in Menu Bar": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilkan Ikon di Bar Menu"
+          }
+        }
+      }
+    },
+    "Show On": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilkan Di"
+          }
+        }
+      }
+    },
+    "Show Shelf": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilkan Shelf"
+          }
+        }
+      }
+    },
+    "Show What's Playing": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilkan yang Sedang Diputar"
+          }
+        }
+      }
+    },
     "Show every item": {
       "localizations": {
         "id": {
@@ -2421,6 +2754,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tampilkan atau Sembunyikan Shelf"
+          }
+        }
+      }
+    },
+    "Show the app that's playing": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilkan app yang sedang memutar"
           }
         }
       }
@@ -2503,12 +2846,32 @@
         }
       }
     },
+    "Swipe to Open and Close": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geser untuk Membuka dan Menutup"
+          }
+        }
+      }
+    },
     "Text extracted & copied!": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
             "value": "Teks diambil & disalin!"
+          }
+        }
+      }
+    },
+    "The Tray and what's playing live in the notch. On a display without one, a small black pill at the top stands in for it. Off, dropping on the notch opens a shelf, as before.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tray dan yang sedang diputar ada di notch. Di layar tanpa notch, pil hitam kecil di atas menggantikannya. Jika dimatikan, melepas file di notch membuka shelf seperti sebelumnya."
           }
         }
       }
@@ -2539,6 +2902,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Item tetap di shelf, siap diseret ke tempat lain juga."
+          }
+        }
+      }
+    },
+    "The main display": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Layar utama"
           }
         }
       }
@@ -2601,6 +2974,16 @@
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
     },
+    "Tray": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tray"
+          }
+        }
+      }
+    },
     "Troubleshooting": {
       "localizations": {
         "id": {
@@ -2611,12 +2994,32 @@
         }
       }
     },
+    "Two fingers down on the notch opens it, up closes it; left and right over the player skip tracks. Dragging a file to the notch always opens the Tray.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dua jari ke bawah di notch membukanya, ke atas menutupnya; ke kiri dan kanan di atas pemutar melompati lagu. Menyeret file ke notch selalu membuka Tray."
+          }
+        }
+      }
+    },
     "Unpin Shelf": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
             "value": "Lepas Sematan Shelf"
+          }
+        }
+      }
+    },
+    "Use the Notch": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gunakan Notch"
           }
         }
       }
@@ -2671,6 +3074,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Saat shelf aktif: ⌘C salin · ⌘V tempel · ⌘⌫ kosongkan · Spasi pratinjau · Esc tutup"
+          }
+        }
+      }
+    },
+    "Without it, right-click the notch for Settings. It stays while the notch is off.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tanpa ikon ini, klik kanan notch untuk membuka Pengaturan. Ikon tetap ada selama notch mati."
           }
         }
       }
@@ -2741,6 +3154,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "⚠️ Goyang butuh %@…"
+          }
+        }
+      }
+    },
+    "Right-click the notch for Settings.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klik kanan notch untuk Pengaturan."
+          }
+        }
+      }
+    },
+    "Your notch, put to work: a Tray for files, what's playing, and a shelf for whatever you're dragging.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notch kamu kini bekerja: Tray untuk file, yang sedang diputar, dan shelf untuk apa pun yang kamu seret."
+          }
+        }
+      }
+    },
+    "Allow the shake gesture (optional)": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izinkan gerakan goyang (opsional)"
+          }
+        }
+      }
+    },
+    "Meet your notch": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kenalan dengan notch kamu"
+          }
+        }
+      }
+    },
+    "Hover the notch to peek, click to open it. Drop files on it to keep them in the Tray, and see what's playing on Home.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arahkan kursor ke notch untuk mengintip, klik untuk membukanya. Lepas file di sana untuk menyimpannya di Tray, dan lihat yang sedang diputar di Beranda."
           }
         }
       }

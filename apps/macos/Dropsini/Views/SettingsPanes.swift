@@ -144,7 +144,7 @@ struct ShelvesSettings: View {
                     }
                 // Hidden rather than disabled on a Mac without a notch:
                 // there's nothing to explain, the target simply can't exist.
-                if NotchGeometry.notchedScreen != nil {
+                if NotchGeometry.notchedScreen != nil, !NotchPreferences.isEnabled {
                     Toggle("Notch", isOn: $dropToNotchEnabled)
                         .onChange(of: dropToNotchEnabled) { newValue in
                             AppPreferences.dropToNotchEnabled = newValue
