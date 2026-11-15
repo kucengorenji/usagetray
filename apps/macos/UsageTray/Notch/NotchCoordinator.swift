@@ -96,6 +96,9 @@ final class NotchCoordinator {
     /// closed notch shows.
     func usageChanged() {
         guard isRunning else { return }
+        for controller in controllers {
+            controller.syncPanelFrame()
+        }
         activityChanged()
     }
 

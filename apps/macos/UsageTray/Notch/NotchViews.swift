@@ -145,7 +145,7 @@ private struct NotchOpenView: View {
     let model: NotchModel
 
     var body: some View {
-        let content = NotchModel.contentSize(for: model.state.tab)
+        let content = model.contentSize(for: model.state.tab)
         VStack(spacing: 0) {
             // Level with the hardware notch: nothing goes under the camera.
             Color.clear.frame(height: model.headerHeight)
@@ -154,7 +154,7 @@ private struct NotchOpenView: View {
                 switch model.state.tab {
                 case .home: NotchHomeTab(model: model)
                 case .music: NotchMusicTab(media: model.media)
-                case .usage: NotchUsageTab(usage: model.usage)
+                case .usage: NotchUsageTab(usage: model.usage, plan: model.usagePlan)
                 case .tray: NotchTrayTab(tray: model.tray)
                 }
             }

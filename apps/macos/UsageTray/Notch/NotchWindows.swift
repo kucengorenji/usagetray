@@ -285,6 +285,14 @@ final class NotchWindowController {
         syncSensorFrame()
     }
 
+    /// The panel is as big as the largest tab, and Usage grows with the
+    /// accounts in it: keep the panel big enough, anchored to the top.
+    func syncPanelFrame() {
+        let frame = model.panelFrame
+        guard panel.frame != frame else { return }
+        panel.setFrame(frame, display: true)
+    }
+
     private func syncSensorFrame() {
         guard model.phase == .closed else { return }
         let frame = model.shapeFrame
