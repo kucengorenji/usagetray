@@ -1,5 +1,5 @@
-@testable import UsageTray
 import UniformTypeIdentifiers
+@testable import UsageTray
 import XCTest
 
 /// A multi-item drop has to land in the order the items were dragged, not in

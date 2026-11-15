@@ -1,6 +1,6 @@
 import AppKit
-@testable import UsageTray
 import UniformTypeIdentifiers
+@testable import UsageTray
 import XCTest
 
 /// Dropping a picture dragged out of a web page.

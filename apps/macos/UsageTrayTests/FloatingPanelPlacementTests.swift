@@ -1,5 +1,5 @@
-@testable import UsageTray
 import SwiftUI
+@testable import UsageTray
 import XCTest
 
 /// `PanelPlacement.origin(anchor:panelSize:screenFrame:)` is pure geometry,

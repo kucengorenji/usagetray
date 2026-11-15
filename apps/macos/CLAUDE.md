@@ -23,7 +23,7 @@ Three docs carry the context, keep them in sync when the relevant thing changes:
 ## Commands
 
 ```sh
-./scripts/create-signing-cert.sh   # ONCE, before the first build — see Signing below
+../../scripts/create-signing-cert.sh   # ONCE, before the first build — see Signing below
 ./build.sh                          # usagetray-core (Rust) + xcodegen (if needed) + xcodebuild Release + staged signed .app at build/UsageTray.app
 SKIP_CORE=1 ./build.sh              # the same, without rebuilding the Rust core
 open build/UsageTray.app --args --demo   # usage from core's demo data, nothing probed
@@ -54,7 +54,7 @@ identity**. An ad-hoc signature has no certificate, so the identity is just the
 code hash, which changes every rebuild — silently revoking both permissions and
 leaving the shake gesture dead while System Settings still shows the switches on.
 
-`scripts/create-signing-cert.sh` creates a local self-signed cert
+`../../scripts/create-signing-cert.sh` creates a local self-signed cert
 (`DropsiniDev`, no Apple account) and writes it into `Signing.xcconfig`,
 which **both** `build.sh` and Xcode-started builds read — so the two produce the
 same identity. The identity is resolved *before* `xcodebuild` runs, and the
