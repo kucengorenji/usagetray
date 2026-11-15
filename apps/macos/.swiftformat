@@ -1,5 +1,5 @@
 --swiftversion 5.9
---exclude build,.build,Dropsini.xcodeproj
+--exclude build,.build,UsageTray.xcodeproj
 
 # Match the existing hand-written style rather than reflowing everything
 # on first run.

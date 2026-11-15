@@ -1,5 +1,5 @@
-// Gives the .dmg file itself Dropsini's icon — the system's disk-image icon
-// with the app icon laid over it — so it reads as Dropsini's installer in a
+// Gives the .dmg file itself UsageTray's icon — the system's disk-image icon
+// with the app icon laid over it — so it reads as UsageTray's installer in a
 // Downloads folder rather than as one more generic disk image.
 //
 //   swift scripts/dmg/set-file-icon.swift <app> <dmg>

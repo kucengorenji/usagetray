@@ -125,8 +125,8 @@ if security find-identity -v -p codesigning | grep -q "$CERT_NAME"; then
   echo "    code hash, which is why a switch can look on while the app disagrees."
   echo "    Clear them, rebuild, then grant once more:"
   echo
-  echo "      tccutil reset Accessibility com.mikelrisyad.dropsini"
-  echo "      tccutil reset ListenEvent com.mikelrisyad.dropsini"
+  echo "      tccutil reset Accessibility dev.kucengorenji.usagetray"
+  echo "      tccutil reset ListenEvent dev.kucengorenji.usagetray"
   echo "      ./build.sh && open build/Dropsini.app"
 else
   echo "❌ The identity still isn't visible to codesign. Fall back to Keychain Access →"

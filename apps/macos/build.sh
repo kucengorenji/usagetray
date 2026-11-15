@@ -1,15 +1,15 @@
 #!/bin/bash
 set -e
 
-# Builds Dropsini via xcodebuild and stages a signed .app under build/.
+# Builds UsageTray via xcodebuild and stages a signed .app under build/.
 # Requires the Xcode project — run `xcodegen generate` first if project.yml changed.
 
-PROJECT="Dropsini.xcodeproj"
-SCHEME="Dropsini"
+PROJECT="UsageTray.xcodeproj"
+SCHEME="UsageTray"
 CONFIGURATION="${CONFIGURATION:-Release}"
 BUILD_DIR="build"
 DERIVED_DATA_DIR="${BUILD_DIR}/DerivedData"
-BUNDLE_ID="com.mikelrisyad.dropsini"
+BUNDLE_ID="dev.kucengorenji.usagetray"
 XCCONFIG="Signing.xcconfig"
 # A local self-signed identity, if ./scripts/create-signing-cert.sh has been
 # run. See the signing step below for why it matters.
@@ -79,7 +79,7 @@ fi
 CORE_LIB="$(find ../../crates/ffi/swift/UsageTrayCoreFFI.xcframework -name '*.a' | head -1)"
 ARCHS="$(lipo -archs "$CORE_LIB")"
 
-echo "🔨 Building Dropsini (${CONFIGURATION}, ${ARCHS})..."
+echo "🔨 Building UsageTray (${CONFIGURATION}, ${ARCHS})..."
 
 xcodebuild \
   -project "$PROJECT" \
@@ -99,7 +99,7 @@ cp -R "$APP_SRC" "$APP_DEST"
 # stable bundle identifier and the entitlements onto the staged copy.
 codesign --force --deep --sign "$SIGN_IDENTITY" \
   --identifier "$BUNDLE_ID" \
-  --entitlements "Dropsini/Dropsini.entitlements" \
+  --entitlements "UsageTray/UsageTray.entitlements" \
   "$APP_DEST"
 
 # The signature is verified on the *product*, not inferred from the identity
