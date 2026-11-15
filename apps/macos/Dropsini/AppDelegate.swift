@@ -28,7 +28,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// The notch's Tray: one permanent list, loaded here so the launch sweep
     /// below knows its staged files are live.
     let tray = TrayModel(store: ShelfStore(persistence: .tray))
-    private(set) lazy var notch = NotchCoordinator(tray: tray)
+    private(set) lazy var notch = NotchCoordinator(tray: tray, media: MediaModel())
     private var shakeDetectorStarted = false
     private var clickOutsideMonitors: [Any] = []
     private var settingsWindow: NSWindow?

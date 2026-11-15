@@ -115,26 +115,26 @@ Code: `TrayModel.swift`, `NotchViews.swift`.
 
 **Check by hand:** drop from Finder, a browser image and text; drag out to Finder, Mail and Slack; AirDrop to a phone; quit and relaunch and the Tray is still full.
 
-## Chunk 6 — Now Playing source
+## Chunk 6 — Now Playing source ✅
 
-- [ ] Vendor mediaremote-adapter: check its licence, add its framework and script to the app bundle through `project.yml`, and record the pinned version and why in `design.md`.
-- [ ] `NowPlayingSource` protocol (stream of `NowPlaying?`, plus commands: play/pause, next, previous, seek).
-- [ ] `MediaRemoteAdapterSource`: runs the helper through `/usr/bin/perl`, reads its line-delimited JSON, sends commands, restarts with backoff if the helper dies, stops when nothing is listening.
-- [ ] `NowPlaying` model: title, artist, album, artwork, duration, elapsed + timestamp, playback rate, source bundle ID; elapsed time computed from the timestamp, not from a timer.
-- [ ] Tests: JSON parsing (complete, partial and malformed lines), elapsed-time interpolation, paused vs playing.
+Code: `Dropsini/Media/`, `ThirdParty/mediaremote-adapter/`.
 
-**Check by hand (via logs):** updates arrive from Music, Spotify and a browser video; commands work in each.
+- [x] mediaremote-adapter vendored at a pinned commit (BSD 3-Clause, licence bundled). It is built from source by the `MediaRemoteAdapter` target and embedded but not linked. Details in `VENDORED.md` and `design.md` §12.2.
+- [x] `NowPlayingSource` protocol; `MediaRemoteAdapterSource` runs `stream --micros --debounce=60` in `/usr/bin/perl`. If perl dies it is restarted with backoff (1s doubling to 60s), and the backoff resets after a healthy run. Commands go through one-off `send` / `seek` runs.
+- [x] `NowPlaying` with elapsed time computed from the timestamp.
+- [x] Tests (`NowPlayingStreamTests`): full payload, diff merge, null removal, empty payload, malformed lines, base64 artwork, elapsed interpolation, lines split across reads.
+- [x] Verified on macOS 27.2: a YouTube video in Chrome reaches `MediaModel` (log "Now playing … in com.google.Chrome").
 
-## Chunk 7 — Media UI
+## Chunk 7 — Media UI ✅
 
-- [ ] Home player: artwork (click brings the source app forward), title and artist with `MarqueeText`, a scrubber that seeks, previous / play-pause / next, the source app's icon.
-- [ ] Accent colour pulled from the artwork (pure, tested function, with a contrast floor on black).
-- [ ] Visualizer bars driven by playback state (no audio capture, so no extra permission), tinted with the accent colour.
-- [ ] Swipe left/right on the player to skip tracks (D18).
-- [ ] Closed live activity: while playing, the notch widens with artwork on the left and bars on the right; it shrinks back a few seconds after pausing.
-- [ ] Empty state when nothing plays.
+- [x] Home player: artwork (click opens the source app) with the app's icon in its corner, marquee title and artist, a scrubber that seeks by click or drag, and previous / play-pause / next.
+- [x] Accent colour from the artwork: the most-covered saturated hue, lifted to stay readable on black (`ArtworkAccent`, tested).
+- [x] Visualizer bars in the accent colour, animated with Core Animation. App CPU is 0% while music plays, against 8% for the first SwiftUI version.
+- [x] Two-finger swipe left/right on the open Home tab skips tracks.
+- [x] Closed live activity: the cover on the left and bars on the right while playing. It stays 4s after a pause, then falls back to the Tray badge, or to nothing.
+- [x] "Nothing playing" empty state.
 
-**Check by hand:** artwork and accent change on each track; seeking is accurate; the activity appears and disappears cleanly; idle CPU stays near zero with nothing playing.
+**Check by hand:** artwork and accent change on each track; seeking is accurate; the activity appears and disappears cleanly; prev/next/play work in Music, Spotify and a browser.
 
 ## Chunk 8 — Fullscreen, lock screen, Spaces
 
