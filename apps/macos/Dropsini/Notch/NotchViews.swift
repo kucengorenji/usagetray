@@ -9,27 +9,36 @@ extension Motion {
     }
 }
 
-/// Everything drawn in the notch panel: the black shape, and whatever the
-/// current phase shows inside it.
+/// Everything drawn in the notch panel: the shape, whatever the current
+/// phase shows inside it, and the tab pill under it while open.
 struct NotchRootView: View {
     let model: NotchModel
 
     var body: some View {
         let shape = model.shapeSize
         let body = model.bodySize
-        ZStack(alignment: .top) {
-            NotchShape(topRadius: model.topRadius, bottomRadius: model.bottomRadius)
-                .fill(Color.black)
-                .frame(width: shape.width, height: shape.height)
-                .shadow(color: .black.opacity(model.phase == .open ? 0.5 : 0), radius: 16, y: 6)
+        VStack(spacing: NotchModel.pillGap) {
+            ZStack(alignment: .top) {
+                NotchBackground(model: model)
+                    .frame(width: shape.width, height: shape.height, alignment: .top)
 
-            content
-                .frame(width: body.width, height: body.height)
-                .clipShape(NotchShape(topRadius: 0, bottomRadius: model.bottomRadius))
+                content
+                    .frame(width: body.width, height: body.height)
+                    .clipShape(NotchShape(topRadius: 0, bottomRadius: model.bottomRadius))
+            }
+            .frame(width: shape.width, height: shape.height)
+
+            if model.phase == .open {
+                NotchTabPill(model: model)
+                    .frame(height: NotchModel.pillHeight)
+                    .transition(.opacity.combined(with: .offset(y: -8)).animation(Motion.snappy))
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(Motion.notch, value: model.phase)
+        .animation(Motion.notch, value: model.state.tab)
         .animation(Motion.notch, value: model.state.showsActivity)
+        .animation(Motion.smooth, value: model.appearance)
         .environment(\.colorScheme, .dark)
     }
 
@@ -40,11 +49,17 @@ struct NotchRootView: View {
             NotchOpenView(model: model)
                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)).animation(Motion.snappy))
         case .peek, .closed:
-            if model.state.hasActivity {
-                if model.media.isLive, let nowPlaying = model.media.nowPlaying {
-                    NotchMediaActivityView(model: model, isPlaying: nowPlaying.isPlaying)
+            if model.state.hasActivity, let activity = model.activity {
+                switch activity {
+                case let .usage(warning):
+                    NotchUsageActivityView(model: model, warning: warning)
                         .transition(.opacity)
-                } else {
+                case .media:
+                    if let nowPlaying = model.media.nowPlaying {
+                        NotchMediaActivityView(model: model, isPlaying: nowPlaying.isPlaying)
+                            .transition(.opacity)
+                    }
+                case .tray:
                     NotchActivityView(model: model)
                         .transition(.opacity)
                 }
@@ -53,60 +68,57 @@ struct NotchRootView: View {
     }
 }
 
-/// The closed notch's wings while media plays: the cover on the left, bars
-/// in its colour on the right.
-private struct NotchMediaActivityView: View {
+/// The notch's body. Black while closed, so it disappears into the
+/// hardware; open, either Liquid Glass or the classic black
+/// (`docs/merge-plan.md`, UI direction).
+///
+/// The glass is a rounded rectangle pushed up by its own corner radius, so
+/// only its bottom corners show and its top runs off the top of the screen.
+/// Over it, the notch's shape fades from black at the menu bar to clear, so
+/// the band beside the camera stays as dark as the hardware and the flare
+/// still curves into the menu bar.
+private struct NotchBackground: View {
     let model: NotchModel
-    let isPlaying: Bool
 
     var body: some View {
-        HStack(spacing: 0) {
-            NotchArtwork(media: model.media, size: model.notchSize.height - 10, cornerRadius: 5, showsAppIcon: false)
-                .frame(width: NotchModel.activityWing)
-            Spacer(minLength: 0)
-            NotchVisualizer(isPlaying: isPlaying, colour: model.media.accent)
-                .frame(width: NotchModel.activityWing)
+        let shape = model.shapeSize
+        let body = model.bodySize
+        let radius = model.bottomRadius
+        let glass = model.showsGlass
+        ZStack(alignment: .top) {
+            ZStack {
+                VisualEffectBackground(cornerRadius: radius)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(Color.black.opacity(0.32))
+            }
+            .frame(width: body.width, height: body.height + radius)
+            .offset(y: -radius)
+            .opacity(glass ? 1 : 0)
+            .allowsHitTesting(false)
+
+            NotchShape(topRadius: model.topRadius, bottomRadius: radius)
+                .fill(topBand(height: shape.height))
+                .opacity(glass ? 1 : 0)
+
+            NotchShape(topRadius: model.topRadius, bottomRadius: radius)
+                .fill(Color.black)
+                .shadow(color: .black.opacity(model.phase == .open ? 0.5 : 0), radius: 16, y: 6)
+                .opacity(glass ? 0 : 1)
         }
-        .frame(height: model.notchSize.height)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("Now playing: \(model.media.nowPlaying?.title ?? "")"))
-    }
-}
-
-/// The closed notch's wings when the Tray has something in it and nothing
-/// is playing: how much is there.
-private struct NotchActivityView: View {
-    let model: NotchModel
-    @ObservedObject private var store: ShelfStore
-
-    init(model: NotchModel) {
-        self.model = model
-        store = model.tray.store
     }
 
-    var body: some View {
-        HStack(spacing: 0) {
-            Image(systemName: "tray.full.fill")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.75))
-                .frame(width: NotchModel.activityWing)
-            Spacer(minLength: 0)
-            Text(store.items.count, format: .number)
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(.white)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(.white.opacity(0.16)))
-                .frame(width: NotchModel.activityWing)
-                .contentTransition(.numericText())
-                .animation(Motion.snappy, value: store.items.count)
-        }
-        .frame(height: model.notchSize.height)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text("\(store.items.count) items in the Tray"))
+    /// Black through the band level with the hardware notch, then clear.
+    private func topBand(height: CGFloat) -> LinearGradient {
+        let band = model.headerHeight / max(height, 1)
+        return LinearGradient(
+            stops: [
+                .init(color: .black, location: 0),
+                .init(color: .black.opacity(0.92), location: band * 0.75),
+                .init(color: .clear, location: min(1, band + 18 / max(height, 1)))
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
     }
 }
 
@@ -116,20 +128,24 @@ private struct NotchOpenView: View {
     let model: NotchModel
 
     var body: some View {
+        let content = NotchModel.contentSize(for: model.state.tab)
         VStack(spacing: 0) {
-            NotchHeader(model: model)
-                .frame(height: model.headerHeight)
+            // Level with the hardware notch: nothing goes under the camera.
+            Color.clear.frame(height: model.headerHeight)
 
             Group {
                 switch model.state.tab {
                 case .home: NotchHomeTab(model: model)
+                case .music: NotchMusicTab(media: model.media)
+                case .usage: NotchUsageTab(usage: model.usage)
                 case .tray: NotchTrayTab(tray: model.tray)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, 18)
-            .padding(.bottom, 14)
-            .padding(.top, 6)
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .frame(width: content.width, height: content.height)
+
+            Spacer(minLength: 0)
         }
         .overlay(alignment: .bottom) {
             if let status = model.tray.status {
@@ -140,28 +156,39 @@ private struct NotchOpenView: View {
     }
 }
 
-/// The tabs on the left of the camera, Settings on the right; nothing in
-/// the middle, which is hardware on a notched Mac.
-private struct NotchHeader: View {
+/// The tabs, in a glass pill floating under the open notch: icons only,
+/// except the current tab, which shows its name. Settings at the end.
+private struct NotchTabPill: View {
     let model: NotchModel
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             ForEach(NotchTab.allCases, id: \.self) { tab in
                 NotchTabButton(tab: tab, isSelected: model.state.tab == tab) {
-                    withAnimation(Motion.snappy) { model.send(.tabSelected(tab)) }
+                    withAnimation(Motion.notch) { model.send(.tabSelected(tab)) }
                 }
             }
-            Spacer(minLength: model.notchSize.width + 16)
-            if model.state.tab == .tray {
-                NotchClearButton(store: model.tray.store) { model.tray.clear() }
-            }
+            Rectangle()
+                .fill(.white.opacity(0.18))
+                .frame(width: 1, height: 16)
+                .padding(.horizontal, 4)
             NotchIconButton(systemName: "gearshape.fill", help: "Settings") {
                 AppDelegate.shared?.openSettings()
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.top, 4)
+        .padding(.horizontal, 4)
+        .frame(height: NotchModel.pillHeight)
+        .background {
+            if model.appearance == .liquidGlass {
+                ZStack {
+                    VisualEffectBackground(cornerRadius: NotchModel.pillHeight / 2)
+                    Capsule().fill(Color.black.opacity(0.32))
+                }
+            } else {
+                Capsule().fill(Color.black)
+            }
+        }
+        .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
     }
 }
 
@@ -173,37 +200,50 @@ private struct NotchTabButton: View {
 
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: icon)
-                .font(.system(size: 12, weight: .semibold))
-                .labelStyle(.titleAndIcon)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .foregroundStyle(isSelected ? .white : .white.opacity(isHovered ? 0.85 : 0.55))
-                .background(Capsule().fill(.white.opacity(isSelected ? 0.16 : isHovered ? 0.08 : 0)))
-                .contentShape(Capsule())
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 12, weight: .semibold))
+                if isSelected {
+                    Text(title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .fixedSize()
+                        .transition(.opacity)
+                }
+            }
+            .padding(.horizontal, isSelected ? 10 : 8)
+            .frame(height: 26)
+            .foregroundStyle(isSelected ? .white : .white.opacity(isHovered ? 0.9 : 0.55))
+            .background(Capsule().fill(.white.opacity(isSelected ? 0.18 : isHovered ? 0.08 : 0)))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .animation(Motion.snappy, value: isHovered)
+        .help(Text(title))
+        .accessibilityLabel(Text(title))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var title: LocalizedStringKey {
         switch tab {
         case .home: "Home"
+        case .music: "Music"
+        case .usage: "Usage"
         case .tray: "Tray"
         }
     }
 
     private var icon: String {
         switch tab {
-        case .home: "house.fill"
+        case .home: "square.grid.2x2.fill"
+        case .music: "play.fill"
+        case .usage: "gauge.with.dots.needle.67percent"
         case .tray: "tray.full.fill"
         }
     }
 }
 
-private struct NotchIconButton: View {
+struct NotchIconButton: View {
     let systemName: String
     let help: LocalizedStringKey
     let action: () -> Void
@@ -258,91 +298,6 @@ private struct NotchToast: View {
         case .success: "checkmark.circle.fill"
         case .failure: "exclamationmark.triangle.fill"
         case .info: "info.circle.fill"
-        }
-    }
-}
-
-// MARK: - Home
-
-/// Media on the left (chunk 7), the Tray at a glance on the right.
-private struct NotchHomeTab: View {
-    let model: NotchModel
-    @ObservedObject private var store: ShelfStore
-
-    init(model: NotchModel) {
-        self.model = model
-        store = model.tray.store
-    }
-
-    var body: some View {
-        HStack(spacing: 14) {
-            Group {
-                if let nowPlaying = model.media.nowPlaying {
-                    NotchPlayerView(media: model.media, nowPlaying: nowPlaying)
-                } else {
-                    NotchNothingPlaying()
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Tray")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.7))
-                    Spacer()
-                    if !store.items.isEmpty {
-                        Button {
-                            withAnimation(Motion.snappy) { model.send(.tabSelected(.tray)) }
-                        } label: {
-                            Text("Open Tray")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.6))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                if store.items.isEmpty {
-                    NotchDropHint(text: "Drop files on the notch to keep them here")
-                } else {
-                    HStack(spacing: 8) {
-                        ForEach(store.items.suffix(4)) { item in
-                            ShelfItemThumbnail(item: item, size: 52, cornerRadius: 6)
-                                .onDrag { ShelfItemDrag.provider(for: item) }
-                                .help(item.name)
-                        }
-                        if store.items.count > 4 {
-                            Text("+\(store.items.count - 4)")
-                                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                                .foregroundStyle(.white.opacity(0.6))
-                        }
-                    }
-                    .frame(maxHeight: .infinity)
-                }
-            }
-            .frame(width: 270)
-            .frame(maxHeight: .infinity, alignment: .top)
-        }
-    }
-}
-
-/// The left half when no app is reporting anything.
-private struct NotchNothingPlaying: View {
-    var body: some View {
-        HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(.white.opacity(0.08))
-                .frame(width: 78, height: 78)
-                .overlay(Image(systemName: "music.note").font(.system(size: 24)).foregroundStyle(.white.opacity(0.35)))
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Nothing playing")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.8))
-                Text("Music and video will show up here.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.45))
-            }
-            Spacer(minLength: 0)
         }
     }
 }
@@ -403,6 +358,10 @@ private struct NotchTrayTab: View {
 
             AirDropZone(tray: tray)
                 .frame(width: 92)
+        }
+        .overlay(alignment: .topTrailing) {
+            NotchClearButton(store: store) { tray.clear() }
+                .offset(x: -96, y: -6)
         }
     }
 }

@@ -1,0 +1,4 @@
+[bindings.swift]
+# `import UsageTrayCore` in the app; the C module underneath is UsageTrayCoreFFI.
+module_name = "UsageTrayCore"
+ffi_module_name = "UsageTrayCoreFFI"

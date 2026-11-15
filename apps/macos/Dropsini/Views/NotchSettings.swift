@@ -21,6 +21,7 @@ struct NotchSettings: View {
     @State private var mediaEnabled = NotchPreferences.mediaEnabled
     @State private var prefersYouTubeMusic = NotchPreferences.prefersYouTubeMusic
     @State private var showsMenuBarIcon = NotchPreferences.showsMenuBarIcon
+    @State private var appearance = NotchPreferences.appearance
 
     private var app: AppDelegate? {
         AppDelegate.shared
@@ -56,6 +57,23 @@ struct NotchSettings: View {
             } footer: {
                 Text("The Tray and what's playing live in the notch. On a display without one, a small black pill at the top stands in for it. Off, dropping on the notch opens a shelf, as before.").settingsFooter()
             }
+
+            Section {
+                Picker("Appearance", selection: $appearance) {
+                    Text("Liquid Glass").tag(NotchAppearance.liquidGlass)
+                    Text("Classic").tag(NotchAppearance.classic)
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: appearance) { _, newValue in
+                    NotchPreferences.appearance = newValue
+                    app?.notch.applyAppearance()
+                }
+            } header: {
+                Text("Look")
+            } footer: {
+                Text("Liquid Glass shows what's behind the open notch through dark glass; Classic is solid black. Closed, the notch is black either way, so it blends into the hardware.").settingsFooter()
+            }
+            .disabled(!isEnabled)
 
             Section {
                 Picker("Open With", selection: $opensOnHover) {

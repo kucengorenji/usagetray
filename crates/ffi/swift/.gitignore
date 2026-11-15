@@ -1,0 +1,5 @@
+# Built by scripts/build-xcframework.sh
+/UsageTrayCoreFFI.xcframework
+/Sources/UsageTrayCore/UsageTrayCore.swift
+/.build
+/.swiftpm

@@ -17,6 +17,7 @@ nonisolated enum NotchPreferences {
         static let mediaEnabled = "notch.media"
         static let prefersYouTubeMusic = "notch.prefersYouTubeMusic"
         static let showsMenuBarIcon = "showsMenuBarIcon"
+        static let appearance = "notch.appearance"
     }
 
     /// The notch is the app's home, so it is on unless switched off.
@@ -71,8 +72,23 @@ nonisolated enum NotchPreferences {
         set { defaults.set(newValue, forKey: Key.showsMenuBarIcon) }
     }
 
+    /// How the open notch is drawn (`docs/merge-plan.md`, UI direction).
+    static var appearance: NotchAppearance {
+        get { defaults.string(forKey: Key.appearance).flatMap(NotchAppearance.init(rawValue:)) ?? .liquidGlass }
+        set { defaults.set(newValue.rawValue, forKey: Key.appearance) }
+    }
+
     static var lastTab: NotchTab {
         get { defaults.string(forKey: Key.lastTab).flatMap(NotchTab.init(rawValue:)) ?? .home }
         set { defaults.set(newValue.rawValue, forKey: Key.lastTab) }
     }
+}
+
+/// The open notch's material. The closed notch is black in both, so it
+/// keeps blending into the hardware.
+nonisolated enum NotchAppearance: String, CaseIterable, Sendable {
+    /// Dark glass over whatever is behind it.
+    case liquidGlass
+    /// The pure black body of Dropsini 6.0.
+    case classic
 }
