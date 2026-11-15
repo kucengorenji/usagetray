@@ -32,7 +32,15 @@ struct NotchRootView: View {
     private var content: some View {
         switch model.phase {
         case .open:
+            // Laid out at a width that never changes, centred on the notch,
+            // and only cut down to the body. Laid out at the body's own
+            // width, every tab switch moved the layout's origin by half the
+            // change in width, and what was coming or going — the old tab,
+            // the new one, the highlight, the tab's name — swept that far
+            // sideways, the way the panel grew rather than the way the tabs
+            // went.
             NotchOpenView(model: model)
+                .frame(width: model.placement.screenFrame.width, height: model.bodySize.height, alignment: .top)
                 .transition(.notchContent)
         case .peek, .closed:
             if model.state.hasActivity, let activity = model.activity {
@@ -162,7 +170,7 @@ private struct NotchOpenView: View {
             .frame(width: content.width, height: content.height)
             // A new tab is a new view, sliding in the way the tabs went.
             .id(model.state.tab)
-            .transition(.notchTab(direction: model.tabDirection))
+            .transition(.notchTab(model: model))
 
             Spacer(minLength: 0)
         }

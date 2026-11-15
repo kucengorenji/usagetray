@@ -68,20 +68,12 @@ nonisolated struct NotchTabScroll: Equatable, Sendable {
         case vertical
     }
 
-    /// Only sideways gestures count: the plain two-finger swipe, which
-    /// leaves up and down to opening and closing the notch.
-    let sidewaysOnly: Bool
-
     private var axis: Axis?
     /// The direction this gesture has stepped in, once it has.
     private var gestureStep: Int?
     private var travelled: Double = 0
     private var lastStep: TimeInterval = -.infinity
     private var lastDirection = 0
-
-    init(sidewaysOnly: Bool = false) {
-        self.sidewaysOnly = sidewaysOnly
-    }
 
     /// A new gesture: what the last one scrolled doesn't carry over.
     mutating func reset() {
@@ -128,12 +120,11 @@ nonisolated struct NotchTabScroll: Equatable, Sendable {
     /// started on, or a wheel's own. Nil when this tracker ignores it.
     private mutating func delta(dx: Double, dy: Double, isPrecise: Bool) -> Double? {
         guard isPrecise else {
-            return sidewaysOnly ? nil : abs(dx) > abs(dy) ? dx : dy
+            return abs(dx) > abs(dy) ? dx : dy
         }
         if axis == nil, dx != 0 || dy != 0 {
             axis = abs(dx) > abs(dy) ? .horizontal : .vertical
         }
-        if sidewaysOnly, axis == .vertical { return nil }
         return axis == .horizontal ? dx : dy
     }
 
@@ -142,5 +133,68 @@ nonisolated struct NotchTabScroll: Equatable, Sendable {
         lastStep = now
         lastDirection = step
         return step
+    }
+}
+
+/// Two fingers sideways over the open notch: one tab per gesture, the way
+/// the fingers went overall — left for the next tab, right for the previous.
+///
+/// What made a one-way swipe switch back the other way: the axis was decided
+/// by the gesture's first event, often a pixel of sideways jitter at the
+/// start of a scroll down, and a gesture could step again once its fingers
+/// settled the other way. So the axis waits for `axisDistance` of movement
+/// and has to be clearly sideways, and a gesture steps at most once, by its
+/// net movement, until the next one begins.
+nonisolated struct NotchTabSwipe: Equatable, Sendable {
+    /// Trackpad points of sideways travel for a tab.
+    static let distance: Double = 36
+    /// Movement before the gesture's axis is decided.
+    static let axisDistance: Double = 8
+    /// How much more sideways than up and down a tab swipe has to be.
+    static let sidewaysRatio: Double = 1.5
+
+    private enum State: Equatable, Sendable {
+        case undecided
+        case sideways
+        /// This gesture has had its tab.
+        case stepped
+        /// Up and down: the notch's, not the tabs'.
+        case vertical
+    }
+
+    private var state = State.undecided
+    private var dx: Double = 0
+    private var dy: Double = 0
+
+    /// A new gesture.
+    mutating func begin() {
+        state = .undecided
+        dx = 0
+        dy = 0
+    }
+
+    /// One event's movement as the fingers moved (positive is right and
+    /// down, whatever natural scrolling says). +1 for the next tab, -1 for
+    /// the previous, nil for nothing.
+    mutating func add(dx: Double, dy: Double) -> Int? {
+        guard state == .undecided || state == .sideways else { return nil }
+        self.dx += dx
+        self.dy += dy
+        if state == .undecided {
+            guard hypot(self.dx, self.dy) >= Self.axisDistance else { return nil }
+            guard abs(self.dx) >= Self.sidewaysRatio * abs(self.dy) else {
+                state = .vertical
+                return nil
+            }
+            state = .sideways
+        }
+        guard abs(self.dx) >= Self.distance else { return nil }
+        state = .stepped
+        return self.dx < 0 ? 1 : -1
+    }
+
+    /// Whether this gesture is a tab swipe, so the event is used up here.
+    var isSideways: Bool {
+        state == .sideways || state == .stepped
     }
 }
