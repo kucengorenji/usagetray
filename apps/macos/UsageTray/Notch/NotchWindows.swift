@@ -8,7 +8,7 @@ import SwiftUI
 /// Sized to the notch and nothing more — the same reasoning as the old
 /// drop-to-notch target. On a notched Mac that area is opaque hardware where
 /// a click can't land anyway, so covering it costs the menu bar nothing; on
-/// a display without a notch it is the virtual pill, which is ours.
+/// a display without a notch it is the simulated notch, which is ours.
 final class NotchSensorView: NSView {
     var onHover: ((Bool) -> Void)?
     var onClick: (() -> Void)?

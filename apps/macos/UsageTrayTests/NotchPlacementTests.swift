@@ -44,7 +44,34 @@ final class NotchPlacementTests: XCTestCase {
         XCTAssertEqual(placement.notchRect.midX, external.frame.midX)
         XCTAssertEqual(placement.notchRect.maxY, external.frame.maxY)
         XCTAssertEqual(placement.notchRect.height, 25)
-        XCTAssertEqual(placement.notchRect.width, NotchGeometry.virtualNotchWidth)
+    }
+
+    func testAVirtualNotchIsShapedLikeTheHardwareNotLikeAPill() {
+        let placement = NotchGeometry.placement(for: external)
+
+        // 185 × 32 on a 14" MacBook Pro, scaled to a 25pt menu bar.
+        XCTAssertEqual(placement.notchRect.width, 144)
+        XCTAssertGreaterThan(placement.notchRect.width / placement.notchRect.height, 5)
+    }
+
+    func testAVirtualNotchMatchesTheBuiltInNotchBesideIt() {
+        // The 16" notch is 200 × 37: the external's 25pt notch keeps that shape.
+        let placements = NotchGeometry.placements(for: [builtIn, external], mode: .allDisplays)
+        let virtual = placements.last
+
+        XCTAssertEqual(virtual?.isHardware, false)
+        XCTAssertEqual(virtual?.notchRect.width, 136)
+    }
+
+    func testTheHardwareAspectComesFromTheFirstNotchedDisplay() {
+        XCTAssertEqual(NotchGeometry.hardwareAspect(of: [external, builtIn]), 200 / menuBarHeight)
+        XCTAssertNil(NotchGeometry.hardwareAspect(of: [external]))
+    }
+
+    func testTheBottomRadiusScalesWithTheHeightLikeTheHardware() {
+        XCTAssertEqual(NotchGeometry.bottomRadius(forHeight: 32), 9)
+        XCTAssertEqual(NotchGeometry.bottomRadius(forHeight: 25), 7)
+        XCTAssertLessThan(NotchGeometry.bottomRadius(forHeight: 30), 15, "a notch, not a pill")
     }
 
     func testAVirtualNotchFallsBackToAStandardHeightWhenTheMenuBarAutoHides() {

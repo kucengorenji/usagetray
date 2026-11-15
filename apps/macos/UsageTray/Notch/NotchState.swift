@@ -2,7 +2,7 @@ import Foundation
 
 /// How far the notch is out.
 nonisolated enum NotchPhase: Equatable, Sendable {
-    /// Exactly the hardware notch (or the virtual pill) — or, while there is
+    /// Exactly the hardware notch (or the simulated one) — or, while there is
     /// live content, a little wider to show it (`NotchState.showsActivity`).
     case closed
     /// Hovered: a small widen that says "click me".
