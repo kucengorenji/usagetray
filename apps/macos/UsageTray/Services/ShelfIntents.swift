@@ -79,7 +79,7 @@ struct ReopenLastShelfIntent: AppIntent {
     }
 }
 
-struct DropsiniShortcuts: AppShortcutsProvider {
+struct UsageTrayShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: NewShelfFromClipboardIntent(),

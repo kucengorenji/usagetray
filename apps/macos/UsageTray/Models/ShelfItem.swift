@@ -32,7 +32,7 @@ nonisolated struct ShelfItem: Identifiable, Hashable, Codable, Sendable {
     /// Unused for `.text` / `.image`.
     let url: URL?
 
-    /// This item's own resilient copy inside Dropsini's staging
+    /// This item's own resilient copy inside UsageTray's staging
     /// directory. Set synchronously at init for `.image` items (there's no
     /// other source to fall back to); set asynchronously by `ShelfStore`
     /// once the background copy finishes for `.file` items, so dropping a

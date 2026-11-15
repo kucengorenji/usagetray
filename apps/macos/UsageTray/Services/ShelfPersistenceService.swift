@@ -14,7 +14,7 @@ struct PersistedShelf: Codable {
 }
 
 /// Persists shelves to
-/// `~/Library/Application Support/Dropsini/shelves.json` so they survive
+/// `~/Library/Application Support/UsageTray/shelves.json` so they survive
 /// quitting and relaunching.
 ///
 /// Every shelf is saved now, not only the first. Extra shelves used to be

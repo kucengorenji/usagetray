@@ -1,6 +1,6 @@
 import AppKit
 
-/// Getting Dropsini into Applications when it was opened from somewhere it
+/// Getting UsageTray into Applications when it was opened from somewhere it
 /// shouldn't live — the disk image, or Downloads.
 ///
 /// Run from the DMG, it stops working the moment the disk is ejected, and
@@ -43,7 +43,7 @@ enum InstallLocation {
         guard shouldOfferMove(appPath: bundle.path) else { return false }
 
         let alert = NSAlert()
-        alert.messageText = String(localized: "Move Dropsini to Applications?")
+        alert.messageText = String(localized: "Move UsageTray to Applications?")
         alert.informativeText = String(localized: "It's running from the disk image. In Applications it keeps working after you eject the disk, and starts at login like your other apps.")
         alert.addButton(withTitle: String(localized: "Move to Applications"))
         alert.addButton(withTitle: String(localized: "Not Now"))
@@ -57,7 +57,7 @@ enum InstallLocation {
             return true
         } catch {
             let failure = NSAlert()
-            failure.messageText = String(localized: "Couldn't move Dropsini")
+            failure.messageText = String(localized: "Couldn't move UsageTray")
             failure.informativeText = String(localized: "Drag it onto Applications in the disk image window instead. (\(error.localizedDescription))")
             failure.runModal()
             return false

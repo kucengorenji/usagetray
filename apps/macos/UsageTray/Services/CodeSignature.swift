@@ -9,7 +9,7 @@ import Security
 /// matching across rebuilds. An ad-hoc signature has no certificate, so the
 /// requirement degrades to a literal `cdhash H"…"` — the hash of that exact
 /// binary. Rebuild, or run a different bundle (Xcode's Debug product vs.
-/// `build/Dropsini.app`), and the hash no longer matches what TCC
+/// `build/UsageTray.app`), and the hash no longer matches what TCC
 /// recorded: `AXIsProcessTrusted()` and `CGPreflightListenEventAccess()`
 /// both return false while System Settings still shows the switch turned on,
 /// because the row and its stored requirement are separate things.
@@ -50,7 +50,7 @@ enum CodeSignature {
     static let adHocWarning = """
     This build is ad-hoc signed, so macOS ties each grant to this exact \
     binary and drops it on the next build. If the switch already looks \
-    on, remove Dropsini from the list, then add it back. Run \
+    on, remove UsageTray from the list, then add it back. Run \
     ./scripts/create-signing-cert.sh once to stop this recurring.
     """
 }

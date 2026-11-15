@@ -1,5 +1,5 @@
 #!/usr/bin/perl
-# Runs Dropsini's media-clients streamer inside /usr/bin/perl, which macOS
+# Runs UsageTray's media-clients streamer inside /usr/bin/perl, which macOS
 # entitles to read MediaRemote. The argument is the streamer's binary.
 use strict;
 use warnings;

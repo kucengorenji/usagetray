@@ -7,7 +7,7 @@ import AppKit
 /// were written off early alongside the cloud features; reading Dropover's
 /// bundle showed they are a much cheaper class than that.
 enum ExternalRequest {
-    /// `dropsini://` URLs the app answers.
+    /// `usagetray://` URLs the app answers.
     enum Action: String {
         /// Open a shelf with whatever is on the clipboard.
         case clipboard
@@ -16,23 +16,23 @@ enum ExternalRequest {
         /// Bring back the last shelf that was closed.
         case reopen
 
-        /// The app's own scheme, and the one it answered before it was
-        /// called Dropsini — so a Shortcut or script written back then
-        /// keeps working.
-        static let schemes: Set<String> = ["dropsini", "dropoverclone"]
+        /// The app's own scheme, and the ones it answered under its earlier
+        /// names (Dropsini, DropoverClone) — so a Shortcut or script written
+        /// back then keeps working.
+        static let schemes: Set<String> = ["usagetray", "dropsini", "dropoverclone"]
 
-        /// Parses a URL of the form `dropsini://clipboard`.
+        /// Parses a URL of the form `usagetray://clipboard`.
         static func from(_ url: URL) -> Action? {
             guard let scheme = url.scheme?.lowercased(), schemes.contains(scheme) else { return nil }
-            // Accept both dropsini://shelf and dropsini:///shelf,
+            // Accept both usagetray://shelf and usagetray:///shelf,
             // since people and scripts write both.
             let name = url.host ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             return Action(rawValue: name.lowercased())
         }
     }
 
-    /// `dropsini://notch` opens the notch on the tab it was last on;
-    /// `dropsini://notch/usage` (or `home`, `music`, `tray`) on that tab.
+    /// `usagetray://notch` opens the notch on the tab it was last on;
+    /// `usagetray://notch/usage` (or `home`, `music`, `tray`) on that tab.
     struct NotchRoute: Equatable {
         let tab: NotchTab?
 

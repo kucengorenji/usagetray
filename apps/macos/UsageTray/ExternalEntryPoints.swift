@@ -1,7 +1,7 @@
 import AppKit
 
 /// Everything that reaches a shelf from outside the app: the Services menu,
-/// the `dropsini://` URL scheme, and the Shortcuts actions.
+/// the `usagetray://` URL scheme, and the Shortcuts actions.
 ///
 /// Split out of `AppDelegate`, which has a hard file-length limit and keeps
 /// meeting it as routes are added. These four share a shape — someone else
@@ -26,7 +26,7 @@ extension AppDelegate {
         (shelfManager.shelfToReopen?.store.items ?? []).compactMap(\.resolvedURL)
     }
 
-    /// The Services menu entry: "Add to Dropsini", available anywhere
+    /// The Services menu entry: "Add to UsageTray", available anywhere
     /// a file or a piece of text can be selected.
     @objc func addToShelf(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString>?) {
         ShelfDropLoader.loadItems(from: pasteboard) { [weak self] items in
@@ -40,7 +40,7 @@ extension AppDelegate {
         }
     }
 
-    /// `dropsini://` URLs, so a script or a launcher can open a shelf or the
+    /// `usagetray://` URLs, so a script or a launcher can open a shelf or the
     /// notch.
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {

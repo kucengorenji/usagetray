@@ -18,7 +18,7 @@ extension AppDelegate {
     func makeStatusMenu() -> NSMenu {
         let menu = NSMenu()
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-        menu.addItem(NSMenuItem(title: String(localized: "Dropsini v\(version)"), action: nil, keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: String(localized: "UsageTray v\(version)"), action: nil, keyEquivalent: ""))
         menu.addItem(NSMenuItem.separator())
         addUsageSection(to: menu)
 
@@ -77,7 +77,7 @@ extension AppDelegate {
         menu.addItem(welcome)
         menu.addItem(NSMenuItem(title: String(localized: "Settings…"), action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(NSMenuItem.separator())
-        menu.addItem(NSMenuItem(title: String(localized: "Quit Dropsini"), action: #selector(quitApp), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: String(localized: "Quit UsageTray"), action: #selector(quitApp), keyEquivalent: "q"))
         return menu
     }
 

@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// The first thing Dropsini shows: what it is, the one permission worth
+/// The first thing UsageTray shows: what it is, the one permission worth
 /// granting, and how to open a shelf — on one page, instead of two
 /// permission alerts arriving back to back with no context.
 ///
@@ -64,7 +64,7 @@ struct WelcomeView: View {
                 }
 
                 step(number: stepNumber(4), title: "Keep it around") {
-                    Toggle("Open Dropsini at login", isOn: launchAtLoginBinding)
+                    Toggle("Open UsageTray at login", isOn: launchAtLoginBinding)
                         .toggleStyle(.switch)
                         .controlSize(.small)
                 }
@@ -97,7 +97,7 @@ struct WelcomeView: View {
                 .resizable()
                 .frame(width: 84, height: 84)
                 .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
-            Text("Welcome to Dropsini")
+            Text("Welcome to UsageTray")
                 .font(.system(size: 24, weight: .bold, design: .rounded))
             Text(NotchPreferences.isEnabled
                 ? "Your notch, put to work: a Tray for files, what's playing, and a shelf for whatever you're dragging."

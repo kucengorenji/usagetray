@@ -97,7 +97,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // real events, with no error of any kind. Gate it accordingly.
         startShakePermissionFlow()
 
-        Log.app.info("🚀 Dropsini Agent initialized!")
+        Log.app.info("🚀 UsageTray Agent initialized!")
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -156,7 +156,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // (scripts/icon/render-menubar-icon.swift).
         let glyph = NSImage(named: "MenuBarIcon") ?? NSImage(systemSymbolName: "tray.and.arrow.down.fill", accessibilityDescription: nil)
         glyph?.isTemplate = true
-        glyph?.accessibilityDescription = "Dropsini"
+        glyph?.accessibilityDescription = "UsageTray"
         button.image = glyph
         button.action = #selector(statusBarButtonClicked)
         button.target = self

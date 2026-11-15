@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 /// Copies shelf items into a private staging directory
-/// (`~/Library/Application Support/Dropsini/Staging`) so they survive
+/// (`~/Library/Application Support/UsageTray/Staging`) so they survive
 /// independently of wherever they were dragged from — a Mail attachment's
 /// temp file, a browser download that gets cleaned up, etc. — and so the
 /// shelf can be persisted and restored across launches (see
