@@ -835,7 +835,11 @@ They were read from it in November 2026 (site v1.7), together with the public ch
 
 ### 13.3 What changed, and what didn't
 
-Items 1–9 were adopted; each is its own commit on `feat/alcove-polish`, and the springs live in `Motion` next to the other springs.
+Items 1–9 were adopted; each is its own commit on `feat/alcove-polish`, and the springs live in `NotchMotion.swift`, as `Motion` extensions.
+Two numbers differ on purpose.
+The press spring is quicker than Alcove's (0.3 s instead of about 0.5 s), because the notch opens on release and the squash has to land within a quick click.
+The QuickPeek line is 24 pt rather than Alcove's 32 pt on a 40 pt notch: it holds one line and nothing else.
+A press now opens on release rather than on the way down, which is what lets it squash first; the rule is `NotchState`'s (`pressed`, `released(inside:)`), and a press released off the notch does nothing.
 The simulated notch (item 10) follows the hardware rather than Alcove's pill: same proportions as the built-in notch, flat top, the hardware's bottom radius (§13.4).
 Not adopted: Alcove's lock screen widgets, HUDs, notifications and notch outlines are features, not style, and UsageTray has no counterpart for them.
 The Liquid Glass / Classic choice stays; Alcove's own glass option is close to our Liquid Glass.
