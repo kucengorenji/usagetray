@@ -24,7 +24,10 @@ Three docs carry the context, keep them in sync when the relevant thing changes:
 
 ```sh
 ./scripts/create-signing-cert.sh   # ONCE, before the first build — see Signing below
-./build.sh                          # xcodegen (if needed) + xcodebuild Release + staged signed .app at build/Dropsini.app
+./build.sh                          # usagetray-core (Rust) + xcodegen (if needed) + xcodebuild Release + staged signed .app at build/Dropsini.app
+SKIP_CORE=1 ./build.sh              # the same, without rebuilding the Rust core
+open build/Dropsini.app --args --demo   # usage from core's demo data, nothing probed
+open -a "$PWD/build/Dropsini.app" dropsini://notch/usage   # open the notch on a tab (home, music, usage, tray)
 open build/Dropsini.app
 
 xcodegen generate                   # regenerate the (gitignored) .xcodeproj — required after add/remove/rename of any source file
@@ -133,6 +136,24 @@ shared `TrayModel` (its own `ShelfStore`, persisted to `tray.json`).
 - The Tray's staged files are kept by the launch sweep only because
   `AppDelegate` adds the Tray's IDs to it — anything else that holds items
   outside `ShelfManager` must do the same.
+
+### Usage (`Dropsini/Usage/`)
+
+`AppDelegate.usage` (`UsageModel`, `@Observable`) owns `UsageCore` from the
+`UsageTrayCore` package (`../../crates/ffi/swift`, built by
+`../../scripts/build-xcframework.sh`; the XCFramework and its Swift file are
+build output). Core probes, schedules and decides alerts on its own threads.
+
+- Core's callbacks (`CoreObserver`) arrive off the main actor; `UsageObserver`
+  hops to it. A state that differs only in `generatedAt` is dropped
+  (`isSameContent`): core republishes every few seconds, and redrawing for
+  that would break "no work while closed".
+- What the closed notch shows is `NotchActivity.choose` (used-up limit >
+  media > low limit > Tray), tested in `UsageSummaryTests`.
+- Import the package as `@preconcurrency import UsageTrayCore`: its generated
+  types aren't marked `Sendable`.
+- Debug builds only the active architecture; `build.sh` builds Release for
+  whatever architectures the core was built for.
 
 ### Input-handling constraints — each was a real regression, don't undo them
 

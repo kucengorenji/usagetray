@@ -48,4 +48,21 @@ final class AppDelegateReachTests: XCTestCase {
         XCTAssertNotNil(AppDelegate.shared)
         XCTAssertNotNil(ShelfIntentBridge.delegate)
     }
+
+    func testNotchRouteOpensATab() {
+        XCTAssertEqual(route("dropsini://notch/usage"), ExternalRequest.NotchRoute(tab: .usage))
+        XCTAssertEqual(route("dropsini:///notch/Music"), ExternalRequest.NotchRoute(tab: .music))
+        XCTAssertEqual(route("dropsini://notch"), ExternalRequest.NotchRoute(tab: nil))
+    }
+
+    func testNotchRouteRejectsAnythingElse() {
+        XCTAssertNil(route("dropsini://notch/calendar"))
+        XCTAssertNil(route("dropsini://notch/usage/extra"))
+        XCTAssertNil(route("dropsini://shelf"))
+        XCTAssertNil(route("https://notch/usage"))
+    }
+
+    private func route(_ string: String) -> ExternalRequest.NotchRoute? {
+        URL(string: string).flatMap(ExternalRequest.NotchRoute.from)
+    }
 }

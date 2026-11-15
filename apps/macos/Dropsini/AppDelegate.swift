@@ -28,7 +28,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// The notch's Tray: one permanent list, loaded here so the launch sweep
     /// below knows its staged files are live.
     let tray = TrayModel(store: ShelfStore(persistence: .tray))
-    private(set) lazy var notch = NotchCoordinator(tray: tray, media: MediaModel())
+    /// Plan usage from `usagetray-core`, for the notch and the menu bar.
+    let usage = UsageModel()
+    private(set) lazy var notch = NotchCoordinator(tray: tray, media: MediaModel(), usage: usage)
     private var shakeDetectorStarted = false
     private var clickOutsideMonitors: [Any] = []
     private var settingsWindow: NSWindow?
@@ -80,6 +82,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // icon, or onto the notch. Neither needs any permission — they're
         // ordinary AppKit drag destinations, not event taps.
         startNotch()
+        startUsage()
         startWatchedFolders()
 
         // The hotkey is registered via Carbon RegisterEventHotKey, which

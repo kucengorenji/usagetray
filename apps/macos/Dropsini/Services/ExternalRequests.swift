@@ -30,4 +30,22 @@ enum ExternalRequest {
             return Action(rawValue: name.lowercased())
         }
     }
+
+    /// `dropsini://notch` opens the notch on the tab it was last on;
+    /// `dropsini://notch/usage` (or `home`, `music`, `tray`) on that tab.
+    struct NotchRoute: Equatable {
+        let tab: NotchTab?
+
+        static func from(_ url: URL) -> NotchRoute? {
+            guard let scheme = url.scheme?.lowercased(), Action.schemes.contains(scheme) else { return nil }
+            var parts = url.pathComponents.filter { $0 != "/" }
+            if let host = url.host, !host.isEmpty {
+                parts.insert(host, at: 0)
+            }
+            guard parts.first?.lowercased() == "notch", parts.count <= 2 else { return nil }
+            guard let name = parts.dropFirst().first else { return NotchRoute(tab: nil) }
+            guard let tab = NotchTab(rawValue: name.lowercased()) else { return nil }
+            return NotchRoute(tab: tab)
+        }
+    }
 }
