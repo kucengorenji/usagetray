@@ -189,7 +189,7 @@ See [Using it → The notch](#the-notch).
 
 - **Tray**: a permanent place for files, with every shelf action and an AirDrop zone.
 - **Now Playing** from any app (Music, Spotify, a browser, a web app), through MediaRemote. Since macOS 15.4 only Apple-entitled binaries can read it, so it goes through `/usr/bin/perl` and the bundled, built-from-source [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) (BSD 3-Clause).
-- **Every display**: a virtual notch where there is no real one. Settings → Notch picks notched displays, the main display, or all of them.
+- **Every display**: a simulated notch, shaped like the MacBook's, where there is no real one. By default the notch is on every display with one and on the main display, so it follows you to an external monitor. Settings → Notch → Show On also offers the main display only, or every display.
 - **Gestures and haptics**: swipe down to open, up to close, left and right to skip.
 - **Out of the way**: hidden for fullscreen apps and the lock screen. The menu bar icon can be hidden too.
 - Under the hood: macOS 14+, Swift 6 with main-actor default isolation.

@@ -1036,16 +1036,6 @@
         }
       }
     },
-    "Displays with a notch": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Layar dengan notch"
-          }
-        }
-      }
-    },
     "Document": {
       "localizations": {
         "id": {
@@ -1242,6 +1232,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "File yang Dilepas Masuk ke"
+          }
+        }
+      }
+    },
+    "The main display and any with a notch": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Layar utama dan semua yang punya notch"
           }
         }
       }

@@ -23,9 +23,11 @@ nonisolated struct NotchPlacement: Equatable, Sendable {
 
 /// Which displays get a notch (`v1-notch.md` D3).
 nonisolated enum NotchDisplayMode: String, CaseIterable, Sendable {
-    /// Every display with a hardware notch — or the main display, when none
-    /// has one, so a Mac without a notch still gets the app.
-    case notchedDisplays
+    /// Every display with a hardware notch, and the main display (the one
+    /// with the menu bar) whether it has one or not — so the notch is on
+    /// the external display the user works on, lid open or closed. Stored
+    /// under its old name: it used to mean notched displays only.
+    case automatic = "notchedDisplays"
     /// Only the display with the menu bar.
     case mainDisplay
     /// Every display: hardware notches where there are some, a virtual one
@@ -138,9 +140,10 @@ nonisolated enum NotchGeometry {
             return all
         case .mainDisplay:
             return Array(all.prefix(1))
-        case .notchedDisplays:
-            let notched = all.filter(\.isHardware)
-            return notched.isEmpty ? Array(all.prefix(1)) : notched
+        case .automatic:
+            // Every hardware notch, and the main display whatever it is:
+            // docked to an external display, that is where the work is.
+            return all.enumerated().filter { index, placement in index == 0 || placement.isHardware }.map(\.element)
         }
     }
 

@@ -3,7 +3,7 @@ import SwiftUI
 extension NotchDisplayMode {
     var displayName: String {
         switch self {
-        case .notchedDisplays: String(localized: "Displays with a notch")
+        case .automatic: String(localized: "The main display and any with a notch")
         case .mainDisplay: String(localized: "The main display")
         case .allDisplays: String(localized: "Every display")
         }
