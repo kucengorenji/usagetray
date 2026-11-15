@@ -27,6 +27,12 @@ fail() {
   exit 1
 }
 
+# The app links usagetray-core as a Swift package whose binary is build
+# output; make it once if this checkout has never built it.
+if [ ! -d "$REPO_ROOT/crates/ffi/swift/UsageTrayCoreFFI.xcframework" ]; then
+  "$REPO_ROOT/scripts/build-xcframework.sh" --debug >/dev/null || fail "Building usagetray-core failed."
+fi
+
 echo "🎨 SwiftFormat…"
 if command -v swiftformat >/dev/null 2>&1; then
   swiftformat --lint . >/dev/null 2>&1 || fail "SwiftFormat found unformatted code. Run: swiftformat ."

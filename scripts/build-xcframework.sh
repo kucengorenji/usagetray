@@ -7,8 +7,8 @@
 #   scripts/build-xcframework.sh --debug   # faster, for development
 #
 # Builds for every installed Apple target among arm64 and x86_64 and joins them
-# with lipo, so `rustup target add x86_64-apple-darwin` is enough for a
-# universal build.
+# with lipo; the app is then built for the same architectures (build.sh).
+# Adding x86_64-apple-darwin to the Rust on PATH makes both universal.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -25,10 +25,12 @@ PACKAGE="$ROOT/crates/ffi/swift"
 STAGE="$ROOT/target/xcframework"
 LIB=libusagetray_ffi.a
 
-INSTALLED="$(rustup target list --installed 2>/dev/null || rustc -vV | sed -n 's/^host: //p')"
+# Asked of the rustc cargo will run, not of rustup: with a Homebrew Rust
+# ahead of rustup on PATH, rustup can list a target this rustc can't build.
+SYSROOT="$(rustc --print sysroot)"
 TARGETS=()
 for t in aarch64-apple-darwin x86_64-apple-darwin; do
-  if grep -qx "$t" <<<"$INSTALLED"; then
+  if [[ -d "$SYSROOT/lib/rustlib/$t/lib" ]]; then
     TARGETS+=("$t")
   fi
 done
