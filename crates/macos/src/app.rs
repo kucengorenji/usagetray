@@ -20,11 +20,16 @@ use objc2_app_kit::{
     NSStatusBar, NSStatusItem, NSTabView, NSTabViewItem, NSTextField, NSTitlePosition, NSView,
     NSViewController, NSWindow, NSWindowStyleMask,
 };
-use objc2_foundation::{NSArray, NSDictionary, NSPoint, NSRect, NSRectEdge, NSSize, NSTimer};
+use objc2_foundation::{
+    NSActivityOptions, NSArray, NSDictionary, NSPoint, NSProcessInfo, NSRect, NSRectEdge, NSSize,
+    NSTimer,
+};
 use tokio::sync::watch;
 use usagetray_core::fmt as format;
 use usagetray_core::pricing::{format_cost, CostMode, ESTIMATE_LABEL};
-use usagetray_core::state::{interval_label, short_title, AccountDto, Freshness, REFRESH_CHOICES};
+use usagetray_core::state::{
+    interval_label, interval_short_label, short_title, AccountDto, Freshness, REFRESH_CHOICES,
+};
 use usagetray_core::{Core, CoreOptions, StateDto};
 
 use crate::appkit::{
@@ -1207,7 +1212,10 @@ impl Controller {
             false,
             Tone::Primary,
         ));
-        let names: Vec<String> = REFRESH_CHOICES.iter().map(|c| interval_label(*c)).collect();
+        let names: Vec<String> = REFRESH_CHOICES
+            .iter()
+            .map(|c| interval_short_label(*c))
+            .collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         row.addArrangedSubview(&self.segmented(
             &names,
@@ -1482,6 +1490,15 @@ pub fn main() {
         }
     };
     let snapshot = std::env::args().skip_while(|a| a != "--snapshot").nth(1);
+    // A menu bar app with no visible window is eligible for App Nap, which stretches the
+    // scheduler's 5-second ticks into minutes. Keep it awake but let the Mac idle-sleep;
+    // after wake the scheduler compares wall-clock time and refreshes if one is overdue.
+    let _no_app_nap = snapshot.is_none().then(|| {
+        NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+            NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
+            &ns("Scheduled usage refresh"),
+        )
+    });
     if snapshot.is_none() {
         let _guard = rt.enter();
         core.spawn_scheduler();

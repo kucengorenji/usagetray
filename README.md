@@ -170,9 +170,10 @@ Snapshots are kept for 60 days.
 Override the location with `USAGETRAY_DATA_DIR`.
 
 Auto-refresh runs only after the selected interval has elapsed since the last completed refresh, whether the UI is open or closed. A manual refresh starts a new interval; restarting the app preserves the last refresh time. With no previous refresh, the first launch fetches usage automatically.
-Choose 1, 2 or 3 hours in Settings (default: 1 hour); in the terminal press `b` on the Settings tab.
+Choose 5, 10, 15, 30 or 45 minutes, or 1, 2 or 3 hours in Settings (default: 1 hour); in the terminal press `b` on the Settings tab.
+On macOS the app opts out of App Nap so the schedule keeps running while it sits in the menu bar; after the Mac wakes from sleep, an overdue refresh runs right away.
 The header always shows when the last refresh ran and when the next one is due, and while a refresh runs it shows "Updating 3 of 7 sources" with a progress bar.
-Token scans run with the scheduled or manual refresh. Previous minute-based settings migrate to the 1-hour default.
+Token scans run with the scheduled or manual refresh. A saved interval that is not one of these choices falls back to the 1-hour default.
 Notifications fire at 80% and 95% used (once per window cycle) and when an exhausted limit resets.
 
 ## Build

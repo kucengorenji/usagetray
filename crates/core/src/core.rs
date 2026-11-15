@@ -673,7 +673,7 @@ impl Core {
         }
     }
 
-    /// Limits and tokens refresh together only when the selected hourly interval is due.
+    /// Limits and tokens refresh together only when the selected interval is due.
     pub fn spawn_scheduler(self: &Arc<Self>) {
         let core = self.clone();
         tokio::spawn(async move {

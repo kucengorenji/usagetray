@@ -8,7 +8,7 @@ use usagetray_core::fmt as format;
 use usagetray_core::model::Provider;
 use usagetray_core::pricing::{format_cost, CostMode, ESTIMATE_LABEL};
 use usagetray_core::state::{
-    interval_label, short_title, AccountDto, Freshness, WindowDto, REFRESH_CHOICES,
+    interval_short_label, short_title, AccountDto, Freshness, WindowDto, REFRESH_CHOICES,
 };
 use usagetray_core::{StateDto, UsageReport};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap;
@@ -1640,7 +1640,10 @@ fn settings(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
         y += 48.0;
     }
     y += 14.0;
-    let labels: Vec<String> = REFRESH_CHOICES.iter().map(|s| interval_label(*s)).collect();
+    let labels: Vec<String> = REFRESH_CHOICES
+        .iter()
+        .map(|s| interval_short_label(*s))
+        .collect();
     let pick = |choices: &[u64], cur: u64| choices.iter().position(|x| *x == cur).unwrap_or(0);
     c.text(
         "Auto-refresh since the last refresh",
