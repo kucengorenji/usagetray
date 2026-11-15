@@ -5,6 +5,7 @@ import XCTest
 /// The recognizer has to be able to say *which* stage rejected a sample.
 /// Twelve stages that all fail as "nothing happens" is what made the failure
 /// in design.md §10 cost four sessions.
+@MainActor
 final class ShakeSampleOutcomeTests: XCTestCase {
     private func makeRecognizer() -> ShakeGestureRecognizer {
         ShakeGestureRecognizer()
@@ -108,6 +109,7 @@ final class ShakeSampleOutcomeTests: XCTestCase {
 }
 
 /// The counter set behind the Shake Diagnostics window.
+@MainActor
 final class ShakeDiagnosticsCounterTests: XCTestCase {
     private var diagnostics: ShakeDiagnostics!
 

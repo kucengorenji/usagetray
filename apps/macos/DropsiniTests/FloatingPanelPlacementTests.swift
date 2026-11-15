@@ -5,6 +5,7 @@ import XCTest
 /// `PanelPlacement.origin(anchor:panelSize:screenFrame:)` is pure geometry,
 /// so the placement rules can be checked without a real screen or a live
 /// panel.
+@MainActor
 final class FloatingPanelPlacementTests: XCTestCase {
     private let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
     private let panelSize = NSSize(width: 270, height: 340)
@@ -74,6 +75,7 @@ final class FloatingPanelPlacementTests: XCTestCase {
 
 /// Fixed shelf positions — the corners and the centre, which ignore wherever
 /// the gesture happened. Pure geometry, so no screen or panel is needed.
+@MainActor
 final class FixedShelfPositionTests: XCTestCase {
     private let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
     private let panel = NSSize(width: 200, height: 200)
@@ -149,6 +151,7 @@ final class FixedShelfPositionTests: XCTestCase {
 /// The card used to fill its window exactly, which silently threw away two
 /// effects: a SwiftUI shadow was clipped entirely, and lifting the card to
 /// meet a drag only cropped its edges. Both were being drawn and discarded.
+@MainActor
 final class ShelfWindowMarginTests: XCTestCase {
     func testTheWindowIsLargerThanTheCardOnEverySide() {
         for expanded in [false, true] {
@@ -171,6 +174,7 @@ final class ShelfWindowMarginTests: XCTestCase {
 }
 
 /// How a shelf grows when it expands.
+@MainActor
 final class ShelfExpansionAnchorTests: XCTestCase {
     /// It used to anchor its top-left corner, so expanding pushed the card
     /// rightward and the shelf appeared to walk across the screen instead of
@@ -211,6 +215,7 @@ final class ShelfExpansionAnchorTests: XCTestCase {
 /// of the card empty — a large pane of dark glass with a strip of content at
 /// the top, which reads as a window that failed to lay out rather than as a
 /// shelf.
+@MainActor
 final class ExpandedShelfSizingTests: XCTestCase {
     func testMoreItemsMakeATallerShelf() {
         let few = ShelfMetrics.expandedSize(itemCount: 2)
@@ -260,6 +265,7 @@ final class ExpandedShelfSizingTests: XCTestCase {
 }
 
 /// The collapsed pile, arranged the way Dropover's is.
+@MainActor
 final class PilePoseTests: XCTestCase {
     func testOneItemStandsStraightAndLarger() {
         let single = PilePose(depth: 0, count: 1)
@@ -277,6 +283,7 @@ final class PilePoseTests: XCTestCase {
 /// Collapsing and expanding move the card inside a window that is resized
 /// only when nothing can see it — which works only if a card's place on
 /// screen survives the trip into window coordinates and back.
+@MainActor
 final class CardTransitionGeometryTests: XCTestCase {
     func testACardKeepsItsPlaceOnScreenAcrossWindowCoordinates() {
         let window = NSRect(x: 300, y: 200, width: 488, height: 400)

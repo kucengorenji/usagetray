@@ -8,6 +8,7 @@ import XCTest
 /// Its whole value is that it needs no gesture recognition — so these tests
 /// are about the rules around it (hold time, cooldown, whose drag it is),
 /// not about recognising anything.
+@MainActor
 final class ModifierDragTriggerTests: XCTestCase {
     private func makeTrigger(key: ModifierDragTrigger.Key = .control) -> ModifierDragTrigger {
         var configuration = ModifierDragTrigger.Configuration.default

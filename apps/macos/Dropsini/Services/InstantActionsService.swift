@@ -11,7 +11,7 @@ class InstantActionsService {
     /// thread — the caller invokes this from a SwiftUI button action, so
     /// `waitUntilExit()` would otherwise freeze the whole UI for as long as
     /// compression takes.
-    func compressToZip(items: [ShelfItem], completion: @escaping (Result<URL, Error>) -> Void) {
+    func compressToZip(items: [ShelfItem], completion: @escaping @MainActor (Result<URL, Error>) -> Void) {
         // .url items are web links, not filesystem paths — zip can't
         // archive those, so they're excluded rather than passed through to
         // fail the whole batch.
@@ -36,7 +36,7 @@ class InstantActionsService {
     /// main thread — namely `ShelfArchivePromiseDelegate`, whose file-promise
     /// write callback runs on its own queue and needs the result immediately
     /// rather than through a completion handler.
-    static func compressSync(fileURLs: [URL]) throws -> URL {
+    nonisolated static func compressSync(fileURLs: [URL]) throws -> URL {
         let archivesDir = try archivesDirectory()
         let zipDestination = uniqueZipDestination(in: archivesDir)
 
@@ -63,7 +63,7 @@ class InstantActionsService {
     /// The names items go into an archive under: each item's own, with
     /// " 2", " 3", ... before the extension for any name already taken —
     /// the way Finder names a copy.
-    static func uniqueArchiveNames(for names: [String]) -> [String] {
+    nonisolated static func uniqueArchiveNames(for names: [String]) -> [String] {
         var taken: Set<String> = []
         return names.map { name in
             let base = (name as NSString).deletingPathExtension
@@ -82,7 +82,7 @@ class InstantActionsService {
     /// `~/Library/Application Support/Dropsini/Archives`, created if needed.
     /// Not the system temp directory — that can be swept by the OS at any time,
     /// which would silently delete an archive the user hasn't moved yet.
-    private static func archivesDirectory() throws -> URL {
+    private nonisolated static func archivesDirectory() throws -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Dropsini/Archives", isDirectory: true)
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
@@ -97,10 +97,10 @@ class InstantActionsService {
     /// archive the user hasn't moved yet with it), so the expiry has to live
     /// here instead. A week is long enough that an archive is still there
     /// when someone comes back to it, short enough to stay bounded.
-    static let archiveMaxAge: TimeInterval = 7 * 24 * 60 * 60
+    nonisolated static let archiveMaxAge: TimeInterval = 7 * 24 * 60 * 60
 
     @discardableResult
-    static func removeExpiredArchives(maxAge: TimeInterval = archiveMaxAge, now: Date = Date()) -> Int {
+    nonisolated static func removeExpiredArchives(maxAge: TimeInterval = archiveMaxAge, now: Date = Date()) -> Int {
         guard let directory = try? archivesDirectory() else { return 0 }
         return removeExpiredArchives(in: directory, maxAge: maxAge, now: now)
     }
@@ -108,7 +108,7 @@ class InstantActionsService {
     /// Takes its directory as an argument so a test can point it at a scratch
     /// path rather than sweeping the user's real archives.
     @discardableResult
-    static func removeExpiredArchives(in directory: URL, maxAge: TimeInterval = archiveMaxAge, now: Date = Date()) -> Int {
+    nonisolated static func removeExpiredArchives(in directory: URL, maxAge: TimeInterval = archiveMaxAge, now: Date = Date()) -> Int {
         let contents = (try? FileManager.default.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: [.contentModificationDateKey],
@@ -131,7 +131,7 @@ class InstantActionsService {
         return removed
     }
 
-    private static func uniqueZipDestination(in directory: URL) -> URL {
+    private nonisolated static func uniqueZipDestination(in directory: URL) -> URL {
         let baseName = "Shelf_Archive_\(Int(Date().timeIntervalSince1970))"
         var candidate = directory.appendingPathComponent("\(baseName).zip")
         var suffix = 1
@@ -145,7 +145,7 @@ class InstantActionsService {
     /// Runs `zip` once over `names`, from `directory`, so every entry is
     /// stored under just its own name (and, for a folder, its own subtree) —
     /// never the absolute path it lives at on disk.
-    private static func runZip(destination: URL, names: [String], in directory: URL) throws {
+    private nonisolated static func runZip(destination: URL, names: [String], in directory: URL) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
         process.currentDirectoryURL = directory
@@ -270,7 +270,10 @@ class InstantActionsService {
     /// ran on (our background queue here), not necessarily the main thread.
     /// Callers use this to write to NSPasteboard and SwiftUI @State directly,
     /// so this always hops back to main before invoking `completion`.
-    func extractTextFromImage(image: NSImage, completion: @escaping (String?) -> Void) {
+    ///
+    /// Nonisolated so Vision's handler, which runs on that queue, isn't
+    /// inferred to belong to the main actor.
+    nonisolated func extractTextFromImage(image: NSImage, completion: @escaping @MainActor (String?) -> Void) {
         guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
             DispatchQueue.main.async { completion(nil) }
             return

@@ -1,6 +1,7 @@
 @testable import Dropsini
 import XCTest
 
+@MainActor
 final class ShelfManagerTests: XCTestCase {
     func testSummonReusesUnpinnedShelf() {
         let manager = ShelfManager(persistence: nil)
@@ -313,6 +314,7 @@ final class ShelfManagerTests: XCTestCase {
 /// restored at launch, that deleted the staged files of every other shelf on
 /// each start — image snippets broke outright, and files whose source was
 /// gone (a Mail attachment) were lost.
+@MainActor
 final class ShelfManagerLiveItemTests: XCTestCase {
     func testLiveItemsCoverEveryShelfNotOnlyTheDefault() {
         let manager = ShelfManager(persistence: nil)

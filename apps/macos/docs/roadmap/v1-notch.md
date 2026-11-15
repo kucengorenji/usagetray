@@ -1,0 +1,179 @@
+# v1 — Dropsini in the notch
+
+The live task list for 6.0.
+It replaces `task.md` and `TASKS.md`; their history is in git, and the items still open there are carried over below.
+`v2.md` holds what comes after.
+
+## Goal
+
+Dropsini stops being a Dropover clone and becomes a notch app in the spirit of NotchNook.
+The notch is the app's home: it expands from the hardware notch into a black panel with a **Home** tab (media player plus a Tray summary) and a **Tray** tab (the file shelf).
+The shake-summoned floating shelf stays as an optional mode, because NotchNook has nothing like it.
+
+## Decisions (settled, don't re-open)
+
+| # | Decision |
+|---|---|
+| D1 | Notch is the primary surface. Shelf engine (items, actions, persistence) is reused as the Tray. Shake shelf stays, can be switched off. |
+| D2 | v1 = notch shell + Tray + Media. v2 = Calendar, Mirror, battery/charging activity, volume/brightness HUD. v3 = launcher, clipboard history, widget system. |
+| D3 | Macs and displays without a notch get a virtual notch (black pill, top centre). Settings picks: main display / all displays / notched displays only. |
+| D4 | Direct distribution (DMG) only, never the App Store. Private APIs are allowed where they earn it. |
+| D5 | macOS 14+, Swift 6 language mode with main-actor default isolation. New models use `@Observable`; `ShelfStore` / `ManagedShelf` stay `ObservableObject` (see Chunk 0). Liquid Glass stays on macOS 26 where it fits. |
+| D6 | Notch body is pure black, blends into the hardware, inward-curving top corners, continuous bottom corners, spring from the notch. Accent colour comes from content (album art). Glass only on the shake shelf and Settings. |
+| D7 | Hover = peek (slight widen), click = open fully. A drag nearing the notch opens the Tray. Haptics on. All configurable. |
+| D8 | Name, bundle ID and icon stay Dropsini. |
+| D9 | Incremental: upgrade the toolchain first, then build `Notch/` as a new module on top of the existing shelf code. No greenfield rewrite. |
+| D10 | Open layout: tab bar top-left, Home and Tray tabs, built on a module protocol so v2 tabs plug in. |
+| D11 | Closed state: while media plays the notch widens slightly, artwork left, visualizer right. Tray badge shows item count. Idle = exactly the hardware notch, invisible. |
+| D12 | Now Playing via vendored [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter), behind a `NowPlayingSource` protocol so it can be swapped. |
+| D13 | Tray = one dedicated, permanent `ManagedShelf` ("Notch Tray") that survives restarts. Shake shelves stay separate. Items drag between them. Tray has an AirDrop drop zone. |
+| D14 | Notch hides while an app is fullscreen on that display (configurable), and never shows on the login or lock screen. |
+| D15 | Unit tests for pure logic only (geometry, state machine, parsers, display rules). UI is tested by hand. Existing tests stay green. |
+| D16 | Docs: this file and `v2.md`. `PRD.md`, `design.md`, `README.md` are rewritten in the last chunk. |
+| D17 | Menu bar icon stays (Settings, Quit, shake shelf), with an option to hide it; the notch's right-click menu then reaches Settings. |
+| D18 | Gestures: two-finger swipe down on the notch opens, swipe up or click outside closes, swipe left/right on the player skips tracks. All can be switched off. |
+| D19 | Open size is fixed at about 640×190 pt. No user resizing and no size slider in v1. |
+| D20 | Settings gets **Notch** and **Media** panes, the existing shelf panes merge into **Shake Shelf**. Onboarding introduces the notch first and asks for a permission only when the feature that needs it is turned on. |
+
+## Rules for every chunk
+
+Each chunk ends with an app you can build, open and test by hand.
+Done means: `./build.sh` succeeds, tests green, `swiftlint` clean, one commit (or a few small ones) per chunk, and the "Check by hand" list passes.
+New user-facing strings are added in both English and Indonesian (`Localizable.xcstrings`).
+
+---
+
+## Chunk 0 — Toolchain baseline
+
+Nothing visible changes; the app has to behave exactly as 5.0 does.
+
+- [x] `project.yml`: deployment target `14.0`, `SWIFT_VERSION: "6.0"`, `SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor`, approachable concurrency, `MARKETING_VERSION` `6.0`.
+- [x] Fix every Swift 6 strict-concurrency error properly: background-queue code made `nonisolated` (drop loading, staging, custom actions, zip, OCR), main-hopping completions typed `@MainActor`, every `nonisolated(unsafe)` / `@unchecked Sendable` commented. Rules written down in `CLAUDE.md` → Concurrency.
+- [x] Remove the macOS 13 `@available` annotations.
+- [x] Delete `task.md` and `TASKS.md`; point `CLAUDE.md`, `PRD.md`, `README.md` and `design.md` at `docs/roadmap/`.
+- [x] Update `README.md` requirements (macOS 14+, Swift 6).
+- [x] ~~Migrate every `ObservableObject` to `@Observable`~~ — **decided against for the shelf models.** `ShelfManager` drives persistence and panel sizing from Combine publishers on `ManagedShelf` / `ShelfStore`; on macOS 14 the only `@Observable` replacement is the one-shot `withObservationTracking` (`Observations` needs macOS 26). Rewriting that layer risks the panel-sizing fixes for no user-visible gain. New code (`Notch/`) uses `@Observable`.
+
+**Check by hand:** shake, hotkey, drop and drag-out, Quick Look, Settings and the welcome flow all work as before.
+
+## Chunk 1 — Notch geometry and display model
+
+Pure logic, no UI yet.
+
+- [ ] Extend `NotchGeometry` with a virtual notch rect for screens without one (top centre, menu bar height, default width ≈ the hardware notch).
+- [ ] `NotchDisplayPolicy`: main / all / notched-only → the set of screens that get a notch, as a pure function of the screen list and the setting.
+- [ ] Re-evaluate on `NSApplication.didChangeScreenParametersNotification` (plug, unplug, clamshell, resolution change).
+- [ ] Unit tests: hardware rect, virtual rect, policy per setting, screens appearing and disappearing.
+
+## Chunk 2 — Notch window and shape
+
+- [ ] `NotchPanel`: borderless, non-activating `NSPanel` above the menu bar, `.canJoinAllSpaces` + `.fullScreenAuxiliary` + `.stationary`, transparent, sized to the open size.
+- [ ] Hit-testing follows the current shape only: clicks outside the black area fall through to the apps underneath.
+- [ ] `NotchShape`: an animatable SwiftUI `Shape` with concave top corners and continuous bottom corners, its width, height and radii all animatable.
+- [ ] `NotchController` per screen, created and destroyed by the display policy from chunk 1.
+- [ ] Remove the old notch-drop-opens-a-new-shelf path from `NotchDropTarget` once the Tray takes it over (chunk 5); until then leave it alone.
+
+**Check by hand:** on the built-in display the black shape sits exactly over the hardware notch with no visible edge. An external display shows the virtual pill. Clicks around it reach the menu bar and apps.
+
+## Chunk 3 — State machine and interaction
+
+- [ ] `NotchState` reducer (pure, tested): `closed`, `activity` (closed but widened by live content), `peek`, `open`. Events: hover enter/leave (with delay), click, click outside, Esc, drag enter/leave, swipe down/up, setting changes.
+- [ ] Hover via a tracking area on the panel; click outside via a global mouse-down monitor (no Accessibility needed).
+- [ ] Two-finger swipe down/up from `scrollWheel` events while hovering, with a threshold so a normal scroll doesn't trigger it.
+- [ ] Springs from `Motion.swift`: open grows out of the notch, close shrinks back into it, peek is a small widen. Respect Reduce Motion.
+- [ ] Haptics through `NSHapticFeedbackManager` on peek→open and on a drag entering the notch.
+- [ ] Right-click menu on the notch: Settings, New Shake Shelf, Quit.
+
+**Check by hand:** hover peeks, click opens, click outside and Esc close, swipes work and normal scrolling doesn't trigger them, nothing flickers when the mouse grazes the edge.
+
+## Chunk 4 — Open layout and module system
+
+- [ ] `NotchModule` protocol: id, tab icon, title, open view, optional closed-activity view, optional badge.
+- [ ] Tab bar top-left; Home and Tray as the first two modules (placeholder content); last tab remembered.
+- [ ] Fixed open size ≈ 640×190 pt, safe insets for the hardware notch in the middle of the top edge.
+- [ ] Closed-state layout slots: leading (artwork), trailing (visualizer / badge), widths animate with the shape.
+
+**Check by hand:** switching tabs is instant and keeps the shape steady; the tab bar never sits under the hardware notch.
+
+## Chunk 5 — Tray
+
+- [ ] A dedicated, permanent "Notch Tray" `ManagedShelf`: a kind flag on the model, decoded safely from old `shelves.json` files, never auto-closed or emptied by shelf lifecycle rules.
+- [ ] Tray tab: grid reusing `ShelfItemTile`, `ShelfItemThumbnail`, `ShelfItemInteractions`, Quick Look, multi-select, the actions menu, drag out.
+- [ ] Drag-in: a drag nearing the notch opens it straight to the Tray (replaces the old notch-drop behaviour in `NotchDropTarget`), dropping adds the items and keeps the notch open until the drag ends.
+- [ ] AirDrop drop zone inside the Tray (`NSSharingService(named: .sendViaAirDrop)`).
+- [ ] Drag items between the Tray and shake shelves, both ways, as a move.
+- [ ] Home tab: the latest few Tray items plus "Open Tray".
+- [ ] Closed badge with the Tray item count (hidden at 0).
+- [ ] Tests: Tray kind survives a persistence round-trip; an old file without the flag loads with exactly one Tray created.
+
+**Check by hand:** drop from Finder, a browser image and text; drag out to Finder, Mail and Slack; AirDrop to a phone; quit and relaunch and the Tray is still full.
+
+## Chunk 6 — Now Playing source
+
+- [ ] Vendor mediaremote-adapter: check its licence, add its framework and script to the app bundle through `project.yml`, and record the pinned version and why in `design.md`.
+- [ ] `NowPlayingSource` protocol (stream of `NowPlaying?`, plus commands: play/pause, next, previous, seek).
+- [ ] `MediaRemoteAdapterSource`: runs the helper through `/usr/bin/perl`, reads its line-delimited JSON, sends commands, restarts with backoff if the helper dies, stops when nothing is listening.
+- [ ] `NowPlaying` model: title, artist, album, artwork, duration, elapsed + timestamp, playback rate, source bundle ID; elapsed time computed from the timestamp, not from a timer.
+- [ ] Tests: JSON parsing (complete, partial and malformed lines), elapsed-time interpolation, paused vs playing.
+
+**Check by hand (via logs):** updates arrive from Music, Spotify and a browser video; commands work in each.
+
+## Chunk 7 — Media UI
+
+- [ ] Home player: artwork (click brings the source app forward), title and artist with `MarqueeText`, a scrubber that seeks, previous / play-pause / next, the source app's icon.
+- [ ] Accent colour pulled from the artwork (pure, tested function, with a contrast floor on black).
+- [ ] Visualizer bars driven by playback state (no audio capture, so no extra permission), tinted with the accent colour.
+- [ ] Swipe left/right on the player to skip tracks (D18).
+- [ ] Closed live activity: while playing, the notch widens with artwork on the left and bars on the right; it shrinks back a few seconds after pausing.
+- [ ] Empty state when nothing plays.
+
+**Check by hand:** artwork and accent change on each track; seeking is accurate; the activity appears and disappears cleanly; idle CPU stays near zero with nothing playing.
+
+## Chunk 8 — Fullscreen, lock screen, Spaces
+
+- [ ] Detect a fullscreen app per display (active Space changes plus a window-bounds check that needs no Screen Recording permission) and hide that display's notch, if the setting is on.
+- [ ] Hide on screen lock and screensaver, show again on unlock (`com.apple.screenIsLocked` / `screenIsUnlocked`).
+- [ ] Notch stays put across Space switches and Mission Control.
+- [ ] Tests for the visibility rule (setting × fullscreen × locked).
+
+**Check by hand:** fullscreen video and a game hide the notch; Exposé, Mission Control and Space switches don't break it; the lock screen shows nothing.
+
+## Chunk 9 — Settings and onboarding
+
+- [ ] **Notch** pane: displays (D3), open behaviour (hover delay, click), hide in fullscreen, gestures, haptics.
+- [ ] **Media** pane: show the live activity, show the visualizer, which apps to ignore.
+- [ ] **Shake Shelf** pane: the existing shelf panes merged, with a master switch (off means no Accessibility or Input Monitoring prompt ever).
+- [ ] Menu bar icon: a "Show in menu bar" toggle (D17).
+- [ ] `WelcomeView` rewrite: introduce the notch first, then the Tray, then the shake shelf as an option; ask for permissions only for features that are switched on.
+- [ ] Indonesian strings for everything new.
+
+**Check by hand:** a fresh install (`defaults delete` + empty staging dir) walks through onboarding without a single unnecessary permission prompt.
+
+## Chunk 10 — Polish, docs, release
+
+- [ ] Performance: no timers or polling while closed and idle, the helper stopped when media is hidden, memory flat over a day.
+- [ ] VoiceOver labels on the notch, tabs, player and Tray; Reduce Motion respected everywhere.
+- [ ] Multi-display soak: plug and unplug, clamshell, different resolutions.
+- [ ] Rewrite `PRD.md` (product = notch app), `design.md` (notch architecture, module system, MediaRemote choice), `README.md` (features, parity table against NotchNook instead of Dropover).
+- [ ] Version 6.0, new DMG through `scripts/make-dmg.sh`.
+
+**Check by hand:** a full day of real use.
+
+---
+
+## Carried over from `task.md`
+
+Still open from 5.0, to do by hand alongside the chunks:
+
+- [ ] T8.6 — re-record the `diagonal-shake` trace (the current one is really a drag).
+- [ ] T8.7 — confirm the shake recognizer feels right in use and that the slider makes sense from the UI.
+- [ ] Try by hand: drag to reorder, the rubber band, Markup's round trip.
+
+Known backlog, not scheduled:
+
+- Dragging one item out of an expanded shelf drags only that item, even with several selected.
+- Changing the staging directory needs a restart and doesn't migrate what's already staged.
+- `deinit` on the two singletons is unreachable, so teardown has never run.
+- Share extension stays blocked: it needs an App Group, which needs an Apple Developer team.
+
+Still out of scope: anything cloud, licensing and telemetry. The app has no network code, and mediaremote-adapter and EventKit don't change that.

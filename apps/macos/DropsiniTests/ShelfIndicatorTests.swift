@@ -6,6 +6,7 @@ import XCTest
 /// Pinning is how two shelves come to be on screen at the same time — a
 /// pinned one stays put and the next shake opens a new one — so two
 /// identical cards are exactly the wrong outcome.
+@MainActor
 final class ShelfIndicatorTests: XCTestCase {
     func testPinningGivesAShelfAColourOfItsOwn() {
         let manager = ShelfManager(persistence: nil)
@@ -59,6 +60,7 @@ final class ShelfIndicatorTests: XCTestCase {
 }
 
 /// The name a shelf shows is the name that leaves with the file.
+@MainActor
 final class DragOutNameTests: XCTestCase {
     func testAnItemDraggedOutCarriesItsName() throws {
         let scratch = FileManager.default.temporaryDirectory

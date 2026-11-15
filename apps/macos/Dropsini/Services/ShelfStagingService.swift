@@ -7,7 +7,9 @@ import Foundation
 /// temp file, a browser download that gets cleaned up, etc. — and so the
 /// shelf can be persisted and restored across launches (see
 /// `ShelfPersistenceService`).
-final class ShelfStagingService {
+/// Nonisolated and Sendable: it holds nothing but its root, and items are
+/// staged from drop-loading queues as well as the main thread.
+final nonisolated class ShelfStagingService: Sendable {
     static let shared = ShelfStagingService()
 
     let root: URL

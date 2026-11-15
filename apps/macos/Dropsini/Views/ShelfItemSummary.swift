@@ -5,7 +5,7 @@ import Foundation
 ///
 /// Pure functions over the items so the wording rules are unit-testable
 /// without standing up any view.
-enum ShelfItemSummary {
+nonisolated enum ShelfItemSummary {
     /// e.g. "11 Images", "1 Document", "4 Items", "Empty".
     static func title(for items: [ShelfItem]) -> String {
         guard !items.isEmpty else { return String(localized: "Empty") }

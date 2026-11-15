@@ -5,6 +5,7 @@ import XCTest
 /// The app's movement, checked for the properties that matter rather than
 /// for exact numbers — a duration is a taste decision, but "every animation
 /// can be turned off" is not.
+@MainActor
 final class MotionTests: XCTestCase {
     /// Only one of these is on the critical path. A shelf *arriving* happens
     /// mid-drag, in front of what the user is actually doing, so it has to be
@@ -58,6 +59,7 @@ final class MotionTests: XCTestCase {
 }
 
 /// The receiving indicator: shown when a drop is slow, never when it is fast.
+@MainActor
 final class DropFeedbackTests: XCTestCase {
     private func makeShelf() -> ManagedShelf {
         ShelfManager(persistence: nil).createDefaultShelf()
@@ -122,6 +124,7 @@ final class DropFeedbackTests: XCTestCase {
 }
 
 /// How dropped items arrive: a beat apart rather than all in one frame.
+@MainActor
 final class DropArrivalTests: XCTestCase {
     func testTheStaggerIsShortEnoughToReadAsOneGesture() {
         // Eight files at 45ms each is about a third of a second — a cascade,
@@ -155,6 +158,7 @@ final class DropArrivalTests: XCTestCase {
 
 /// The motion system itself: springs rather than durations, and a hierarchy
 /// between them.
+@MainActor
 final class MotionSystemTests: XCTestCase {
     /// The single change that matters most. A duration curve restarts from
     /// wherever it was when interrupted, which is what makes rapid pointer
@@ -197,6 +201,7 @@ final class MotionSystemTests: XCTestCase {
 }
 
 /// What a drag over the shelf is allowed to move.
+@MainActor
 final class DropFeedbackShapeTests: XCTestCase {
     /// The card used to lift 2.5% to meet an incoming drag, which moved the
     /// close button and the actions menu with it. Watching the chrome

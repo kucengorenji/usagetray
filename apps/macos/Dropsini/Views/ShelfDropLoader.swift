@@ -5,7 +5,10 @@ import UniformTypeIdentifiers
 ///
 /// Split out of `ShelfView` because it has one job and no view state, and
 /// because the ordering guarantee below is worth testing on its own.
-enum ShelfDropLoader {
+/// Nonisolated as a whole: `NSItemProvider` and file-promise callbacks
+/// arrive on background queues. The two public entry points hand their
+/// result back on the main actor.
+nonisolated enum ShelfDropLoader {
     /// Loads every provider in a drop *before* handing any of them back, so
     /// the rows land in the order the files were dragged. Adding each one
     /// from its own load callback (the previous approach) meant the order
@@ -13,7 +16,7 @@ enum ShelfDropLoader {
     /// files twice could produce two different orderings.
     ///
     /// `completion` runs on the main queue, since it feeds `ShelfStore`.
-    static func loadItems(from providers: [NSItemProvider], completion: @escaping ([ShelfItem]) -> Void) {
+    static func loadItems(from providers: [NSItemProvider], completion: @escaping @MainActor ([ShelfItem]) -> Void) {
         let collector = DropCollector(count: providers.count)
         let group = DispatchGroup()
 
@@ -26,7 +29,7 @@ enum ShelfDropLoader {
         }
 
         group.notify(queue: .main) {
-            completion(collector.orderedItems)
+            MainActor.assumeIsolated { completion(collector.orderedItems) }
         }
     }
 
@@ -40,7 +43,8 @@ enum ShelfDropLoader {
     /// link drag also carries its title — so reading in this order is what
     /// keeps each of those from being staged as the wrong thing.
     /// `completion` runs on the main queue.
-    static func loadItems(from pasteboard: NSPasteboard, completion: @escaping ([ShelfItem]) -> Void) {
+    @MainActor
+    static func loadItems(from pasteboard: NSPasteboard, completion: @escaping @MainActor ([ShelfItem]) -> Void) {
         // Promised files first, and on their own: the browser advertises the
         // picture's type with no bytes behind it, and only claiming the
         // promise makes the source write them. `NSItemProvider` — which is
@@ -99,7 +103,7 @@ enum ShelfDropLoader {
     /// -performDragOperation:, and -concludeDragOperation:" anywhere else —
     /// which is also why this can't be covered by a test, and why the drop
     /// path logs what it was handed instead.
-    private static func claim(_ receivers: [NSFilePromiseReceiver], completion: @escaping ([ShelfItem]) -> Void) {
+    private static func claim(_ receivers: [NSFilePromiseReceiver], completion: @escaping @MainActor ([ShelfItem]) -> Void) {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("Dropsini-promises-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -269,7 +273,7 @@ enum ShelfDropLoader {
     /// Taking the file branch and giving up when it resolved to nothing
     /// dropped the whole item on the floor — which is why images dragged
     /// from a web page never reached the shelf at all.
-    private static func loadItem(from provider: NSItemProvider, completion: @escaping (ShelfItem?) -> Void) {
+    private static func loadItem(from provider: NSItemProvider, completion: @escaping @Sendable (ShelfItem?) -> Void) {
         loadFile(from: provider) { item in
             if let item {
                 completion(item)
@@ -309,7 +313,7 @@ enum ShelfDropLoader {
         }
     }
 
-    private static func loadFile(from provider: NSItemProvider, completion: @escaping (ShelfItem?) -> Void) {
+    private static func loadFile(from provider: NSItemProvider, completion: @escaping @Sendable (ShelfItem?) -> Void) {
         guard provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) else {
             completion(nil)
             return
@@ -332,7 +336,7 @@ enum ShelfDropLoader {
     /// type public.jpeg" — which is exactly how a Pinterest image reached the
     /// shelf and was then dropped on the floor. Asking for a file
     /// representation is what makes the source produce it.
-    private static func loadImage(from provider: NSItemProvider, completion: @escaping (ShelfItem?) -> Void) {
+    private static func loadImage(from provider: NSItemProvider, completion: @escaping @Sendable (ShelfItem?) -> Void) {
         // The concrete type, not `public.image`: it is what says whether the
         // bytes are a JPEG or a PNG, and so what the staged file is called.
         guard let identifier = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .image) == true }),
@@ -364,7 +368,7 @@ enum ShelfDropLoader {
         from provider: NSItemProvider,
         identifier: String,
         type: UTType,
-        completion: @escaping (ShelfItem?) -> Void
+        completion: @escaping @Sendable (ShelfItem?) -> Void
     ) {
         provider.loadDataRepresentation(forTypeIdentifier: identifier) { data, error in
             guard let data, !data.isEmpty else {
@@ -383,7 +387,7 @@ enum ShelfDropLoader {
     /// dragged out of Photos, a Mail attachment, a file that exists only
     /// once someone asks for it. None of those is a file URL until it is
     /// claimed, which is why they used to land as nothing at all.
-    private static func loadPromisedFile(from provider: NSItemProvider, completion: @escaping (ShelfItem?) -> Void) {
+    private static func loadPromisedFile(from provider: NSItemProvider, completion: @escaping @Sendable (ShelfItem?) -> Void) {
         guard let identifier = provider.registeredTypeIdentifiers.first(where: { UTType($0) != nil }) else {
             completion(nil)
             return
@@ -399,7 +403,7 @@ enum ShelfDropLoader {
 
     /// A web link — dragged from a browser's address bar, or a link in a
     /// page. It conforms to `.url` but not to `.fileURL`.
-    private static func loadLink(from provider: NSItemProvider, completion: @escaping (ShelfItem?) -> Void) {
+    private static func loadLink(from provider: NSItemProvider, completion: @escaping @Sendable (ShelfItem?) -> Void) {
         guard provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) else {
             completion(nil)
             return
@@ -409,7 +413,7 @@ enum ShelfDropLoader {
         }
     }
 
-    private static func loadText(from provider: NSItemProvider, completion: @escaping (ShelfItem?) -> Void) {
+    private static func loadText(from provider: NSItemProvider, completion: @escaping @Sendable (ShelfItem?) -> Void) {
         guard provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) else {
             completion(nil)
             return
@@ -423,7 +427,7 @@ enum ShelfDropLoader {
 /// Collects the results of a multi-item drop by their original index, so
 /// they can be staged in the order they were dragged rather than the order
 /// their (concurrent, independently-scheduled) loads happen to finish in.
-private final class DropCollector {
+private final nonisolated class DropCollector: @unchecked Sendable {
     private let lock = NSLock()
     private var slots: [ShelfItem?]
 
@@ -447,7 +451,7 @@ private final class DropCollector {
 
 /// Gathers promised files as they arrive, off however many queues the
 /// sources use.
-private final class PromiseCollector {
+private final nonisolated class PromiseCollector: @unchecked Sendable {
     private let lock = NSLock()
     private var staged: [ShelfItem] = []
 
@@ -464,3 +468,8 @@ private final class PromiseCollector {
         return staged
     }
 }
+
+/// `NSItemProvider` is built to be handed between threads and processes; the
+/// SDK just doesn't annotate it, and its load callbacks run on background
+/// queues that need to keep asking it for the next representation.
+extension NSItemProvider: @retroactive @unchecked Sendable {}

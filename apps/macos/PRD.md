@@ -1,7 +1,7 @@
 # PRD — Dropsini
 
 **Status:** draft 1 · 2026-08-29 · branch `feature/foundation`
-**Companion docs:** `design.md` (how it's built and why), `task.md` (what's next)
+**Companion docs:** `design.md` (how it's built and why), `docs/roadmap/` (what's next)
 
 ---
 
@@ -13,7 +13,7 @@ out somewhere else. It exists to remove the "open two Finder windows and line
 them up" step from moving files between places.
 
 **Goal:** clone Dropover's *core interaction* as closely as we can, natively,
-on macOS 13+.
+on macOS 14+.
 
 **Explicitly not the goal:** clone Dropover the *product*. No cloud, no
 accounts, no network, no distribution.

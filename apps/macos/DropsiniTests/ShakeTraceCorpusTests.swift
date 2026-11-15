@@ -13,6 +13,7 @@ import XCTest
 /// Recorded rates vary from 42/s to 75/s across the corpus, which is itself
 /// worth knowing: the event rate is not a constant of the machine, so any
 /// threshold that is secretly a function of it is unstable in ordinary use.
+@MainActor
 final class ShakeTraceCorpusTests: XCTestCase {
     private func trace(_ name: String) throws -> ShakeTrace {
         let bundle = Bundle(for: type(of: self))

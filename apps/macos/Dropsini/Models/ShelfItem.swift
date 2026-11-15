@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import UniformTypeIdentifiers
 
-enum ShelfItemType: String, Codable {
+nonisolated enum ShelfItemType: String, Codable {
     case file
     case text
     case url
@@ -16,7 +16,7 @@ enum ShelfItemType: String, Codable {
 /// image items no longer hold one inline — the pixels live in a PNG under
 /// `stagedURL` (see `ShelfStagingService`) and `imageContent` loads them
 /// back on demand.
-struct ShelfItem: Identifiable, Hashable, Codable {
+nonisolated struct ShelfItem: Identifiable, Hashable, Codable, Sendable {
     let id: UUID
     let type: ShelfItemType
     /// The display name — mutable so the shelf's Rename action can update it
@@ -197,8 +197,9 @@ struct ShelfItem: Identifiable, Hashable, Codable {
 /// the way Finder reports it. That walk is too slow to repeat on every render
 /// of a row, which is where sizes are read, so each path is measured once:
 /// staged copies don't change in place, and a rename gives a new path.
-enum FileSize {
-    private static let cache = NSCache<NSString, NSNumber>()
+nonisolated enum FileSize {
+    /// NSCache is thread-safe; it just isn't annotated Sendable.
+    private nonisolated(unsafe) static let cache = NSCache<NSString, NSNumber>()
 
     static func bytes(at url: URL) -> Int64? {
         let key = url.path as NSString

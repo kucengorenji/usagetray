@@ -1,6 +1,7 @@
 @testable import Dropsini
 import XCTest
 
+@MainActor
 final class ShelfRenameTests: XCTestCase {
     func testRenamingTextItemOnlyChangesDisplayName() {
         let store = ShelfStore(persistence: nil)
@@ -60,6 +61,7 @@ final class ShelfRenameTests: XCTestCase {
 /// Every restored item went through `add`, which staged it again from its
 /// original source: the copy was redone at each launch, and a renamed item
 /// was pointed back at a fresh copy under its old name.
+@MainActor
 final class ShelfRestageTests: XCTestCase {
     func testAnAlreadyStagedItemKeepsItsCopy() throws {
         let scratch = FileManager.default.temporaryDirectory

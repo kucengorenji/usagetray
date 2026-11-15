@@ -4,6 +4,7 @@ import XCTest
 
 /// The per-kind actions: what you can do to text, and what you can do to an
 /// image. Grouped the way Dropover groups them rather than one flat list.
+@MainActor
 final class ItemActionTests: XCTestCase {
     // MARK: - Plain text
 

@@ -440,19 +440,27 @@ class FloatingPanel<Content: View>: NSPanel, QLPreviewPanelDataSource, QLPreview
     // itself declares them, hence `override` even though there's no default
     // behavior to call `super` for.
 
-    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool {
-        !(quickLookProvider?.quickLookURLs.isEmpty ?? true)
+    //
+    // QuickLook declares these nonisolated, but AppKit only ever calls them
+    // on the main thread, from the responder chain.
+
+    override nonisolated func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool {
+        MainActor.assumeIsolated { !(quickLookProvider?.quickLookURLs.isEmpty ?? true) }
     }
 
-    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
-        panel.dataSource = self
-        panel.delegate = self
-        panel.currentPreviewItemIndex = quickLookProvider?.quickLookSelectedIndex ?? 0
+    override nonisolated func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        MainActor.assumeIsolated {
+            panel.dataSource = self
+            panel.delegate = self
+            panel.currentPreviewItemIndex = quickLookProvider?.quickLookSelectedIndex ?? 0
+        }
     }
 
-    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
-        panel.dataSource = nil
-        panel.delegate = nil
+    override nonisolated func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        MainActor.assumeIsolated {
+            panel.dataSource = nil
+            panel.delegate = nil
+        }
     }
 
     func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {

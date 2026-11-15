@@ -2,11 +2,11 @@
 
 A menu-bar-only macOS app (no Dock icon) that reimplements Dropover's shelf:
 a floating card you summon mid-drag, drop files onto, and drag back out
-somewhere else. macOS 13+, SwiftUI for the shelf's contents, AppKit for
+somewhere else. macOS 14+, SwiftUI for the shelf's contents, AppKit for
 everything that has to sit above other apps.
 
 This document is the *why*. `README.md` is the *how to run it*, and
-`task.md` is what's left to do.
+`docs/roadmap/` is what's left to do.
 
 ---
 

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// The first thing Dropsini shows: what it is, the one permission worth

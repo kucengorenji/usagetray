@@ -1,6 +1,7 @@
 @testable import Dropsini
 import XCTest
 
+@MainActor
 final class ShelfItemCodableTests: XCTestCase {
     func testTextItemRoundTripsThroughJSON() throws {
         let original = ShelfItem(text: "hello shelf")

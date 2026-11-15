@@ -12,7 +12,6 @@ import AppKit
 /// Each one hands off to `AppDelegate`, which is where the shelf rules
 /// already live — an intent that decided for itself which shelf to use would
 /// be a second answer to a question that has one.
-@available(macOS 13.0, *)
 enum ShelfIntentBridge {
     @MainActor
     static var delegate: AppDelegate? {
@@ -21,13 +20,12 @@ enum ShelfIntentBridge {
     }
 }
 
-@available(macOS 13.0, *)
 struct AddFilesToShelfIntent: AppIntent {
-    static var title: LocalizedStringResource = "Add Files to Shelf"
-    static var description = IntentDescription(
+    static let title: LocalizedStringResource = "Add Files to Shelf"
+    static let description = IntentDescription(
         "Adds files to a shelf, following the same rule as a drop: whichever shelf you chose in Settings."
     )
-    static var openAppWhenRun = true
+    static let openAppWhenRun = true
 
     @Parameter(title: "Files")
     var files: [IntentFile]
@@ -44,10 +42,9 @@ struct AddFilesToShelfIntent: AppIntent {
     }
 }
 
-@available(macOS 13.0, *)
 struct GetShelfFilesIntent: AppIntent {
-    static var title: LocalizedStringResource = "Get Files from Current Shelf"
-    static var description = IntentDescription(
+    static let title: LocalizedStringResource = "Get Files from Current Shelf"
+    static let description = IntentDescription(
         "Returns the files on the shelf you last used, so another action can take them."
     )
 
@@ -58,11 +55,10 @@ struct GetShelfFilesIntent: AppIntent {
     }
 }
 
-@available(macOS 13.0, *)
 struct NewShelfFromClipboardIntent: AppIntent {
-    static var title: LocalizedStringResource = "New Shelf from Clipboard"
-    static var description = IntentDescription("Opens a shelf holding whatever is on the clipboard.")
-    static var openAppWhenRun = true
+    static let title: LocalizedStringResource = "New Shelf from Clipboard"
+    static let description = IntentDescription("Opens a shelf holding whatever is on the clipboard.")
+    static let openAppWhenRun = true
 
     @MainActor
     func perform() async throws -> some IntentResult {
@@ -71,11 +67,10 @@ struct NewShelfFromClipboardIntent: AppIntent {
     }
 }
 
-@available(macOS 13.0, *)
 struct ReopenLastShelfIntent: AppIntent {
-    static var title: LocalizedStringResource = "Reopen Last Closed Shelf"
-    static var description = IntentDescription("Brings back what was on the last shelf you closed.")
-    static var openAppWhenRun = true
+    static let title: LocalizedStringResource = "Reopen Last Closed Shelf"
+    static let description = IntentDescription("Brings back what was on the last shelf you closed.")
+    static let openAppWhenRun = true
 
     @MainActor
     func perform() async throws -> some IntentResult {
@@ -84,7 +79,6 @@ struct ReopenLastShelfIntent: AppIntent {
     }
 }
 
-@available(macOS 13.0, *)
 struct DropsiniShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(

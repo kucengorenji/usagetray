@@ -11,6 +11,7 @@ import XCTest
 /// on the strength of that last one, got nothing back, and dropped the item
 /// — so an image dragged from a web page never reached the shelf at all,
 /// while the pixels were right there in the drag.
+@MainActor
 final class WebImageDropTests: XCTestCase {
     private func jpegData() throws -> Data {
         let image = NSImage(size: NSSize(width: 8, height: 8), flipped: false) { rect in
@@ -165,6 +166,7 @@ final class WebImageDropTests: XCTestCase {
 
 /// Which of a pasteboard's image formats is taken, and what the file is
 /// called afterwards.
+@MainActor
 final class ImageFormatChoiceTests: XCTestCase {
     /// A copied GIF is offered as both `com.compuserve.gif` and `public.tiff`,
     /// and macOS's TIFF is one flattened frame — so taking whichever came
@@ -212,6 +214,7 @@ final class ImageFormatChoiceTests: XCTestCase {
 }
 
 /// Two different files that both arrived as promises.
+@MainActor
 final class PromisedFileDedupTests: XCTestCase {
     private func promisedItem(named name: String, contents: String) throws -> ShelfItem {
         let scratch = FileManager.default.temporaryDirectory

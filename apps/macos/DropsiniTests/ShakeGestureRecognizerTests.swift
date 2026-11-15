@@ -14,6 +14,7 @@ import XCTest
 /// What remains here are properties that are true by construction and worth
 /// pinning: cooldown, idle handling, symmetry between axes. Anything that
 /// depends on what a real gesture looks like belongs in the corpus.
+@MainActor
 final class ShakeGestureRecognizerTests: XCTestCase {
     /// A smooth oscillation of the given amplitude, sampled at `rate`.
     /// Closer to reality than a square wave, and still not evidence.

@@ -126,8 +126,4 @@ final class GlobalHotkeyManager {
     private static func fourCharCode(_ string: String) -> FourCharCode {
         string.unicodeScalars.prefix(4).reduce(FourCharCode(0)) { ($0 << 8) + FourCharCode($1.value) }
     }
-
-    deinit {
-        stopMonitoring()
-    }
 }

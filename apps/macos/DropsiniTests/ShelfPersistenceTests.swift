@@ -7,6 +7,7 @@ import XCTest
 /// another surface to drag into right now. Once the status menu listed them
 /// and closed ones could be reopened, being the only thing that evaporated
 /// made them the odd part rather than the light one.
+@MainActor
 final class ShelfPersistenceTests: XCTestCase {
     private var directory: URL!
     private var persistence: ShelfPersistenceService!

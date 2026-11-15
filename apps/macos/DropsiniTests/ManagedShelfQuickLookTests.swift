@@ -1,6 +1,7 @@
 @testable import Dropsini
 import XCTest
 
+@MainActor
 final class ManagedShelfQuickLookTests: XCTestCase {
     private func makeShelf() -> ManagedShelf {
         ManagedShelf(name: "Test", store: ShelfStore(persistence: nil))

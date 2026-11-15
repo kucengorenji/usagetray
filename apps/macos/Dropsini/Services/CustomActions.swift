@@ -9,7 +9,10 @@ struct CustomAction: Codable, Identifiable, Hashable {
     var command: String
 }
 
-enum CustomActions {
+/// Nonisolated: a command's pipes, its deadline and its termination handler
+/// all run on background queues, and a closure written in main-actor code
+/// traps the moment one of them runs it.
+nonisolated enum CustomActions {
     static let key = "customActions"
 
     static var all: [CustomAction] {
@@ -38,7 +41,7 @@ enum CustomActions {
         _ action: CustomAction,
         on paths: [String],
         timeout: TimeInterval = timeout,
-        completion: @escaping (Result<String, Failure>) -> Void
+        completion: @escaping @MainActor (Result<String, Failure>) -> Void
     ) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/zsh")
@@ -61,7 +64,9 @@ enum CustomActions {
         output.fileHandleForReading.readabilityHandler = { collected.appendOutput($0.availableData) }
         errors.fileHandleForReading.readabilityHandler = { collected.appendErrors($0.availableData) }
 
-        let deadline = DispatchWorkItem { [weak process] in
+        // DispatchWorkItem is thread-safe, it just isn't annotated Sendable;
+        // it is cancelled from the termination handler's queue.
+        nonisolated(unsafe) let deadline = DispatchWorkItem { [weak process] in
             guard let process, process.isRunning else { return }
             collected.markTimedOut()
             process.terminate()
@@ -89,7 +94,8 @@ enum CustomActions {
         do {
             try process.run()
         } catch {
-            completion(.failure(.couldNotStart(error.localizedDescription)))
+            let message = error.localizedDescription
+            DispatchQueue.main.async { completion(.failure(.couldNotStart(message))) }
             return
         }
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: deadline)
@@ -117,7 +123,9 @@ enum CustomActions {
 }
 
 /// What a command printed, gathered from the pipes' own queues.
-private final class CommandOutput {
+///
+/// Unchecked Sendable: every stored property is guarded by `lock`.
+private final nonisolated class CommandOutput: @unchecked Sendable {
     private let lock = NSLock()
     private var out = Data()
     private var err = Data()

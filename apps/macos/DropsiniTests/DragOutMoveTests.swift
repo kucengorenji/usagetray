@@ -8,6 +8,7 @@ import XCTest
 /// The move used to happen on any mouse up, so an item dragged out and
 /// dropped nowhere — or cancelled with Esc — left the shelf anyway, and its
 /// staged file was deleted with it.
+@MainActor
 final class DragOutMoveTests: XCTestCase {
     private func shelfWithItemMarkedForMove() -> (ManagedShelf, ShelfItem) {
         let shelf = ManagedShelf(name: "Shelf", store: ShelfStore(persistence: nil))

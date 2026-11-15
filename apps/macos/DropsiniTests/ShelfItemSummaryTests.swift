@@ -4,6 +4,7 @@ import XCTest
 /// The wording the detail header and the collapsed pill use ("11 Images",
 /// "Selected: 3 Images · 22,3 MB"). Pure functions, so the rules are checked
 /// here rather than by squinting at a running shelf.
+@MainActor
 final class ShelfItemSummaryTests: XCTestCase {
     private func link(_ address: String) -> ShelfItem {
         ShelfItem(url: URL(string: address)!)
@@ -73,6 +74,7 @@ final class ShelfItemSummaryTests: XCTestCase {
 
 /// A folder's size is what it holds, not its directory entry — which is a few
 /// kilobytes whatever is inside, so a folder of large files read as tiny.
+@MainActor
 final class FolderSizeTests: XCTestCase {
     func testAFolderIsSizedByItsContents() throws {
         let folder = FileManager.default.temporaryDirectory
@@ -97,6 +99,7 @@ final class FolderSizeTests: XCTestCase {
 }
 
 /// "159 KB • 735×1105" under a picture, only the size under anything else.
+@MainActor
 final class ShelfItemDetailTests: XCTestCase {
     func testAPictureShowsItsDimensionsAfterItsSize() {
         XCTAssertEqual(

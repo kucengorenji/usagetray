@@ -10,6 +10,7 @@ import XCTest
 /// hardcoded gate dominated at every position (`design.md` §10.2). The
 /// numbers below come from the corpus: a brisk shake produces 7 reversals in
 /// 0.6s, a gentle one 3, and every recorded drag tops out at 2.
+@MainActor
 final class ShakeSensitivityTests: XCTestCase {
     func testMaximumSensitivityAcceptsTheGentlestRealShake() {
         XCTAssertEqual(CursorShakeDetector.requiredReversals(forSensitivity: 1.0), 3)

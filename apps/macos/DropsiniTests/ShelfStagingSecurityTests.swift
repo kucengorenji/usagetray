@@ -1,6 +1,7 @@
 @testable import Dropsini
 import XCTest
 
+@MainActor
 final class ShelfStagingSecurityTests: XCTestCase {
     func testSanitizedFilenameStripsDirectoryTraversal() {
         XCTAssertEqual(ShelfStagingService.sanitizedFilename("../../../../tmp/evil"), "tmp-evil")
@@ -44,6 +45,7 @@ final class ShelfStagingSecurityTests: XCTestCase {
 /// The staging directory outlives the shelves that filled it — extra shelves
 /// are session-only, and a shelf cleared mid-copy leaves a directory behind
 /// that nothing would ever go back for.
+@MainActor
 final class ShelfStagingSweepTests: XCTestCase {
     private var root: URL!
 
