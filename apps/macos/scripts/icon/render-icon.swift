@@ -5,8 +5,10 @@
 // then resample into UsageTray/Assets.xcassets/AppIcon.appiconset with sips
 // (every size is a straight downscale of this one). Drawn in code rather
 // than kept as a design file so it can be changed and re-rendered in review:
-// the notch at the top of a graphite squircle, with a usage ring under it,
-// following the macOS icon grid (824pt body in 1024).
+// the notch at the top of a midnight squircle lit by an aurora, and under
+// it the Home tab's two rings — weekly outside, 5-hour inside, each with
+// its pace tick — round a glowing core, following the macOS icon grid
+// (824pt body in 1024).
 import AppKit
 import CoreGraphics
 
@@ -43,24 +45,39 @@ let bodyPath = squircle(body)
 
 // Drop shadow under the body.
 ctx.saveGState()
-ctx.setShadow(offset: CGSize(width: 0, height: -12), blur: 28, color: c(0x000000, 0.4))
-ctx.addPath(bodyPath); ctx.setFillColor(c(0x1A1C22)); ctx.fillPath()
+ctx.setShadow(offset: CGSize(width: 0, height: -14), blur: 30, color: c(0x000000, 0.45))
+ctx.addPath(bodyPath); ctx.setFillColor(c(0x0B0A18)); ctx.fillPath()
 ctx.restoreGState()
 
-// Graphite body, lighter at the top, with a cool glow behind the ring.
+// Midnight body: deep indigo to near black, an aurora of violet and teal
+// glowing through it, and a sheen along the top edge.
 ctx.saveGState()
 ctx.addPath(bodyPath); ctx.clip()
-let bg = CGGradient(colorsSpace: cs, colors: [c(0x3A3F4B), c(0x1C1F26), c(0x0E1014)] as CFArray, locations: [0, 0.55, 1])!
+let bg = CGGradient(colorsSpace: cs, colors: [c(0x231B4D), c(0x110E26), c(0x06060D)] as CFArray, locations: [0, 0.55, 1])!
 ctx.drawLinearGradient(bg, start: CGPoint(x: 512, y: 100), end: CGPoint(x: 512, y: 924), options: [])
-let glow = CGGradient(colorsSpace: cs, colors: [c(0x34D399, 0.30), c(0x34D399, 0)] as CFArray, locations: [0, 1])!
-ctx.drawRadialGradient(glow, startCenter: CGPoint(x: 512, y: 580), startRadius: 0,
-                       endCenter: CGPoint(x: 512, y: 580), endRadius: 380, options: [])
-// Hairline sheen along the top edge.
-let sheen = CGGradient(colorsSpace: cs, colors: [c(0xFFFFFF, 0.16), c(0xFFFFFF, 0)] as CFArray, locations: [0, 1])!
-ctx.drawLinearGradient(sheen, start: CGPoint(x: 0, y: 100), end: CGPoint(x: 0, y: 260), options: [])
+func glow(_ hex: UInt32, _ alpha: CGFloat, at point: CGPoint, radius: CGFloat) {
+    let g = CGGradient(colorsSpace: cs, colors: [c(hex, alpha), c(hex, 0)] as CFArray, locations: [0, 1])!
+    ctx.drawRadialGradient(g, startCenter: point, startRadius: 0, endCenter: point, endRadius: radius, options: [])
+}
+
+glow(0x8B5CF6, 0.55, at: CGPoint(x: 250, y: 330), radius: 520)
+glow(0x14B8A6, 0.42, at: CGPoint(x: 820, y: 860), radius: 560)
+glow(0xEC4899, 0.18, at: CGPoint(x: 860, y: 330), radius: 380)
+/// Fine diagonal light across the body, like glass.
+let sweep = CGGradient(colorsSpace: cs, colors: [c(0xFFFFFF, 0), c(0xFFFFFF, 0.06), c(0xFFFFFF, 0)] as CFArray, locations: [0, 0.5, 1])!
+ctx.drawLinearGradient(sweep, start: CGPoint(x: 100, y: 300), end: CGPoint(x: 700, y: 900), options: [])
+let sheen = CGGradient(colorsSpace: cs, colors: [c(0xFFFFFF, 0.20), c(0xFFFFFF, 0)] as CFArray, locations: [0, 1])!
+ctx.drawLinearGradient(sheen, start: CGPoint(x: 0, y: 100), end: CGPoint(x: 0, y: 240), options: [])
+ctx.restoreGState()
+// A hairline rim, brighter at the top.
+ctx.saveGState()
+ctx.addPath(bodyPath); ctx.setLineWidth(3)
+ctx.replacePathWithStrokedPath(); ctx.clip()
+let rimLine = CGGradient(colorsSpace: cs, colors: [c(0xFFFFFF, 0.32), c(0xFFFFFF, 0.04)] as CFArray, locations: [0, 1])!
+ctx.drawLinearGradient(rimLine, start: CGPoint(x: 0, y: 100), end: CGPoint(x: 0, y: 924), options: [])
 ctx.restoreGState()
 
-// The notch: black, hanging from the top edge, with concave flares.
+/// The notch: black, hanging from the top edge, with concave flares.
 func notchPath(width w: CGFloat, height h: CGFloat, top: CGFloat, flare f: CGFloat, radius r: CGFloat) -> CGPath {
     let p = CGMutablePath()
     let l = 512 - w / 2, rt = 512 + w / 2
@@ -76,67 +93,86 @@ func notchPath(width w: CGFloat, height h: CGFloat, top: CGFloat, flare f: CGFlo
     return p
 }
 
+let notch = notchPath(width: 340, height: 104, top: 80, flare: 26, radius: 46)
 ctx.saveGState()
 ctx.addPath(bodyPath); ctx.clip()
+ctx.setShadow(offset: CGSize(width: 0, height: 12), blur: 30, color: c(0x000000, 0.65))
+ctx.addPath(notch); ctx.setFillColor(c(0x000000)); ctx.fillPath()
+ctx.restoreGState()
+// Light catching the notch's lower edge.
+ctx.saveGState()
+ctx.addPath(notch); ctx.setLineWidth(4); ctx.replacePathWithStrokedPath(); ctx.clip()
+let edge = CGGradient(colorsSpace: cs, colors: [c(0xA78BFA, 0), c(0xA78BFA, 0.55)] as CFArray, locations: [0, 1])!
+ctx.drawLinearGradient(edge, start: CGPoint(x: 0, y: 120), end: CGPoint(x: 0, y: 184), options: [])
+ctx.restoreGState()
+// Camera in the notch.
+ctx.setFillColor(c(0x141A2A)); ctx.fillEllipse(in: CGRect(x: 590, y: 120, width: 26, height: 26))
+ctx.setFillColor(c(0x4C6FFF, 0.75)); ctx.fillEllipse(in: CGRect(x: 597, y: 127, width: 9, height: 9))
+
+/// The rings, as on Home: weekly outside, 5-hour inside.
+let center = CGPoint(x: 512, y: 586)
+
+/// A ring: a dim track, `fraction` of it lit clockwise from the top in
+/// `colours`, glowing, and a white tick where steady use would be.
+func ring(radius: CGFloat, width: CGFloat, fraction: CGFloat, tick: CGFloat, colours: [UInt32], glowColour: UInt32) {
+    ctx.setLineCap(.round)
+    ctx.setLineWidth(width)
+    ctx.setStrokeColor(c(0xFFFFFF, 0.08))
+    ctx.addArc(center: center, radius: radius, startAngle: 0, endAngle: 2 * .pi, clockwise: false)
+    ctx.strokePath()
+
+    let start = -CGFloat.pi / 2
+    let arc = CGMutablePath()
+    arc.addArc(center: center, radius: radius, startAngle: start, endAngle: start + 2 * .pi * fraction, clockwise: false)
+    let stroked = arc.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 10)
+    ctx.saveGState()
+    ctx.setShadow(offset: .zero, blur: 46, color: c(glowColour, 0.7))
+    ctx.addPath(stroked); ctx.setFillColor(c(glowColour)); ctx.fillPath()
+    ctx.restoreGState()
+    ctx.saveGState()
+    ctx.addPath(stroked); ctx.clip()
+    let g = CGGradient(colorsSpace: cs, colors: colours.map { c($0) } as CFArray, locations: nil)!
+    ctx.drawLinearGradient(g, start: CGPoint(x: center.x + radius, y: center.y - radius),
+                           end: CGPoint(x: center.x - radius, y: center.y + radius),
+                           options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+    // A light rim on the outside of the lit arc.
+    let rim = CGGradient(colorsSpace: cs, colors: [c(0xFFFFFF, 0.4), c(0xFFFFFF, 0)] as CFArray, locations: [0, 1])!
+    ctx.drawRadialGradient(rim, startCenter: center, startRadius: radius + width / 2 - 4,
+                           endCenter: center, endRadius: radius - width / 2, options: [])
+    ctx.restoreGState()
+
+    // The pace tick, across the stroke.
+    let angle = start + 2 * .pi * tick
+    let inner = radius - width / 2 - 10, outer = radius + width / 2 + 10
+    ctx.saveGState()
+    ctx.setShadow(offset: .zero, blur: 8, color: c(0x000000, 0.6))
+    ctx.setStrokeColor(c(0xFFFFFF, 0.95))
+    ctx.setLineWidth(11)
+    ctx.setLineCap(.round)
+    ctx.move(to: CGPoint(x: center.x + inner * cos(angle), y: center.y + inner * sin(angle)))
+    ctx.addLine(to: CGPoint(x: center.x + outer * cos(angle), y: center.y + outer * sin(angle)))
+    ctx.strokePath()
+    ctx.restoreGState()
+}
+
+ring(radius: 252, width: 50, fraction: 0.66, tick: 0.56, colours: [0xC4B5FD, 0x8B5CF6, 0xEC4899], glowColour: 0x8B5CF6)
+ring(radius: 172, width: 58, fraction: 0.8, tick: 0.68, colours: [0xA7F3D0, 0x34D399, 0x22D3EE], glowColour: 0x2DD4BF)
+
+// A glowing core in the middle: a glass bead lit from above.
+glow(0x5EEAD4, 0.35, at: center, radius: 130)
+let core = CGRect(x: center.x - 58, y: center.y - 58, width: 116, height: 116)
+ctx.saveGState()
 ctx.setShadow(offset: CGSize(width: 0, height: 10), blur: 24, color: c(0x000000, 0.55))
-ctx.addPath(notchPath(width: 360, height: 110, top: 80, flare: 26, radius: 46))
-ctx.setFillColor(c(0x000000)); ctx.fillPath()
-ctx.restoreGState()
-// Camera dot in the notch.
-ctx.setFillColor(c(0x1E2A3A)); ctx.fillEllipse(in: CGRect(x: 600, y: 138, width: 24, height: 24))
-ctx.setFillColor(c(0x3B5A80, 0.8)); ctx.fillEllipse(in: CGRect(x: 606, y: 144, width: 9, height: 9))
-
-// The usage ring: a dim track, and three quarters of it lit green to amber.
-let center = CGPoint(x: 512, y: 590)
-let radius: CGFloat = 214
-let lineWidth: CGFloat = 74
-ctx.setLineCap(.round)
-ctx.setLineWidth(lineWidth)
-ctx.setStrokeColor(c(0xFFFFFF, 0.09))
-ctx.addArc(center: center, radius: radius, startAngle: 0, endAngle: 2 * .pi, clockwise: false)
-ctx.strokePath()
-
-let start = -CGFloat.pi / 2
-let end = start + 2 * .pi * 0.72
-let arc = CGMutablePath()
-arc.addArc(center: center, radius: radius, startAngle: start, endAngle: end, clockwise: false)
-let stroked = arc.copy(strokingWithWidth: lineWidth, lineCap: .round, lineJoin: .round, miterLimit: 10)
-ctx.saveGState()
-ctx.setShadow(offset: .zero, blur: 40, color: c(0x34D399, 0.55))
-ctx.addPath(stroked); ctx.setFillColor(c(0x34D399)); ctx.fillPath()
+ctx.addEllipse(in: core); ctx.setFillColor(c(0x0F172A)); ctx.fillPath()
 ctx.restoreGState()
 ctx.saveGState()
-ctx.addPath(stroked); ctx.clip()
-let ringG = CGGradient(colorsSpace: cs, colors: [c(0x6EE7B7), c(0x22C55E), c(0xFACC15), c(0xFB923C)] as CFArray,
-                       locations: [0, 0.4, 0.8, 1])!
-ctx.drawLinearGradient(ringG, start: CGPoint(x: 600, y: 360), end: CGPoint(x: 330, y: 760), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-// A light rim on the outside of the lit arc.
-let rim = CGGradient(colorsSpace: cs, colors: [c(0xFFFFFF, 0.35), c(0xFFFFFF, 0)] as CFArray, locations: [0, 1])!
-ctx.drawRadialGradient(rim, startCenter: center, startRadius: radius + lineWidth / 2 - 6,
-                       endCenter: center, endRadius: radius - lineWidth / 2, options: [])
+ctx.addEllipse(in: core); ctx.clip()
+let bead = CGGradient(colorsSpace: cs, colors: [c(0xF0FDFA), c(0x5EEAD4), c(0x0E7490)] as CFArray, locations: [0, 0.45, 1])!
+ctx.drawRadialGradient(bead, startCenter: CGPoint(x: center.x - 18, y: center.y - 22), startRadius: 0,
+                       endCenter: center, endRadius: 64, options: [.drawsAfterEndLocation])
 ctx.restoreGState()
-
-// A small tray in the middle of the ring.
-ctx.saveGState()
-let tray = CGMutablePath()
-let tw: CGFloat = 170, th: CGFloat = 104
-let tx = center.x - tw / 2, ty = center.y - th / 2 + 10
-tray.move(to: CGPoint(x: tx, y: ty + 30))
-tray.addLine(to: CGPoint(x: tx + 46, y: ty + 30))
-tray.addQuadCurve(to: CGPoint(x: tx + 85, y: ty + 58), control: CGPoint(x: tx + 52, y: ty + 58))
-tray.addQuadCurve(to: CGPoint(x: tx + tw - 46, y: ty + 30), control: CGPoint(x: tx + tw - 52, y: ty + 58))
-tray.addLine(to: CGPoint(x: tx + tw, y: ty + 30))
-tray.addLine(to: CGPoint(x: tx + tw, y: ty + th - 20))
-tray.addQuadCurve(to: CGPoint(x: tx + tw - 20, y: ty + th), control: CGPoint(x: tx + tw, y: ty + th))
-tray.addLine(to: CGPoint(x: tx + 20, y: ty + th))
-tray.addQuadCurve(to: CGPoint(x: tx, y: ty + th - 20), control: CGPoint(x: tx, y: ty + th))
-tray.closeSubpath()
-ctx.setShadow(offset: CGSize(width: 0, height: -6), blur: 14, color: c(0x000000, 0.5))
-ctx.addPath(tray); ctx.setFillColor(c(0xF4F6FA)); ctx.fillPath()
-ctx.restoreGState()
-// A drop above the tray.
-ctx.setFillColor(c(0xF4F6FA))
-ctx.fillEllipse(in: CGRect(x: center.x - 22, y: ty - 44, width: 44, height: 44))
+ctx.setFillColor(c(0xFFFFFF, 0.7))
+ctx.fillEllipse(in: CGRect(x: center.x - 32, y: center.y - 40, width: 30, height: 18))
 
 let img = ctx.makeImage()!
 let rep = NSBitmapImageRep(cgImage: img)
