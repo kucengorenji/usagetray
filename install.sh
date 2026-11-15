@@ -4,7 +4,6 @@
 #   ./install.sh               terminal app (`usagetray`) into ~/.local/bin
 #   ./install.sh --app         also the macOS notch app into /Applications
 #                              (needs Xcode and XcodeGen as well as Rust)
-#   ./install.sh --legacy-app  the old Rust menu bar app instead, as a fallback
 #   ./install.sh --uninstall   remove both (keeps your data; add --purge to delete it)
 #
 # Options: --bin-dir DIR (or USAGETRAY_BIN_DIR). Update with: git pull && ./install.sh
@@ -14,7 +13,6 @@ set -eu
 cd "$(dirname "$0")"
 BIN_DIR="${USAGETRAY_BIN_DIR:-$HOME/.local/bin}"
 WANT_APP=0
-WANT_LEGACY_APP=0
 UNINSTALL=0
 PURGE=0
 
@@ -24,11 +22,10 @@ err() { printf 'install: %s\n' "$*" >&2; exit 1; }
 while [ $# -gt 0 ]; do
     case "$1" in
         --app) WANT_APP=1 ;;
-        --legacy-app) WANT_LEGACY_APP=1 ;;
         --bin-dir) [ $# -ge 2 ] || err "--bin-dir needs a value"; BIN_DIR="$2"; shift ;;
         --uninstall) UNINSTALL=1 ;;
         --purge) PURGE=1 ;;
-        -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
         *) err "unknown option $1" ;;
     esac
     shift
@@ -63,11 +60,8 @@ if [ "$UNINSTALL" = 1 ]; then
     exit 0
 fi
 
-if [ "$WANT_APP" = 1 ] || [ "$WANT_LEGACY_APP" = 1 ]; then
-    [ "$OS" = Darwin ] || err "--app is only available on macOS"
-fi
-[ "$WANT_APP" = 0 ] || [ "$WANT_LEGACY_APP" = 0 ] || err "choose --app or --legacy-app, not both"
 if [ "$WANT_APP" = 1 ]; then
+    [ "$OS" = Darwin ] || err "--app is only available on macOS"
     if ! xcode-select -p >/dev/null 2>&1 || ! command -v xcodebuild >/dev/null 2>&1; then
         err "--app needs Xcode (from the App Store), then: sudo xcode-select -s /Applications/Xcode.app"
     fi
@@ -83,15 +77,6 @@ cp target/release/usagetray "$BIN_DIR/.usagetray.new"
 chmod 755 "$BIN_DIR/.usagetray.new"
 mv -f "$BIN_DIR/.usagetray.new" "$BIN_DIR/usagetray"
 say "Installed $("$BIN_DIR/usagetray" --version) to $BIN_DIR/usagetray"
-
-install_bundle() {
-    mkdir -p "$APP_DIR"
-    quit_app
-    rm -rf "$APP_DIR/UsageTray.app"
-    ditto "$1" "$APP_DIR/UsageTray.app"
-    say "Installed UsageTray.app to $APP_DIR"
-    open "$APP_DIR/UsageTray.app"
-}
 
 if [ "$WANT_APP" = 1 ]; then
     say "Building UsageTray.app (the notch app)..."
@@ -111,15 +96,14 @@ if [ "$WANT_APP" = 1 ]; then
         done
         say "Quit Dropsini; UsageTray takes over its shelves, Tray and settings."
     fi
-    install_bundle apps/macos/build/UsageTray.app
+    mkdir -p "$APP_DIR"
+    quit_app
+    rm -rf "$APP_DIR/UsageTray.app"
+    ditto apps/macos/build/UsageTray.app "$APP_DIR/UsageTray.app"
+    say "Installed UsageTray.app to $APP_DIR"
+    open "$APP_DIR/UsageTray.app"
     say "Grant Accessibility and Input Monitoring again if you use the shake gesture:"
     say "the new app is a different app to macOS."
-fi
-
-if [ "$WANT_LEGACY_APP" = 1 ]; then
-    say "Building the legacy UsageTray.app (menu bar)..."
-    cargo xtask bundle-macos --out dist >/dev/null
-    install_bundle dist/UsageTray.app
 fi
 
 case ":$PATH:" in

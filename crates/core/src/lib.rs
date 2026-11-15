@@ -1,4 +1,5 @@
-//! Core logic shared by the UsageTray terminal app and macOS menu bar app.
+//! Core logic shared by every UsageTray app: the terminal app, the Windows notch app, and the
+//! macOS notch app (through `usagetray-ffi`).
 
 pub mod core;
 pub mod demo;
