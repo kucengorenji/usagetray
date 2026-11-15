@@ -48,6 +48,9 @@ targets:
         excludes:
           - "Info.plist"
           - "Dropsini.entitlements"
+          - "MediaHelper/**"
+      - path: Dropsini/MediaHelper/dropsini-media-clients.pl
+        buildPhase: resources
       # Run by /usr/bin/perl, which is entitled to MediaRemoteAdapter's
       # framework below; the licence ships with it.
       - path: ThirdParty/mediaremote-adapter/bin/mediaremote-adapter.pl
@@ -57,6 +60,9 @@ targets:
     dependencies:
       # Embedded, never linked: only the perl script loads it, into perl.
       - target: MediaRemoteAdapter
+        embed: true
+        link: false
+      - target: DropsiniMediaClients
         embed: true
         link: false
     settings:
@@ -107,6 +113,24 @@ targets:
         # Upstream code, built as upstream builds it.
         GCC_WARN_INHIBIT_ALL_WARNINGS: YES
         SWIFT_VERSION: "6.0"
+
+  # Every MediaRemote client's now playing, not just the active one; run in
+  # /usr/bin/perl by dropsini-media-clients.pl (design.md §12.4).
+  DropsiniMediaClients:
+    type: framework
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: Dropsini/MediaHelper/MediaClients.m
+    settings:
+      base:
+        PRODUCT_NAME: DropsiniMediaClients
+        PRODUCT_BUNDLE_IDENTIFIER: com.mikelrisyad.dropsini.MediaClients
+        GENERATE_INFOPLIST_FILE: YES
+        CLANG_ENABLE_OBJC_ARC: YES
+        GCC_SYMBOLS_PRIVATE_EXTERN: NO
+        DEFINES_MODULE: NO
+        SKIP_INSTALL: YES
 
   DropsiniTests:
     type: bundle.unit-test

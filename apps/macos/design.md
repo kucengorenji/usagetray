@@ -764,27 +764,35 @@ permanently, while music played: SwiftUI re-evaluates the view every frame
 in-process. As `CABasicAnimation`s on layers it runs in the render server
 and the app sits at 0%.
 
-### 12.4 YouTube Music is driven in the browser, not through MediaRemote
+### 12.4 YouTube Music comes first, and is pressed, not commanded
 
-MediaRemote lists every now-playing client separately: the YouTube Music
-web app is `com.google.Chrome.app.cinhimbnkkaeohfgghhklpknlkffjgod`
-("YouTube Music"), a YouTube tab is `com.google.Chrome`. That is enough to
-*tell them apart*, and per-client info can be read
-(`MRMediaRemoteGetNowPlayingInfoForPlayer(path, NULL, queue, ^(dict, _))`).
-It is not enough to *control* one of them: measured on macOS 27.2, a Play
-sent with `MRMediaRemoteSendCommandToPlayer` / `…ToClient` / `…ToApp` aimed
-at YouTube Music started the paused YouTube video instead. Both live in one
-browser process, and the browser hands every command to whichever of its
-media sessions it considers active.
+The YouTube Music web app (installed from Chrome) is shown whenever it is
+open, playing or paused, ahead of whatever the system last heard from.
 
-So while a music.youtube.com tab is open (the web app's window is one), the
-notch reads and drives that page directly: one Apple Event fetches every
-tab's URL, a second runs a small script in the YouTube Music tab (Media
-Session metadata, the `<video>` element, the player bar's buttons). It costs
-the user two switches — Automation for the browser, and the browser's
-"Allow JavaScript from Apple Events" — which Settings → Notch explains when
-either is missing. Without them the notch falls back to the system's
-now-playing app. Artwork is fetched by the page and handed over as a data
-URL, so the app itself still makes no network requests. `MediaPriority`
-holds the rule and its tests; `YouTubeMusicBridge` the plumbing.
+*Reading* it: MediaRemote keeps every client apart. The web app is
+`com.google.Chrome.app.cinhimbnkkaeohfgghhklpknlkffjgod` ("YouTube Music"),
+a YouTube tab is `com.google.Chrome`. mediaremote-adapter reports only the
+active client, so `MediaHelper/MediaClients.m`, our own small framework run
+in `/usr/bin/perl` the same way, polls every client once a second and
+prints a line when something changes. The private calls' shapes were
+measured: `MRMediaRemoteGetNowPlayingClients(queue, ^(clients))`,
+`MRNowPlayingPlayerPathCreate(origin, client, player)`,
+`MRMediaRemoteGetNowPlayingInfoForPlayer(path, NULL, queue, ^(info, _))`.
+Per-client info carries no artwork. The cover appears when YouTube Music
+is the active client, whose report the notch then uses.
 
+*Controlling* it: MediaRemote can't. `MRMediaRemoteSendCommandToPlayer`,
+`…ToClient` and `…ToApp`, even with a fully resolved player path
+(`MRMediaRemoteGetNowPlayingPlayerForClient(client, origin, queue, ^(player, error))`),
+all reached the paused YouTube video instead: the browser owns both
+sessions and hands every command to the one it considers active. A first
+attempt drove the page with JavaScript over Apple Events. It works, but it
+needs the browser's "Allow JavaScript from Apple Events" switch, which is off
+by default, so it was replaced: `YouTubeMusicControl` presses the player's
+own buttons through Accessibility, the permission shake already holds. It
+finds them by DOM class rather than by label, so the UI language doesn't
+matter, and caches them because the first walk takes about 250ms. Measured: a
+press toggled YouTube Music and left the YouTube tab alone. Seeking stays
+MediaRemote-only, so the scrubber is read-only while YouTube Music is
+controlled through its buttons. `MediaPriority` holds the rule and its
+tests.

@@ -10,8 +10,6 @@ final class MediaModel {
     /// YouTube Music, YouTube, or the app by name — what the player says it
     /// is playing in.
     private(set) var source: MediaSource?
-    /// Whether the YouTube Music bridge works, for Settings to explain.
-    private(set) var youtubeMusicStatus: YouTubeMusicBridgeStatus = .idle
     private(set) var artwork: NSImage?
     private(set) var accent: Color = .white
     private(set) var appIcon: NSImage?
@@ -23,9 +21,9 @@ final class MediaModel {
     @ObservationIgnored var onLiveChange: ((Bool) -> Void)?
 
     @ObservationIgnored private let system: NowPlayingSource?
-    @ObservationIgnored private let youtubeMusic: YouTubeMusicBridge?
+    @ObservationIgnored private let clients: MediaClientsSource?
     @ObservationIgnored private var systemNowPlaying: NowPlaying?
-    @ObservationIgnored private var youtubeMusicScan = YouTubeMusicScan(status: .idle)
+    @ObservationIgnored private var youtubeMusicNowPlaying: NowPlaying?
     @ObservationIgnored private var controller: MediaPriority.Controller = .system
     @ObservationIgnored private var lastArtwork: Data?
     @ObservationIgnored private var lastApp: String?
@@ -34,16 +32,18 @@ final class MediaModel {
     /// How long the wings stay after a pause.
     static let pauseLingerDelay: TimeInterval = 4
 
-    init(source: NowPlayingSource? = MediaRemoteAdapterSource(), youtubeMusic: YouTubeMusicBridge? = YouTubeMusicBridge()) {
+    init(source: NowPlayingSource? = MediaRemoteAdapterSource(), clients: MediaClientsSource? = MediaClientsSource()) {
         system = source
-        self.youtubeMusic = youtubeMusic
+        self.clients = clients
         source?.onChange = { [weak self] nowPlaying in
             self?.systemNowPlaying = nowPlaying
             self?.recompute()
         }
-        youtubeMusic?.onChange = { [weak self] scan in
-            self?.youtubeMusicScan = scan
-            self?.youtubeMusicStatus = scan.status
+        clients?.onChange = { [weak self] clients in
+            // Only while the web app is actually open: a client can outlive
+            // the window it came from.
+            let open = YouTubeMusicControl.runningApp != nil
+            self?.youtubeMusicNowPlaying = open ? clients.first(where: \.isYouTubeMusic)?.nowPlaying : nil
             self?.recompute()
         }
         if source == nil {
@@ -58,25 +58,34 @@ final class MediaModel {
 
     func stop() {
         system?.stop()
-        youtubeMusic?.stop()
+        clients?.stop()
     }
 
     /// Settings → Notch → Prefer YouTube Music.
     func applyYouTubeMusicPreference() {
         if NotchPreferences.prefersYouTubeMusic {
-            youtubeMusic?.start()
+            clients?.start()
         } else {
-            youtubeMusic?.stop()
+            clients?.stop()
+            youtubeMusicNowPlaying = nil
+            recompute()
         }
+    }
+
+    /// YouTube Music is shown but can only be reached through its buttons,
+    /// and Accessibility isn't granted — Settings says so.
+    var youtubeMusicNeedsAccessibility: Bool {
+        controller == .youtubeMusicApp && !YouTubeMusicControl.isTrusted
     }
 
     /// What is shown, and who is controlled: `MediaPriority` decides.
     private func recompute() {
+        let browserMedia = systemNowPlaying.map { MediaSource.browsers.contains($0.bundleIdentifier) } ?? false
         let choice = MediaPriority.choose(
             system: systemNowPlaying,
-            youtubeMusicTab: youtubeMusicScan.tab,
+            youtubeMusic: youtubeMusicNowPlaying,
             prefersYouTubeMusic: NotchPreferences.prefersYouTubeMusic,
-            hasYouTubeTab: youtubeMusicScan.hasYouTubeTab
+            hasYouTubeTab: browserMedia && YouTubeMusicControl.browserShowsYouTube()
         )
         controller = choice.controller
         if source != choice.source {
@@ -117,9 +126,26 @@ final class MediaModel {
 
     private func perform(_ command: MediaCommand) {
         switch controller {
-        case .system: system?.perform(command)
-        case .youtubeMusicTab: youtubeMusic?.perform(command)
+        case .system:
+            system?.perform(command)
+        case .youtubeMusicApp:
+            let button: YouTubeMusicControl.Button? = switch command {
+            case .togglePlayPause: .playPause
+            case .nextTrack: .next
+            case .previousTrack: .previous
+            // Not through Accessibility yet: the seek slider's value isn't
+            // settable in a way that was verified.
+            case .seek: nil
+            }
+            if let button, !YouTubeMusicControl.press(button) {
+                Log.media.warning("Couldn't press YouTube Music's button — Accessibility not granted, or its player changed.")
+            }
         }
+    }
+
+    /// Whether the scrubber can seek what is shown.
+    var canSeek: Bool {
+        controller == .system
     }
 
     /// Brings the app that is playing to the front.

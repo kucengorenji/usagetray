@@ -20,7 +20,7 @@ final class MediaRemoteAdapterSource: NowPlayingSource {
 
     private let script: URL
     private let framework: URL
-    private var process: AdapterProcess?
+    private var process: HelperProcess?
     private var stream = NowPlayingStream()
     private var isRunning = false
     private var restartDelay: TimeInterval = MediaRemoteAdapterSource.initialRestartDelay
@@ -67,7 +67,7 @@ final class MediaRemoteAdapterSource: NowPlayingSource {
         case .previousTrack: ["send", "5"]
         case let .seek(to: position): ["seek", String(Int64(max(0, position) * 1_000_000))]
         }
-        AdapterProcess.runOnce(perl: Self.perl, arguments: [script.path, framework.path] + arguments)
+        HelperProcess.runOnce(perl: Self.perl, arguments: [script.path, framework.path] + arguments)
     }
 
     private static let perl = URL(fileURLWithPath: "/usr/bin/perl")
@@ -76,7 +76,7 @@ final class MediaRemoteAdapterSource: NowPlayingSource {
         // A small debounce folds the bursts a track change produces into one
         // update.
         let arguments = [script.path, framework.path, "stream", "--micros", "--debounce=60"]
-        let process = AdapterProcess(
+        let process = HelperProcess(
             perl: Self.perl,
             arguments: arguments,
             onLine: { [weak self] line in
@@ -129,7 +129,7 @@ final class MediaRemoteAdapterSource: NowPlayingSource {
 ///
 /// Unchecked Sendable: `buffer` is touched only from the pipe's own serial
 /// handler queue, and everything else is immutable after init.
-private final nonisolated class AdapterProcess: @unchecked Sendable {
+final nonisolated class HelperProcess: @unchecked Sendable {
     private let process = Process()
     private let output = Pipe()
     private var buffer = LineBuffer()

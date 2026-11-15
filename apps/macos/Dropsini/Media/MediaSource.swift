@@ -41,12 +41,12 @@ nonisolated enum MediaSource: Equatable, Sendable {
 
 /// Which player the notch shows and controls.
 nonisolated enum MediaPriority {
-    /// Who receives the notch's play / pause / skip / seek.
+    /// Who receives the notch's play / pause / skip.
     enum Controller: Equatable, Sendable {
         /// The system's now-playing app, through MediaRemote.
         case system
-        /// The YouTube Music tab, through the browser.
-        case youtubeMusicTab
+        /// The YouTube Music web app's own buttons, through Accessibility.
+        case youtubeMusicApp
     }
 
     struct Choice: Equatable, Sendable {
@@ -55,30 +55,31 @@ nonisolated enum MediaPriority {
         let controller: Controller
     }
 
-    /// While YouTube Music is open, it is what the notch shows and controls,
-    /// whatever else is playing.
+    /// While the YouTube Music app is open with a track — playing or paused
+    /// — it is what the notch shows and controls, whatever else played more
+    /// recently. Only without it does the notch follow the system's
+    /// now-playing app (a YouTube video, Spotify…).
     ///
-    /// When the system is already reporting the same track — the web app or
-    /// a music.youtube.com tab is the now-playing app — the system's report
-    /// is used, since it carries the artwork, and MediaRemote controls it.
-    /// Otherwise the tab's own state is shown and the tab is controlled
-    /// directly, because MediaRemote would send the command to whatever
-    /// Chrome considers active, which is often a YouTube video instead.
+    /// When the system's now-playing app *is* YouTube Music, its report is
+    /// used — it carries the artwork — and MediaRemote reaches it, since it
+    /// is the session the browser considers active. Otherwise YouTube
+    /// Music's own buttons are pressed: MediaRemote would reach the YouTube
+    /// video instead.
     static func choose(
         system: NowPlaying?,
-        youtubeMusicTab: NowPlaying?,
+        youtubeMusic: NowPlaying?,
         prefersYouTubeMusic: Bool,
         hasYouTubeTab: Bool
     ) -> Choice {
         let systemSource = system.map {
             MediaSource.classify(bundleIdentifier: $0.bundleIdentifier, hasYouTubeTab: hasYouTubeTab)
         }
-        guard prefersYouTubeMusic, let tab = youtubeMusicTab else {
+        guard prefersYouTubeMusic, let youtubeMusic else {
             return Choice(nowPlaying: system, source: systemSource, controller: .system)
         }
-        if let system, system.title == tab.title {
+        if systemSource == .youtubeMusic, let system {
             return Choice(nowPlaying: system, source: .youtubeMusic, controller: .system)
         }
-        return Choice(nowPlaying: tab, source: .youtubeMusic, controller: .youtubeMusicTab)
+        return Choice(nowPlaying: youtubeMusic, source: .youtubeMusic, controller: .youtubeMusicApp)
     }
 }
