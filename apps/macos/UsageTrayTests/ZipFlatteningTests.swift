@@ -1,5 +1,5 @@
-@testable import UsageTray
 import UniformTypeIdentifiers
+@testable import UsageTray
 import XCTest
 
 /// Verifies InstantActionsService.compressSync actually flattens paths —

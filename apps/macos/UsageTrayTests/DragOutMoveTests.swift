@@ -1,6 +1,6 @@
 import AppKit
-@testable import UsageTray
 import SwiftUI
+@testable import UsageTray
 import XCTest
 
 /// Moving items out of a shelf by dragging them.

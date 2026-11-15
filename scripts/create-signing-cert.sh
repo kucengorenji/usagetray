@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-# Creates a local, self-signed code-signing certificate for Dropsini.
+# Creates a local, self-signed code-signing certificate for UsageTray.app.
 #
 # Why this exists: macOS keys TCC permission grants (Accessibility, Input
 # Monitoring) to the app's *code identity*. An ad-hoc signature (`codesign
@@ -15,20 +15,22 @@ set -euo pipefail
 # Developer account — the certificate never leaves this Mac.
 #
 # Run once:   ./scripts/create-signing-cert.sh
-# Then:       ./build.sh   (picks the identity up automatically)
+# Then:       ./install.sh --app, or apps/macos/build.sh (both pick it up)
 
-CERT_NAME="${CERT_NAME:-DropsiniDev}"
-# Made before the app was renamed, and still a perfectly good identity:
-# reusing it keeps the grants given to it, where a new one would not.
-if ! security find-identity -v -p codesigning | grep -q "$CERT_NAME" \
-   && security find-identity -v -p codesigning | grep -q "DropoverCloneDev"; then
-  CERT_NAME="DropoverCloneDev"
-fi
+CERT_NAME="${CERT_NAME:-UsageTrayDev}"
+# Made under the app's earlier names, and still perfectly good identities:
+# reusing one avoids a second certificate in the keychain.
+for legacy in DropsiniDev DropoverCloneDev; do
+  if ! security find-identity -v -p codesigning | grep -q "$CERT_NAME" \
+     && security find-identity -v -p codesigning | grep -q "$legacy"; then
+    CERT_NAME="$legacy"
+  fi
+done
 # Overridable so the import can be exercised against a throwaway keychain
 # rather than the real login one.
 KEYCHAIN="${KEYCHAIN:-${HOME}/Library/Keychains/login.keychain-db}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-XCCONFIG="${REPO_ROOT}/Signing.xcconfig"
+XCCONFIG="${REPO_ROOT}/apps/macos/Signing.xcconfig"
 [ -f "$XCCONFIG" ] || cp "${XCCONFIG}.template" "$XCCONFIG"
 
 # Points both build paths at the certificate. build.sh reads the identity
@@ -118,7 +120,7 @@ security add-trusted-cert -r trustRoot -p codeSign -k "$KEYCHAIN" "${WORK_DIR}/c
 if security find-identity -v -p codesigning | grep -q "$CERT_NAME"; then
   point_xcconfig_at_certificate
   echo
-  echo "🎉 '${CERT_NAME}' is ready. ./build.sh and Xcode will both use it from now on."
+  echo "🎉 '${CERT_NAME}' is ready. install.sh, build.sh and Xcode will all use it from now on."
   echo
   echo "⚠️  One-time step: the app's code identity has changed, so macOS treats it"
   echo "    as a new app — and the old grants are pinned to the previous build's"
@@ -127,7 +129,7 @@ if security find-identity -v -p codesigning | grep -q "$CERT_NAME"; then
   echo
   echo "      tccutil reset Accessibility dev.kucengorenji.usagetray"
   echo "      tccutil reset ListenEvent dev.kucengorenji.usagetray"
-  echo "      ./build.sh && open build/Dropsini.app"
+  echo "      ./install.sh --app"
 else
   echo "❌ The identity still isn't visible to codesign. Fall back to Keychain Access →"
   echo "   Certificate Assistant → Create a Certificate…: name '${CERT_NAME}', identity"

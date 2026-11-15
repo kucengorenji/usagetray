@@ -4,15 +4,15 @@ See how much of each AI plan you have left: every Claude, Codex, Antigravity and
 
 - **`usagetray`** is a terminal app for macOS, Linux, WSL and Windows.
   It has an interactive UI plus `--once`, `--json` and `--usage` output.
-- **UsageTray.app** is a native macOS menu bar app (AppKit, no webview).
-  It shows the lowest remaining percentage in the menu bar, a popover with every account, and a full window with Limits, Usage and Settings tabs.
+- **UsageTray.app** is a macOS notch app (SwiftUI and AppKit, `apps/macos`).
+  The notch opens into Home, Music, Usage and Tray tabs, warns when a limit runs low, and keeps files you drop on it; the menu bar shows the lowest percentage left.
+  It grew out of Dropsini 6.0, a notch app for files and media, and takes over its shelves, Tray and settings on first launch.
 - **UsageTray for Windows** is a notch at the top of your screen (Win32, Direct2D and DirectComposition, no webview).
   Closed, it shows the lowest percentage left and one bar per account.
   Hover it and it opens into pages for every account, token usage and cost, and settings.
 
-All three are pure Rust and share one core (`crates/core`) and one local database.
-
-The macOS app is being merged with Dropsini, a SwiftUI notch app now in `apps/macos/`, into one notch app; see `docs/merge-plan.md`.
+All three share one Rust core (`crates/core`) and one local database; the macOS app reaches it through `crates/ffi`.
+How the macOS app came together is in `docs/merge-plan.md`; until it is finished, the earlier Rust menu bar app (`crates/macos`) can still be installed with `--legacy-app`.
 
 ## Platforms
 
@@ -44,15 +44,19 @@ Update this table in every PR that changes a feature.
 ## Install
 
 Needs [Rust](https://rustup.rs) (stable 1.87+) and the CLIs you already use (`claude`, `codex`, `agy`).
+The macOS app also needs Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
 ```sh
 git clone https://github.com/kucengorenji/usagetray.git
 cd usagetray
 ./install.sh          # terminal app → ~/.local/bin/usagetray
-./install.sh --app    # macOS: also the menu bar app → /Applications/UsageTray.app
+./install.sh --app    # macOS: also the notch app → /Applications/UsageTray.app
 ```
 
 Update: `git pull && ./install.sh` (add `--app` on macOS).
+`--app` quits Dropsini if it is running, so its data can move over.
+macOS sees the app as new, so grant Accessibility and Input Monitoring again if you use the shake gesture.
+Before the first build, `scripts/create-signing-cert.sh` makes a local signing certificate (or reuses Dropsini's), so those grants survive rebuilds.
 Uninstall: `./install.sh --uninstall` (keeps your data; add `--purge` to delete it).
 
 On Windows, from the clone in PowerShell (Rust with the MSVC toolchain):
