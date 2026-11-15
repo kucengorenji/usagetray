@@ -23,8 +23,7 @@ final class ShakeTraceRecorder: ObservableObject {
     private static let maxSamples = 9000
 
     var directory: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Dropsini/Traces", isDirectory: true)
+        AppIdentity.supportFolder.appendingPathComponent("Traces", isDirectory: true)
     }
 
     func start(label: String) {
