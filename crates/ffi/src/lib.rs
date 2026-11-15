@@ -146,12 +146,36 @@ impl UsageCore {
         self.core.set_settings(s);
     }
 
+    /// Rupiah per US dollar in effect: the manual rate if one is set, else
+    /// the fetched one, else core's default.
+    pub fn idr_rate(&self) -> f64 {
+        self.core.idr_rate()
+    }
+
     /// Token usage and estimated cost. `range` is `24h`, `7d`, `30d` or `90d`;
     /// `group` is `provider`, `model` or `agent`. Reads the database, so call
     /// it off the main thread.
     pub fn usage_report(&self, range: String, group: String, mode: CostMode) -> UsageReport {
         UsageReport::from(&self.core.usage_report(&range, &group, mode.into()))
     }
+}
+
+/// The refresh intervals Settings offers, in seconds, shortest first.
+#[uniffi::export]
+pub fn refresh_choices() -> Vec<u64> {
+    usagetray_core::state::REFRESH_CHOICES.to_vec()
+}
+
+/// `12k`, `3.4M`: tokens as every UsageTray app writes them.
+#[uniffi::export]
+pub fn format_tokens(tokens: i64) -> String {
+    usagetray_core::fmt::tokens(tokens)
+}
+
+/// `$1.23`, `Rp20.350`, `1.5 cr`; empty in tokens-only mode.
+#[uniffi::export]
+pub fn format_cost(value: f64, mode: CostMode) -> String {
+    usagetray_core::pricing::format_cost(value, mode.into())
 }
 
 impl Drop for UsageCore {

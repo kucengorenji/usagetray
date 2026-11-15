@@ -22,7 +22,7 @@ The Xcode project (`Dropsini.xcodeproj`) is generated from `project.yml` and is 
 Once, before the first build — so the permission grants survive later rebuilds (see [Permissions](#permissions)):
 
 ```sh
-./scripts/create-signing-cert.sh
+../../scripts/create-signing-cert.sh
 ```
 
 Then, any time:
@@ -92,7 +92,7 @@ The **shake gesture** needs **two separate** permissions — it's implemented as
 
 The app asks for each one at most **once per launch**, and remembers a "Later" across launches rather than nagging. Once dismissed, the way back is the menu bar icon (which shows a "⚠️ Shake needs …" item while anything is missing) or **Settings → Permissions**, which shows live status and a Grant… button for each. Granting is picked up within a couple of seconds without switching back to the app or relaunching.
 
-**Run `./scripts/create-signing-cert.sh` once**, before anything else. macOS keys TCC grants to the app's *code identity*, and an ad-hoc signature (`codesign --sign -`) has no certificate behind it — the identity reduces to the code hash, which changes on every single rebuild, revoking both permissions every time you build. The script creates a local self-signed code-signing certificate (no paid Apple Developer account, never leaves this Mac) and points `Signing.xcconfig` at it, so `build.sh` **and** builds started from Xcode produce the same code identity. Without it both fall back to ad-hoc, with a warning.
+**Run `../../scripts/create-signing-cert.sh` once**, before anything else. macOS keys TCC grants to the app's *code identity*, and an ad-hoc signature (`codesign --sign -`) has no certificate behind it — the identity reduces to the code hash, which changes on every single rebuild, revoking both permissions every time you build. The script creates a local self-signed code-signing certificate (no paid Apple Developer account, never leaves this Mac) and points `Signing.xcconfig` at it, so `build.sh` **and** builds started from Xcode produce the same code identity. Without it both fall back to ad-hoc, with a warning.
 
 ### Renamed from DropoverClone
 
@@ -120,7 +120,7 @@ codesign -d -r- build/Dropsini.app
 The fix is the certificate above. Since the old grants point at hashes that no longer exist, clear them once, rebuild, and grant again:
 
 ```bash
-./scripts/create-signing-cert.sh
+../../scripts/create-signing-cert.sh
 tccutil reset Accessibility com.mikelrisyad.dropsini
 tccutil reset ListenEvent com.mikelrisyad.dropsini
 ./build.sh && open build/Dropsini.app
@@ -626,7 +626,7 @@ Dropsini/
 - **The shelf is placed *beside* the cursor (`PanelPlacement.beside`), never centred under it.** macOS draws the drag image down and to the right of the pointer, so a panel centred on the cursor appears underneath it — and starts out already drop-targeted, which flickers. The geometry is a pure function with tests, including one that sweeps the screen asserting the panel never covers the anchor.
 - **The notch drop window covers the notch and nothing more.** It sits above `.mainMenu` level, so any extra margin would swallow clicks on real menus; the notch itself is opaque hardware where a click can't land. The consequence is that a highlight drawn *in* that window would be invisible, which is why the drag indicator is a second window just below it, on screen only during a drag.
 - **Permission alerts are shown at most once per launch and never re-shown after a "Later"** (persisted). The old flow re-ran the whole check — alerts included — from `applicationDidBecomeActive`, so declining once meant getting the same alert on every activation forever; and because the alert calls `NSApp.activate(...)` before `runModal()`, it could re-enter and stack a second copy of itself. Everything that repeats now is a silent poll. If you add a permission, add it to `ShakePermission` rather than growing a third near-identical alert path.
-- **`build.sh` prefers a real signing identity over ad-hoc, and the identifier is fixed either way.** TCC keys grants to code identity; an ad-hoc signature has no certificate, so the identity comes down to the code hash and every rebuild revokes both permissions. `scripts/create-signing-cert.sh` creates the local self-signed certificate that fixes this.
+- **`build.sh` prefers a real signing identity over ad-hoc, and the identifier is fixed either way.** TCC keys grants to code identity; an ad-hoc signature has no certificate, so the identity comes down to the code hash and every rebuild revokes both permissions. `../../scripts/create-signing-cert.sh` creates the local self-signed certificate that fixes this.
 - **The identity is resolved before `xcodebuild` runs, and lives in `Signing.xcconfig` so Xcode uses it too.** Signing only the staged copy afterwards left the DerivedData product — the bundle Xcode actually runs — ad-hoc, so the two bundles had different code hashes and a grant given to one never applied to the other.
 
 ## Known limitations

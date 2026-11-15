@@ -1,8 +1,8 @@
-// Renders Dropsini's app icon at 1024x1024.
+// Renders UsageTray's app icon at 1024x1024.
 //
 //   swift scripts/icon/render-icon.swift /tmp/icon_1024.png
 //
-// then resample into Dropsini/Assets.xcassets/AppIcon.appiconset with sips
+// then resample into UsageTray/Assets.xcassets/AppIcon.appiconset with sips
 // (every size is a straight downscale of this one). Drawn in code rather
 // than kept as a design file so it can be changed and re-rendered in review:
 // a white drop falling onto a frosted shelf card with photos tucked in it,
