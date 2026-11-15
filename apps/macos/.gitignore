@@ -1,0 +1,16 @@
+.DS_Store
+/.build
+/build
+/Packages
+xcuserdata/
+DerivedData/
+.swiftpm/
+.netrc
+
+# Xcode project is generated from project.yml via `xcodegen generate`
+# (also runs automatically from build.sh). Not hand-edited, not tracked.
+*.xcodeproj/
+
+# Generated from Signing.xcconfig.template by build.sh, then rewritten in
+# place to match whichever signing identity this machine has.
+/Signing.xcconfig

@@ -1,0 +1,18 @@
+--swiftversion 5.9
+--exclude build,.build,Dropsini.xcodeproj
+
+# Match the existing hand-written style rather than reflowing everything
+# on first run.
+--indent 4
+--maxwidth none
+--wraparguments preserve
+--wrapparameters preserve
+--self remove
+--importgrouping alphabetized
+--trailing-commas never # matches SwiftLint's trailing_comma default; the two disagreed otherwise
+
+# These go beyond pure formatting into restructuring code (rewriting force
+# unwraps as XCTUnwrap, splitting single-line if-bodies, requiring `_ arg`
+# on every unused closure/delegate parameter, ...) — worth doing
+# deliberately, not as a side effect of running a formatter.
+--disable noForceUnwrapInTests, wrapIfStatementBodies, andOperator, unusedArguments

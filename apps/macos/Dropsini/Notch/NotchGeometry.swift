@@ -1,0 +1,146 @@
+import AppKit
+
+/// One display, as plain values, so every rule about where a notch goes can
+/// be tested without that display attached.
+nonisolated struct NotchScreen: Equatable, Sendable {
+    let displayID: CGDirectDisplayID
+    let frame: NSRect
+    let visibleFrame: NSRect
+    let safeAreaTop: CGFloat
+    let leftArea: NSRect?
+    let rightArea: NSRect?
+}
+
+/// Where one notch lives: which display, and the closed notch's rect in
+/// screen coordinates — the hardware cut-out, or the virtual pill drawn on a
+/// display without one.
+nonisolated struct NotchPlacement: Equatable, Sendable {
+    let displayID: CGDirectDisplayID
+    let screenFrame: NSRect
+    let notchRect: NSRect
+    let isHardware: Bool
+}
+
+/// Which displays get a notch (`v1-notch.md` D3).
+nonisolated enum NotchDisplayMode: String, CaseIterable, Sendable {
+    /// Every display with a hardware notch — or the main display, when none
+    /// has one, so a Mac without a notch still gets the app.
+    case notchedDisplays
+    /// Only the display with the menu bar.
+    case mainDisplay
+    /// Every display: hardware notches where there are some, a virtual one
+    /// everywhere else.
+    case allDisplays
+}
+
+/// Where the notch is, as pure geometry so the rules are testable without a
+/// notched display attached.
+nonisolated enum NotchGeometry {
+    /// Used when macOS reports a top safe-area inset (i.e. there *is* a
+    /// notch) but not the auxiliary areas either side of it. Roughly the
+    /// physical notch width on the 14"/16" MacBook Pro.
+    static let fallbackNotchWidth: CGFloat = 200
+
+    /// The virtual notch on a display without one: a little narrower than
+    /// the hardware notch, since it covers live menu bar rather than a
+    /// camera housing.
+    static let virtualNotchWidth: CGFloat = 180
+
+    /// The virtual notch's height when the menu bar's height can't be read —
+    /// it auto-hides, so the visible frame reaches the top of the screen.
+    static let fallbackMenuBarHeight: CGFloat = 24
+
+    /// The notch's rect in screen coordinates, or nil on a screen without
+    /// one. Derived from the gap between the two menu bar areas macOS
+    /// reports either side of the camera housing.
+    static func notchRect(screenFrame: NSRect, safeAreaTop: CGFloat, leftArea: NSRect?, rightArea: NSRect?) -> NSRect? {
+        guard safeAreaTop > 0 else { return nil }
+
+        let bottom = screenFrame.maxY - safeAreaTop
+
+        if let leftArea, let rightArea, rightArea.minX > leftArea.maxX {
+            return NSRect(x: leftArea.maxX, y: bottom, width: rightArea.minX - leftArea.maxX, height: safeAreaTop)
+        }
+
+        return NSRect(
+            x: screenFrame.midX - (fallbackNotchWidth / 2),
+            y: bottom,
+            width: fallbackNotchWidth,
+            height: safeAreaTop
+        )
+    }
+
+    /// The pill drawn on a display without a notch: centred, flush with the
+    /// top edge, as tall as the menu bar.
+    static func virtualNotchRect(screenFrame: NSRect, visibleFrame: NSRect) -> NSRect {
+        let menuBar = screenFrame.maxY - visibleFrame.maxY
+        let height = menuBar > 0 ? menuBar : fallbackMenuBarHeight
+        return NSRect(
+            x: screenFrame.midX - (virtualNotchWidth / 2),
+            y: screenFrame.maxY - height,
+            width: virtualNotchWidth,
+            height: height
+        )
+    }
+
+    static func placement(for screen: NotchScreen) -> NotchPlacement {
+        if let hardware = notchRect(
+            screenFrame: screen.frame,
+            safeAreaTop: screen.safeAreaTop,
+            leftArea: screen.leftArea,
+            rightArea: screen.rightArea
+        ) {
+            return NotchPlacement(displayID: screen.displayID, screenFrame: screen.frame, notchRect: hardware, isHardware: true)
+        }
+        return NotchPlacement(
+            displayID: screen.displayID,
+            screenFrame: screen.frame,
+            notchRect: virtualNotchRect(screenFrame: screen.frame, visibleFrame: screen.visibleFrame),
+            isHardware: false
+        )
+    }
+
+    /// The notches to show, one per chosen display. `screens` is in
+    /// `NSScreen.screens` order: the first is the one with the menu bar.
+    static func placements(for screens: [NotchScreen], mode: NotchDisplayMode) -> [NotchPlacement] {
+        let all = screens.map(placement(for:))
+        switch mode {
+        case .allDisplays:
+            return all
+        case .mainDisplay:
+            return Array(all.prefix(1))
+        case .notchedDisplays:
+            let notched = all.filter(\.isHardware)
+            return notched.isEmpty ? Array(all.prefix(1)) : notched
+        }
+    }
+
+    @MainActor
+    static func screen(_ screen: NSScreen) -> NotchScreen {
+        let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+        return NotchScreen(
+            displayID: number?.uint32Value ?? 0,
+            frame: screen.frame,
+            visibleFrame: screen.visibleFrame,
+            safeAreaTop: screen.safeAreaInsets.top,
+            leftArea: screen.auxiliaryTopLeftArea,
+            rightArea: screen.auxiliaryTopRightArea
+        )
+    }
+
+    @MainActor
+    static func notchRect(for screen: NSScreen) -> NSRect? {
+        notchRect(
+            screenFrame: screen.frame,
+            safeAreaTop: screen.safeAreaInsets.top,
+            leftArea: screen.auxiliaryTopLeftArea,
+            rightArea: screen.auxiliaryTopRightArea
+        )
+    }
+
+    /// The first screen that has a notch, if any.
+    @MainActor
+    static var notchedScreen: NSScreen? {
+        NSScreen.screens.first { notchRect(for: $0) != nil }
+    }
+}
