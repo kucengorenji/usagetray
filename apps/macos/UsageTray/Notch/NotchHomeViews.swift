@@ -2,41 +2,33 @@ import SwiftUI
 
 // MARK: - Home
 
-/// What's playing, and a ring for each account's tightest limit. The Tray
-/// isn't here: a drag onto the notch opens it on its own.
+/// A ring for each account's 5-hour limit. Nothing else: what's playing has
+/// the Music tab, and a drag onto the notch opens the Tray on its own.
 struct NotchHomeTab: View {
     let model: NotchModel
 
     var body: some View {
-        HStack(spacing: NotchHomeLayout.gap) {
-            NotchNowPlayingCard(media: model.media) { select(.music) }
-                .frame(width: NotchHomeLayout.playerWidth)
-            NotchRingRow(usage: model.usage) { select(.usage) }
+        NotchRingRow(usage: model.usage) {
+            withAnimation(Motion.notchTab) { model.send(.tabSelected(.usage)) }
         }
         .padding(.bottom, 2)
-    }
-
-    private func select(_ tab: NotchTab) {
-        withAnimation(Motion.notch) { model.send(.tabSelected(tab)) }
     }
 }
 
 /// The Home tab's measurements, so the notch can be as wide as its rings.
 enum NotchHomeLayout {
-    static let playerWidth: CGFloat = 316
-    static let gap: CGFloat = 10
     static let ringCell: CGFloat = 70
     static let ringSpacing: CGFloat = 4
     static let ringPadding: CGFloat = 12
+    static let height: CGFloat = 104
     /// The message shown instead of rings.
-    static let emptyWidth: CGFloat = 220
+    static let emptyWidth: CGFloat = 300
 
     /// The content's width for this many rings, inside the tab's padding.
     static func width(rings: Int) -> CGFloat {
-        let row = rings == 0
+        rings == 0
             ? emptyWidth
             : CGFloat(rings) * ringCell + CGFloat(rings - 1) * ringSpacing + 2 * ringPadding
-        return playerWidth + gap + row
     }
 }
 
@@ -76,53 +68,8 @@ extension View {
     }
 }
 
-private struct NotchNowPlayingCard: View {
-    let media: MediaModel
-    let open: () -> Void
-
-    var body: some View {
-        Group {
-            if let nowPlaying = media.nowPlaying {
-                HStack(spacing: 12) {
-                    NotchArtwork(media: media, size: 76, cornerRadius: 14)
-                        .shadow(color: media.accent.opacity(media.artwork == nil ? 0 : 0.5), radius: 12, y: 4)
-                        .onTapGesture { media.openSourceApp() }
-                        .help("Show the app that's playing")
-                    VStack(alignment: .leading, spacing: 2) {
-                        MarqueeText(text: nowPlaying.title, font: .system(size: 13, weight: .semibold), maxWidth: 190)
-                            .foregroundStyle(.white)
-                        if let artist = nowPlaying.artist {
-                            MarqueeText(text: artist, font: .system(size: 11), maxWidth: 190)
-                                .foregroundStyle(.white.opacity(0.55))
-                        }
-                        Spacer(minLength: 4)
-                        HStack(spacing: 14) {
-                            NotchMediaButton(systemName: "backward.fill", size: 12, help: "Previous") { media.previous() }
-                            NotchMediaButton(
-                                systemName: nowPlaying.isPlaying ? "pause.fill" : "play.fill",
-                                size: 16,
-                                help: nowPlaying.isPlaying ? "Pause" : "Play"
-                            ) { media.togglePlayPause() }
-                            NotchMediaButton(systemName: "forward.fill", size: 12, help: "Next") { media.next() }
-                            Spacer(minLength: 0)
-                            NotchVisualizer(isPlaying: nowPlaying.isPlaying, colour: media.accent)
-                                .frame(width: 18, height: 14)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-            } else {
-                NotchNothingPlaying()
-            }
-        }
-        .notchCard(padding: 10, tint: media.nowPlaying != nil && media.artwork != nil ? media.accent : .white)
-        .animation(Motion.smooth, value: media.accent)
-        .onTapGesture(perform: open)
-    }
-}
-
-/// A ring for each account's tightest limit, lowest first, in one card.
-/// A message instead when there is nothing to show yet.
+/// A ring for each account, in `AccountOrder`, in one card. A message
+/// instead when there is nothing to show yet.
 private struct NotchRingRow: View {
     let usage: UsageModel
     let open: () -> Void

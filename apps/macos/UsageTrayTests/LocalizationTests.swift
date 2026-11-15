@@ -16,15 +16,22 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(bundle.localizedString(forKey: "Reveal in Finder", value: nil, table: nil), "Tampilkan di Finder")
     }
 
-    /// Format strings keep their placeholders, in order, or a translated
-    /// toast would crash or print the wrong number.
+    /// Format strings keep their placeholders, or a translated toast would
+    /// crash or print the wrong number: in order, unless the translation
+    /// numbers them (`%2$@`) to put them in its own order.
     func testEveryTranslationKeepsItsPlaceholders() throws {
         let path = try XCTUnwrap(try indonesian().path(forResource: "Localizable", ofType: "strings"))
         let table = try XCTUnwrap(NSDictionary(contentsOfFile: path) as? [String: String])
         XCTAssertGreaterThan(table.count, 200)
-        let placeholder = try NSRegularExpression(pattern: "%(lld|@|d|%)")
+        let placeholder = try NSRegularExpression(pattern: "%(?:([0-9]+)\\$)?(lld|@|d|%)")
         func placeholders(_ string: String) -> [String] {
-            placeholder.matches(in: string, range: NSRange(string.startIndex..., in: string)).map { (string as NSString).substring(with: $0.range) }
+            let matches = placeholder.matches(in: string, range: NSRange(string.startIndex..., in: string))
+            let found = matches.enumerated().map { offset, match in
+                let ns = string as NSString
+                let position = match.range(at: 1).location == NSNotFound ? offset + 1 : Int(ns.substring(with: match.range(at: 1))) ?? 0
+                return (position, "%" + ns.substring(with: match.range(at: 2)))
+            }
+            return found.sorted { $0.0 < $1.0 }.map(\.1)
         }
         for (key, value) in table {
             XCTAssertEqual(placeholders(key), placeholders(value), "“\(key)” → “\(value)”")

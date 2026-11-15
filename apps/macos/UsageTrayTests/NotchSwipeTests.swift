@@ -52,16 +52,25 @@ final class NotchTabScrollTests: XCTestCase {
 
     func testTrackpadScrollingAddsUp() {
         var scroll = NotchTabScroll()
-        XCTAssertNil(scroll.add(delta: -15, isPrecise: true))
-        XCTAssertNil(scroll.add(delta: -15, isPrecise: true))
-        XCTAssertEqual(scroll.add(delta: -15, isPrecise: true), 1)
-        XCTAssertNil(scroll.add(delta: -15, isPrecise: true))
+        XCTAssertNil(scroll.add(delta: -15, isPrecise: true, now: 10))
+        XCTAssertNil(scroll.add(delta: -15, isPrecise: true, now: 10.01))
+        XCTAssertEqual(scroll.add(delta: -15, isPrecise: true, now: 10.02), 1)
+        XCTAssertNil(scroll.add(delta: -15, isPrecise: true, now: 10.3))
     }
 
     func testTurningBackStartsOver() {
         var scroll = NotchTabScroll()
-        XCTAssertNil(scroll.add(delta: -30, isPrecise: true))
-        XCTAssertNil(scroll.add(delta: 30, isPrecise: true))
-        XCTAssertEqual(scroll.add(delta: 15, isPrecise: true), -1)
+        XCTAssertNil(scroll.add(delta: -30, isPrecise: true, now: 10))
+        XCTAssertNil(scroll.add(delta: 30, isPrecise: true, now: 10.01))
+        XCTAssertEqual(scroll.add(delta: 15, isPrecise: true, now: 10.02), -1)
+    }
+
+    func testALongSwipeCannotOutrunTheSwitch() {
+        var scroll = NotchTabScroll()
+        XCTAssertEqual(scroll.add(delta: -40, isPrecise: true, now: 10), 1)
+        // Enough for another tab, but too soon: spent, not saved up.
+        XCTAssertNil(scroll.add(delta: -40, isPrecise: true, now: 10.1))
+        XCTAssertNil(scroll.add(delta: -20, isPrecise: true, now: 10.3))
+        XCTAssertEqual(scroll.add(delta: -20, isPrecise: true, now: 10.31), 1)
     }
 }

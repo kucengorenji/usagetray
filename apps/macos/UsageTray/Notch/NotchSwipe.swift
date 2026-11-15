@@ -43,18 +43,22 @@ nonisolated struct NotchSwipeTracker: Equatable, Sendable {
     }
 }
 
-/// Shift-scrolling through the open notch's tabs: a wheel click is one tab
-/// (with a short pause, so a fast spin isn't four); trackpad scrolling adds
-/// up to one tab per `distance`. Scrolling down or left goes to the next tab.
+/// Shift-scrolling through the open notch's tabs: a wheel click is one tab;
+/// trackpad scrolling adds up to one tab per `distance`. Either way, never
+/// two tabs closer together than `pause`, so a fast spin or a long swipe
+/// can't outrun the switch it started. Scrolling down or left goes to the
+/// next tab.
 nonisolated struct NotchTabScroll: Equatable, Sendable {
     /// Trackpad points of scrolling per tab.
-    static let distance: Double = 40
-    /// The least time between two tabs from a wheel.
-    static let wheelPause: TimeInterval = 0.18
+    static let distance: Double = 36
+    /// The least time between two tabs: about as long as a switch takes to
+    /// mostly land.
+    static let pause: TimeInterval = 0.22
 
     private var travelled: Double = 0
-    private var lastWheelStep: TimeInterval = -.infinity
+    private var lastStep: TimeInterval = -.infinity
 
+    /// A new gesture: what the last one scrolled doesn't carry over.
     mutating func reset() {
         travelled = 0
     }
@@ -62,10 +66,11 @@ nonisolated struct NotchTabScroll: Equatable, Sendable {
     /// +1 for the next tab, -1 for the previous, nil for not yet.
     mutating func add(delta: Double, isPrecise: Bool, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Int? {
         guard delta != 0 else { return nil }
+        let step = delta < 0 ? 1 : -1
         if !isPrecise {
-            guard now - lastWheelStep >= Self.wheelPause else { return nil }
-            lastWheelStep = now
-            return delta < 0 ? 1 : -1
+            guard now - lastStep >= Self.pause else { return nil }
+            lastStep = now
+            return step
         }
         // A change of direction starts over.
         if travelled != 0, (travelled < 0) != (delta < 0) {
@@ -73,8 +78,14 @@ nonisolated struct NotchTabScroll: Equatable, Sendable {
         }
         travelled += delta
         guard abs(travelled) >= Self.distance else { return nil }
-        let step = travelled < 0 ? 1 : -1
+        // Scrolling on while a switch is still landing is spent, not saved
+        // up for a burst of tabs afterwards.
+        guard now - lastStep >= Self.pause else {
+            travelled = 0
+            return nil
+        }
         travelled = 0
+        lastStep = now
         return step
     }
 }

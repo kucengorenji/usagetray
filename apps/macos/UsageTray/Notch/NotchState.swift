@@ -7,7 +7,7 @@ nonisolated enum NotchPhase: Equatable, Sendable {
     case closed
     /// Hovered: a small widen that says "click me".
     case peek
-    /// Fully open, showing a tab.
+    /// Fully open, showing a tab: Home, unless something asked for another.
     case open
 }
 
@@ -114,7 +114,7 @@ nonisolated struct NotchState: Equatable, Sendable {
 
         case .collapseGraceElapsed:
             guard phase != .closed, !isPointerInside, !isDragInside else { return [] }
-            phase = .closed
+            close()
             return []
 
         case .clicked:
@@ -135,7 +135,7 @@ nonisolated struct NotchState: Equatable, Sendable {
         case .clickedOutside, .escapePressed:
             isPressed = false
             guard phase != .closed else { return [] }
-            phase = .closed
+            close()
             return [.cancelHoverDwell, .cancelCollapse]
 
         case .dragEntered:
@@ -159,7 +159,7 @@ nonisolated struct NotchState: Equatable, Sendable {
 
         case .swipedUp:
             guard behaviour.gesturesEnabled, phase != .closed else { return [] }
-            phase = .closed
+            close()
             return [.cancelCollapse]
 
         case let .activityChanged(active):
@@ -170,6 +170,13 @@ nonisolated struct NotchState: Equatable, Sendable {
             tab = selected
             return []
         }
+    }
+
+    /// Closed, and back on Home for next time: the notch always opens on
+    /// Home, unless a drag (the Tray) or a link asks for another tab.
+    private mutating func close() {
+        phase = .closed
+        tab = .home
     }
 
     private mutating func peek() -> [NotchEffect] {

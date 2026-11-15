@@ -15,11 +15,7 @@ struct NotchUsageActivityView: View {
                 .frame(width: NotchModel.activityWing)
             Spacer(minLength: 0)
             ZStack(alignment: .topTrailing) {
-                Image(systemName: warning.isExhausted ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
-                    .font(.system(size: 13, weight: .bold))
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(.black, colour)
-                    .shadow(color: colour.opacity(0.6), radius: 4)
+                UsageAlertSign(level: warning.tightest.level, size: 13)
                     .symbolEffect(.pulse, options: .repeating, isActive: warning.isExhausted)
                 if warning.count > 1 {
                     Text(warning.count, format: .number)
@@ -39,10 +35,6 @@ struct NotchUsageActivityView: View {
         .accessibilityLabel(Text(warning.isExhausted
                 ? "\(warning.account): \(warning.window) limit used up"
                 : "\(warning.account): \(warning.window) limit almost used up"))
-    }
-
-    private var colour: Color {
-        warning.isExhausted ? Color(nsColor: .systemRed) : Color(nsColor: .systemOrange)
     }
 }
 
@@ -131,7 +123,8 @@ struct NotchActivityView: View {
 // MARK: - QuickPeek
 
 /// The line a QuickPeek drops under the wings, saying what the live
-/// content is: the track, whose limit, or what is in the Tray.
+/// content is: the track, every account whose weekly limit warns, or what
+/// is in the Tray.
 struct NotchQuickPeekLine: View {
     let model: NotchModel
     let activity: NotchActivity
@@ -142,14 +135,16 @@ struct NotchQuickPeekLine: View {
     var body: some View {
         let width = model.bodySize.width - 2 * Self.inset - 16
         HStack(spacing: 4) {
-            Image(systemName: symbol)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.4))
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.4))
+            }
             switch activity {
             case .media:
                 MarqueeText(text: trackText, font: Self.font, maxWidth: width)
             case let .usage(warning):
-                MarqueeText(text: "\(warning.account) ∙ \(warning.window) ∙ \(percentText(warning.percentLeft))", font: Self.font, maxWidth: width)
+                NotchAlertList(warning: warning, font: Self.font, maxWidth: width)
             case .tray:
                 NotchTrayCountText(store: model.tray.store, font: Self.font, maxWidth: width)
             }
@@ -168,12 +163,51 @@ struct NotchQuickPeekLine: View {
         return [playing?.title, playing?.artist].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " ∙ ")
     }
 
-    private var symbol: String {
+    private var symbol: String? {
         switch activity {
         case .media: "music.note"
-        case .usage: "exclamationmark.triangle.fill"
+        case .usage: nil
         case .tray: "tray.full.fill"
         }
+    }
+}
+
+/// Every account whose weekly limit warns, tightest first: its logo with
+/// the sign for how bad it is — a triangle while some is left, an octagon
+/// once it is gone — and its name while there is room for the names.
+private struct NotchAlertList: View {
+    let warning: UsageWarning
+    let font: Font
+    let maxWidth: CGFloat
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(named: true)
+            row(named: false)
+        }
+        .frame(maxWidth: maxWidth)
+        .help(Text(verbatim: warning.alerts.map { "\($0.account) · \($0.window): \(percentText($0.percentLeft))" }.joined(separator: "\n")))
+    }
+
+    private func row(named: Bool) -> some View {
+        HStack(spacing: named ? 10 : 6) {
+            ForEach(warning.alerts) { alert in
+                HStack(spacing: 4) {
+                    ProviderLogo(provider: alert.provider, size: 15)
+                        .overlay(alignment: .bottomTrailing) {
+                            UsageAlertSign(level: alert.level, size: 8)
+                                .offset(x: 3, y: 2)
+                        }
+                    if named {
+                        Text(verbatim: alert.account)
+                            .font(font)
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                }
+            }
+        }
+        .fixedSize()
     }
 }
 
@@ -233,6 +267,17 @@ extension AnyTransition {
     static var notchContent: AnyTransition {
         .modifier(active: BlurScale(blur: 6, scale: 0.92, opacity: 0), identity: BlurScale(blur: 0, scale: 1, opacity: 1))
             .animation(Motion.notch)
+    }
+
+    /// A tab's content giving way to the next one's: a short slide the way
+    /// the tabs went (`direction` +1 for a later tab) and a fade. No blur:
+    /// blurring a whole tab every frame of the switch is what made it lag.
+    static func notchTab(direction: Int) -> AnyTransition {
+        let shift = CGFloat(direction == 0 ? 1 : direction.signum()) * 14
+        return .asymmetric(
+            insertion: .offset(y: shift).combined(with: .opacity),
+            removal: .offset(y: -shift).combined(with: .opacity)
+        )
     }
 
     /// The QuickPeek line, a beat behind the shape it sits in.

@@ -1,35 +1,27 @@
 import AppKit
 import SwiftUI
 
-/// Everything drawn in the notch panel: the shape, whatever the current
-/// phase shows inside it, and the tab pill under it while open.
+/// Everything drawn in the notch panel: the shape, and whatever the current
+/// phase shows inside it — while open, the tab bar in its top band.
 struct NotchRootView: View {
     let model: NotchModel
 
     var body: some View {
         let shape = model.shapeSize
         let body = model.bodySize
-        VStack(spacing: NotchModel.pillGap) {
-            ZStack(alignment: .top) {
-                NotchBackground(model: model)
-                    .frame(width: shape.width, height: shape.height, alignment: .top)
+        ZStack(alignment: .top) {
+            NotchBackground(model: model)
+                .frame(width: shape.width, height: shape.height, alignment: .top)
 
-                content
-                    .frame(width: body.width, height: body.height)
-                    .clipShape(NotchShape(topRadius: 0, bottomRadius: model.bottomRadius))
-            }
-            .frame(width: shape.width, height: shape.height)
-            .scaleEffect(model.scale, anchor: .top)
-
-            if model.phase == .open {
-                NotchTabPill(model: model)
-                    .frame(height: NotchModel.pillHeight)
-                    .transition(.opacity.combined(with: .offset(y: -8)).animation(Motion.snappy))
-            }
+            content
+                .frame(width: body.width, height: body.height)
+                .clipShape(NotchShape(topRadius: 0, bottomRadius: model.bottomRadius))
         }
+        .frame(width: shape.width, height: shape.height)
+        .scaleEffect(model.scale, anchor: .top)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(Motion.notchMove(from: model.previousPhase, to: model.phase, hasActivity: model.state.hasActivity), value: model.phase)
-        .animation(Motion.notch, value: model.state.tab)
+        .animation(Motion.notchTab, value: model.state.tab)
         .animation(model.state.hasActivity ? Motion.notchActivityGrow : Motion.notchActivityShrink, value: model.state.hasActivity)
         .animation(Motion.notchPress, value: model.state.isPressed)
         .animation(Motion.smooth, value: model.appearance)
@@ -79,11 +71,16 @@ struct NotchRootView: View {
 /// hardware; open, either Liquid Glass or the classic black
 /// (`docs/merge-plan.md`, UI direction).
 ///
-/// The glass is a rounded rectangle pushed up by its own corner radius, so
-/// only its bottom corners show and its top runs off the top of the screen.
-/// Over it, the notch's shape fades from black at the menu bar to clear, so
-/// the band beside the camera stays as dark as the hardware and the flare
-/// still curves into the menu bar.
+/// The glass is a rounded rectangle taller than the body by its own corner
+/// radius and hung from the body's bottom edge, so only its bottom corners
+/// show and its top runs off the top of the screen. Over it, the notch's
+/// shape fades from black at the menu bar to clear, so the band beside the
+/// camera stays as dark as the hardware and the flare still curves into the
+/// menu bar.
+///
+/// The glass is an overlay, not a sibling of the shapes: taller than them, a
+/// sibling made the stack — and the black shape with it — that much taller,
+/// so the closed notch hung below the menu bar.
 private struct NotchBackground: View {
     let model: NotchModel
 
@@ -93,16 +90,6 @@ private struct NotchBackground: View {
         let radius = model.bottomRadius
         let glass = model.showsGlass
         ZStack(alignment: .top) {
-            ZStack {
-                VisualEffectBackground(cornerRadius: radius)
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(Color.black.opacity(0.32))
-            }
-            .frame(width: body.width, height: body.height + radius)
-            .offset(y: -radius)
-            .opacity(glass ? 1 : 0)
-            .allowsHitTesting(false)
-
             NotchShape(topRadius: model.topRadius, bottomRadius: radius)
                 .fill(topBand(height: shape.height))
                 .opacity(glass ? 1 : 0)
@@ -111,6 +98,17 @@ private struct NotchBackground: View {
                 .fill(Color.black)
                 .shadow(color: .black.opacity(shadowOpacity), radius: model.phase == .open ? 14 : 8, y: model.phase == .open ? 6 : 2)
                 .opacity(glass ? 0 : 1)
+        }
+        .frame(width: shape.width, height: shape.height)
+        .background(alignment: .bottom) {
+            ZStack {
+                VisualEffectBackground(cornerRadius: radius)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(Color.black.opacity(0.32))
+            }
+            .frame(width: body.width, height: body.height + radius)
+            .opacity(glass ? 1 : 0)
+            .allowsHitTesting(false)
         }
     }
 
@@ -147,8 +145,12 @@ private struct NotchOpenView: View {
     var body: some View {
         let content = model.contentSize(for: model.state.tab)
         VStack(spacing: 0) {
-            // Level with the hardware notch: nothing goes under the camera.
-            Color.clear.frame(height: model.headerHeight)
+            // Level with the hardware notch: nothing, so the camera housing
+            // stays clean. The tabs sit right under it.
+            Color.clear
+                .frame(height: model.headerHeight)
+            NotchTabBar(model: model)
+                .frame(height: NotchModel.tabBarHeight)
 
             Group {
                 switch model.state.tab {
@@ -161,9 +163,9 @@ private struct NotchOpenView: View {
             .padding(.horizontal, NotchModel.tabPadding)
             .padding(.top, 4)
             .frame(width: content.width, height: content.height)
-            // A new tab is a new view, so it arrives the way the panel does.
+            // A new tab is a new view, sliding in the way the tabs went.
             .id(model.state.tab)
-            .transition(.notchContent)
+            .transition(.notchTab(direction: model.tabDirection))
 
             Spacer(minLength: 0)
         }
@@ -176,43 +178,45 @@ private struct NotchOpenView: View {
     }
 }
 
-/// The tabs, in a glass pill floating under the open notch: icons only,
-/// except the current tab, which shows its name. Settings at the end.
-private struct NotchTabPill: View {
+/// The tabs, in a row right under the band level with the hardware notch:
+/// icons only, except the current tab, which shows its name. The tabs are
+/// centred, so they sit under the camera whatever the tab's width, and
+/// Settings is at the row's end.
+private struct NotchTabBar: View {
     let model: NotchModel
     /// The selection's highlight slides from tab to tab.
     @Namespace private var selection
 
     var body: some View {
+        ZStack {
+            tabs
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                settings
+            }
+            .padding(.trailing, NotchModel.tabPadding - 4)
+        }
+        .frame(maxWidth: .infinity)
+        .help(Text("Shift-scroll to switch tabs"))
+    }
+
+    private var tabs: some View {
         HStack(spacing: 2) {
             ForEach(NotchTab.allCases, id: \.self) { tab in
                 NotchTabButton(tab: tab, isSelected: model.state.tab == tab, selection: selection) {
-                    withAnimation(Motion.notch) { model.send(.tabSelected(tab)) }
+                    withAnimation(Motion.notchTab) { model.send(.tabSelected(tab)) }
                 }
             }
-            Rectangle()
-                .fill(.white.opacity(0.18))
-                .frame(width: 1, height: 16)
-                .padding(.horizontal, 4)
-            NotchIconButton(systemName: "gearshape.fill", help: "Settings") {
-                AppDelegate.shared?.openSettings()
-            }
         }
-        .padding(.horizontal, 4)
-        .frame(height: NotchModel.pillHeight)
-        .background {
-            if model.appearance == .liquidGlass {
-                ZStack {
-                    VisualEffectBackground(cornerRadius: NotchModel.pillHeight / 2)
-                    Capsule().fill(Color.black.opacity(0.32))
-                }
-            } else {
-                Capsule().fill(Color.black)
-            }
+        .padding(2)
+        .background(Capsule().fill(.white.opacity(0.06)))
+        .fixedSize()
+    }
+
+    private var settings: some View {
+        NotchIconButton(systemName: "gearshape.fill", help: "Settings") {
+            AppDelegate.shared?.openSettings()
         }
-        .overlay(Capsule().strokeBorder(.white.opacity(0.1), lineWidth: 0.75))
-        .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
-        .help(Text("Shift-scroll to switch tabs"))
     }
 }
 

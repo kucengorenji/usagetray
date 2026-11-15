@@ -184,7 +184,7 @@ Dropsini is in English and Indonesian. It follows the system language, or pick o
 ## What's new in 6.0
 
 **Dropsini lives in the notch now.**
-The notch opens into a Tray for files and a Home tab with a full media player, and shows the cover and a visualizer while closed.
+The notch opens into a Home tab of usage rings, a Music tab with a full media player, Usage and a Tray for files, and shows the cover and a visualizer while closed.
 See [Using it → The notch](#the-notch).
 
 - **Tray**: a permanent place for files, with every shelf action and an AirDrop zone.

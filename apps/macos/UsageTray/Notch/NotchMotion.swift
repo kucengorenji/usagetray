@@ -11,6 +11,12 @@ extension Motion {
         isReduced ? nil : .spring(response: 0.42, dampingFraction: 0.8)
     }
 
+    /// One tab giving way to another: quicker than opening, and settled
+    /// before the next shift-scroll step (`NotchTabScroll.pause`) lands.
+    static var notchTab: Animation? {
+        isReduced ? nil : .spring(response: 0.3, dampingFraction: 0.88)
+    }
+
     /// Going back into the hardware: no wobble at the camera.
     static var notchClose: Animation? {
         isReduced ? nil : .spring(response: 0.38, dampingFraction: 0.88)
