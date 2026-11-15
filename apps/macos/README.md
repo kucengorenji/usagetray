@@ -140,7 +140,7 @@ Neither the **hotkey** (⌥Space by default, rebindable in Settings) nor the **m
 | Open | Click it, or swipe two fingers down over it. Settings → Notch can make hovering open it fully |
 | Close | Click anywhere outside it, press **Esc**, swipe two fingers up over its top band, or move away from it |
 | Keep files | Drag anything to the notch. It opens straight to the **Tray**; drop there, or on the closed notch itself. The Tray keeps items until you remove them, across restarts |
-| Use what's in the Tray | Every shelf item action is here: drag out, right-click for Rename / Move to Folder / Share / Convert / Resize / Markup / OCR / Move to a New Shelf, hover ✕ to remove, 🗑 in the header to clear |
+| Use what's in the Tray | **Space** previews, **← →** step through, **⌘A ⌘C ⌘V ⌘⌫** as on a shelf. Every shelf item action is here: drag out, right-click for Rename / Move to Folder / Share / Convert / Resize / Markup / OCR / Move to a New Shelf, hover ✕ to remove, 🗑 in the header to clear |
 | AirDrop | Drop files on the **AirDrop** zone at the end of the Tray. They go to AirDrop and stay out of the Tray |
 | Media | **Home** shows what any app is playing: cover (click it to open the app), title, artist, a scrubber you can click or drag to seek, previous / play-pause / next. Swipe two fingers left or right over it to skip |
 | At a glance | While something plays, the closed notch shows the cover on the left and bars in its colour on the right. Otherwise, if the Tray has items, it shows how many |
@@ -635,4 +635,3 @@ Dropsini/
 - Now Playing depends on a private framework reached through `/usr/bin/perl`. If a macOS update closes that route, Home shows "Nothing playing" and everything else keeps working.
 - The visualizer moves while something plays, but it doesn't follow the audio: following it would need an audio capture permission.
 - Dragging between the Tray and a shelf copies the item; it doesn't move it.
-- Quick Look (Space) and arrow-key selection aren't wired up in the Tray yet.

@@ -3207,6 +3207,26 @@
           }
         }
       }
+    },
+    "Copied %lld items": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld item disalin"
+          }
+        }
+      }
+    },
+    "Copied 1 item": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 item disalin"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

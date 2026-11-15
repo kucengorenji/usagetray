@@ -1,4 +1,5 @@
 import AppKit
+import Quartz
 import SwiftUI
 
 /// The closed notch's input: a window exactly over the notch that takes
@@ -94,13 +95,96 @@ final class NotchSensorView: NSView {
 /// The notch's own window. A panel so it can take the keyboard (Esc, renaming
 /// an item) without activating the app and pulling focus from whatever the
 /// user is working in.
-final class NotchPanel: NSPanel {
+///
+/// While the Tray is showing, it answers the keys a shelf does and controls
+/// Quick Look, the way `FloatingPanel` does for a shelf.
+final class NotchPanel: NSPanel, QLPreviewPanelDataSource, QLPreviewPanelDelegate {
+    /// The Tray, while its tab is showing; nil otherwise.
+    var trayIfShowing: () -> TrayModel? = { nil }
+
     override var canBecomeKey: Bool {
         true
     }
 
     override var canBecomeMain: Bool {
         false
+    }
+
+    static var isPreviewing: Bool {
+        QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible
+    }
+
+    /// Text fields get their keys first: the responder chain reaches the
+    /// window only after the rename field has passed on them.
+    override func keyDown(with event: NSEvent) {
+        guard let tray = trayIfShowing() else {
+            super.keyDown(with: event)
+            return
+        }
+        let space: UInt16 = 49, left: UInt16 = 123, right: UInt16 = 124, delete: UInt16 = 51
+        let command = event.modifierFlags.contains(.command)
+
+        switch (event.keyCode, command) {
+        case (space, false):
+            guard !tray.quickLookURLs.isEmpty else { return }
+            if Self.isPreviewing {
+                QLPreviewPanel.shared().orderOut(nil)
+            } else {
+                QLPreviewPanel.shared().makeKeyAndOrderFront(nil)
+            }
+        case (left, false), (right, false):
+            let offset = event.keyCode == right ? 1 : -1
+            if Self.isPreviewing, let panel = QLPreviewPanel.shared() {
+                let index = QuickLookNavigation.index(from: panel.currentPreviewItemIndex, offset: offset, count: tray.quickLookURLs.count)
+                panel.currentPreviewItemIndex = index
+                tray.selectPreviewItem(at: index)
+            } else {
+                tray.moveSelection(by: offset)
+            }
+        case (delete, true):
+            tray.clearContents()
+        default:
+            switch command ? event.charactersIgnoringModifiers?.lowercased() : nil {
+            case "c": tray.copyContents()
+            case "v": tray.pasteIntoShelf()
+            case "a": tray.selectAll()
+            default: super.keyDown(with: event)
+            }
+        }
+    }
+
+    // MARK: - Quick Look
+
+    //
+    // QuickLook declares these nonisolated; AppKit calls them on the main
+    // thread, from the responder chain.
+
+    override nonisolated func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool {
+        MainActor.assumeIsolated { !(trayIfShowing()?.quickLookURLs.isEmpty ?? true) }
+    }
+
+    override nonisolated func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        MainActor.assumeIsolated {
+            panel.dataSource = self
+            panel.delegate = self
+            panel.currentPreviewItemIndex = trayIfShowing()?.quickLookSelectedIndex ?? 0
+        }
+    }
+
+    override nonisolated func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        MainActor.assumeIsolated {
+            panel.dataSource = nil
+            panel.delegate = nil
+        }
+    }
+
+    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
+        trayIfShowing()?.quickLookURLs.count ?? 0
+    }
+
+    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! {
+        guard let urls = trayIfShowing()?.quickLookURLs, urls.indices.contains(index) else { return nil }
+        return urls[index] as NSURL
     }
 }
 
@@ -211,6 +295,10 @@ final class NotchWindowController {
 
     private func wirePanel() {
         model.tray.anchorWindow = panel
+        panel.trayIfShowing = { [weak model] in
+            guard let model, model.phase == .open, model.state.tab == .tray else { return nil }
+            return model.tray
+        }
         hostingView.onDropTargetChanged = { [weak self] targeted in
             guard let self else { return }
             model.drag(.panel, isInside: targeted)
@@ -301,7 +389,8 @@ final class NotchWindowController {
     /// beside it reaches the menu bar or the app underneath.
     func updatePointer(at location: NSPoint) {
         guard model.phase != .closed else { return }
-        let inside = model.shapeFrame.contains(location)
+        // Moving to a Quick Look preview of the Tray isn't leaving it.
+        let inside = model.shapeFrame.contains(location) || NotchPanel.isPreviewing
         panel.ignoresMouseEvents = !inside && !model.isDragInside
         model.pointer(.panel, isInside: inside)
     }
@@ -309,7 +398,7 @@ final class NotchWindowController {
     func mouseDown(at location: NSPoint) {
         guard model.phase != .closed else { return }
         let inside = model.shapeFrame.contains(location)
-        if !inside {
+        if !inside, !NotchPanel.isPreviewing {
             model.send(.clickedOutside)
         } else if model.phase == .peek {
             // The peeking panel covers the sensor, so the click that opens

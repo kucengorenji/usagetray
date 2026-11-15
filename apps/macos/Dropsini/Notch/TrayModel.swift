@@ -255,3 +255,62 @@ final class TrayModel {
         }
     }
 }
+
+// MARK: - Keyboard and Quick Look
+
+/// The same commands a shelf answers, so the open Tray works from the
+/// keyboard the way a shelf does: ⌘C ⌘V ⌘A ⌘⌫, ← →, and Space.
+extension TrayModel: ShelfKeyCommandHandling, QuickLookProviding {
+    func copyContents() {
+        let selected = store.items.filter { selectedIDs.contains($0.id) }
+        let items = selected.isEmpty ? store.items : selected
+        guard !items.isEmpty else { return }
+        InstantActionsService.shared.copyToPasteboard(items: items)
+        showStatus(items.count == 1 ? "Copied 1 item" : "Copied \(items.count) items")
+    }
+
+    func pasteIntoShelf() {
+        guard ShelfPaste.isAvailable(on: .general) else {
+            showStatus("Nothing on the clipboard to add", kind: .info)
+            return
+        }
+        ShelfDropLoader.loadItems(from: NSPasteboard.general) { [weak self] items in
+            self?.add(items)
+        }
+    }
+
+    func clearContents() {
+        clear()
+    }
+
+    func moveSelection(by offset: Int) {
+        let items = store.items
+        guard !items.isEmpty else { return }
+        let current = lastSelectedID.flatMap { id in items.firstIndex { $0.id == id } }
+        let next = current.map { QuickLookNavigation.index(from: $0, offset: offset, count: items.count) }
+            ?? (offset > 0 ? 0 : items.count - 1)
+        lastSelectedID = items[next].id
+        selectedIDs = [items[next].id]
+    }
+
+    func selectAll() {
+        selectedIDs = Set(store.items.map(\.id))
+        lastSelectedID = store.items.last?.id
+    }
+
+    var quickLookURLs: [URL] {
+        store.items.compactMap(\.resolvedURL)
+    }
+
+    var quickLookSelectedIndex: Int {
+        let previewable = store.items.filter { $0.resolvedURL != nil }
+        return lastSelectedID.flatMap { id in previewable.firstIndex { $0.id == id } } ?? 0
+    }
+
+    func selectPreviewItem(at index: Int) {
+        let previewable = store.items.filter { $0.resolvedURL != nil }
+        guard previewable.indices.contains(index) else { return }
+        lastSelectedID = previewable[index].id
+        selectedIDs = [previewable[index].id]
+    }
+}
