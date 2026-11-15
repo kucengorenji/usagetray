@@ -215,6 +215,10 @@ cargo build --release -p usagetray-windows             # target\release\UsageTra
 cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --check
 ```
 
+The notch app in `apps/macos` reaches core through `crates/ffi` (UniFFI).
+`scripts/build-xcframework.sh` builds it into the Swift package in `crates/ffi/swift` (add `--debug` for a faster build), and `swift test` there runs the Swift side against demo data.
+It needs Xcode as well as Rust.
+
 For a single static Linux binary that runs on any distro and in WSL, build with `--target x86_64-unknown-linux-musl`.
 TLS uses rustls with `ring`, which needs no C crypto toolchain.
 
@@ -225,6 +229,7 @@ Workspace layout:
 
 ```
 crates/core      discovery, liveness, probes, parsers, store, pricing, pace, alerts, scheduler
+crates/ffi       core for Swift (UniFFI), plus the UsageTrayCore Swift package in crates/ffi/swift
 crates/tui       the `usagetray` binary (ratatui + crossterm)
 crates/macos     the menu bar app (objc2 + AppKit)
 crates/windows   the notch app (windows-rs: Win32, Direct2D, DirectWrite, DirectComposition)
