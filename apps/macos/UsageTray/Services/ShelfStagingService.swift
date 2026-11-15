@@ -33,10 +33,9 @@ final nonisolated class ShelfStagingService: Sendable {
     /// displayed a directory one level above the real one.
     static func resolvedRoot(override: URL?) -> URL {
         guard let override else {
-            return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("Dropsini/Staging", isDirectory: true)
+            return AppIdentity.supportFolder.appendingPathComponent("Staging", isDirectory: true)
         }
-        return override.appendingPathComponent("Dropsini Staging", isDirectory: true)
+        return override.appendingPathComponent(AppIdentity.stagingFolderName, isDirectory: true)
     }
 
     /// Copies `sourceURL` (a file or a whole folder) into this item's own

@@ -79,12 +79,11 @@ class InstantActionsService {
         }
     }
 
-    /// `~/Library/Application Support/Dropsini/Archives`, created if needed.
+    /// `~/Library/Application Support/UsageTray/Archives`, created if needed.
     /// Not the system temp directory — that can be swept by the OS at any time,
     /// which would silently delete an archive the user hasn't moved yet.
     private nonisolated static func archivesDirectory() throws -> URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Dropsini/Archives", isDirectory: true)
+        let base = AppIdentity.supportFolder.appendingPathComponent("Archives", isDirectory: true)
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         return base
     }

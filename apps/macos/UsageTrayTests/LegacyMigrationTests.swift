@@ -98,4 +98,37 @@ final class LegacyMigrationTests: XCTestCase {
         LegacyMigration.migrateDefaults(from: legacy, to: domain, defaults: defaults)
         XCTAssertEqual(defaults.persistentDomain(forName: domain)?["shakeEnabled"] as? Bool, true)
     }
+
+    /// Dropsini's settings win over DropoverClone's; DropoverClone's fill
+    /// only what Dropsini never had. An old domain's own migration flags are
+    /// not carried along as if they were settings.
+    func testTheNewestEarlierNameWinsAndOlderOnesOnlyFillGaps() {
+        let defaults = UserDefaults.standard
+        let newest = "LegacyMigrationTests.dropsini.\(UUID().uuidString)"
+        let oldest = "LegacyMigrationTests.dropover.\(UUID().uuidString)"
+        let domain = "LegacyMigrationTests.usagetray.\(UUID().uuidString)"
+        defer {
+            for name in [newest, oldest, domain] {
+                defaults.removePersistentDomain(forName: name)
+            }
+        }
+        defaults.setPersistentDomain(["hotkeyKeyCode": 12, "migratedFromLegacyDefaults": true], forName: newest)
+        defaults.setPersistentDomain(["hotkeyKeyCode": 49, "shakeEnabled": false], forName: oldest)
+
+        for legacy in [newest, oldest] {
+            LegacyMigration.migrateDefaults(from: legacy, to: domain, defaults: defaults)
+        }
+
+        let migrated = defaults.persistentDomain(forName: domain) ?? [:]
+        XCTAssertEqual(migrated["hotkeyKeyCode"] as? Int, 12)
+        XCTAssertEqual(migrated["shakeEnabled"] as? Bool, false)
+        XCTAssertNil(migrated["migratedFromLegacyDefaults"])
+        XCTAssertEqual(migrated["migratedDefaults.\(newest)"] as? Bool, true)
+    }
+
+    func testGenerationsAreNewestFirstAndEndBeforeThisApp() {
+        XCTAssertEqual(LegacyMigration.generations.map(\.folderName), ["Dropsini", "DropoverClone"])
+        XCTAssertFalse(LegacyMigration.generations.contains { $0.folderName == AppIdentity.name })
+        XCTAssertTrue(LegacyMigration.pathFiles.contains("tray.json"))
+    }
 }

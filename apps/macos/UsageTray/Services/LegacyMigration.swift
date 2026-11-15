@@ -1,52 +1,73 @@
 import Foundation
 
-/// Carries shelves and settings over from before the app was called
-/// Dropsini.
+/// Carries shelves and settings over from the app's earlier names.
 ///
-/// It used to be "DropoverClone", with the bundle ID
-/// `com.mikelrisyad.dropover-clone`, and everything it kept lives under
-/// that name: the support folder (shelves, staged files, archives, traces)
-/// and that defaults domain. A new bundle ID starts from nothing, so without
-/// this every shelf and setting would silently vanish on the first launch
-/// under the new name.
+/// It was "DropoverClone" (`com.mikelrisyad.dropover-clone`), then "Dropsini"
+/// (`com.mikelrisyad.dropsini`), and is UsageTray now. Each name had its own
+/// support folder (shelves, the Tray, staged files, archives, traces) and its
+/// own defaults domain. A new bundle ID starts from nothing, so without this
+/// every shelf and setting would silently vanish on the first launch under
+/// the new name.
 ///
-/// Staged files are referenced by absolute path from `shelves.json`, so
-/// moving the folder isn't enough on its own: the paths are rewritten too,
-/// or every restored item would point at a folder that no longer exists and
-/// be dropped at load.
-enum LegacyMigration {
-    static let legacyBundleID = "com.mikelrisyad.dropover-clone"
-    static let legacyFolderName = "DropoverClone"
-    static let legacyStagingFolderName = "DropoverClone Staging"
-    static let folderName = "Dropsini"
-    static let stagingFolderName = "Dropsini Staging"
+/// Staged files are referenced by absolute path from `shelves.json` and
+/// `tray.json`, so moving the folder isn't enough on its own: the paths are
+/// rewritten too, or every restored item would point at a folder that no
+/// longer exists and be dropped at load.
+nonisolated enum LegacyMigration {
+    /// One of the app's earlier names, and what it kept under it.
+    struct Generation: Equatable, Sendable {
+        let bundleID: String
+        let folderName: String
+        let stagingFolderName: String
+    }
+
+    /// Newest first: a setting the newest name has wins over an older one's.
+    static let generations = [
+        Generation(bundleID: "com.mikelrisyad.dropsini", folderName: "Dropsini", stagingFolderName: "Dropsini Staging"),
+        Generation(bundleID: "com.mikelrisyad.dropover-clone", folderName: "DropoverClone", stagingFolderName: "DropoverClone Staging")
+    ]
+
+    /// The files that hold staged paths.
+    static let pathFiles = ["shelves.json", "shelf.json", "tray.json"]
 
     /// Once per process, before anything reads the support folder or the
     /// defaults — see `AppDelegate`, whose first stored property this is.
     static let runOnce: Void = run()
 
     private static func run() {
-        guard let domain = Bundle.main.bundleIdentifier, domain != legacyBundleID else { return }
+        // Not in the test host, which is this app: a test run would move the
+        // user's data out from under a copy of the old app still running.
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
+              let domain = Bundle.main.bundleIdentifier,
+              !generations.contains(where: { $0.bundleID == domain })
+        else { return }
+
         // First: the custom staging location, if any, is itself a setting.
-        migrateDefaults(from: legacyBundleID, to: domain)
+        for generation in generations {
+            migrateDefaults(from: generation.bundleID, to: domain)
+        }
 
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let oldFolder = support.appendingPathComponent(legacyFolderName, isDirectory: true)
-        let newFolder = support.appendingPathComponent(folderName, isDirectory: true)
-        guard migrateFolder(from: oldFolder, to: newFolder) else { return }
-        Log.app.info("Moved data from \(legacyFolderName, privacy: .public) to \(folderName, privacy: .public)")
-
-        var moves = [(oldFolder, newFolder)]
-        // A custom staging location keeps its parent; only the folder made
-        // inside it was named after the app.
-        if let custom = AppPreferences.stagingDirectoryOverride {
-            let oldStaging = custom.appendingPathComponent(legacyStagingFolderName, isDirectory: true)
-            let newStaging = custom.appendingPathComponent(stagingFolderName, isDirectory: true)
-            if migrateFolder(from: oldStaging, to: newStaging) {
-                moves.append((oldStaging, newStaging))
+        let support = AppIdentity.supportFolder.deletingLastPathComponent()
+        let newFolder = AppIdentity.supportFolder
+        var moves: [(from: URL, to: URL)] = []
+        for generation in generations {
+            let oldFolder = support.appendingPathComponent(generation.folderName, isDirectory: true)
+            if migrateFolder(from: oldFolder, to: newFolder) {
+                moves.append((oldFolder, newFolder))
+                Log.app.info("Moved data from \(generation.folderName, privacy: .public) to \(AppIdentity.name, privacy: .public)")
+            }
+            // A custom staging location keeps its parent; only the folder
+            // made inside it was named after the app.
+            if let custom = AppPreferences.stagingDirectoryOverride {
+                let oldStaging = custom.appendingPathComponent(generation.stagingFolderName, isDirectory: true)
+                let newStaging = custom.appendingPathComponent(AppIdentity.stagingFolderName, isDirectory: true)
+                if migrateFolder(from: oldStaging, to: newStaging) {
+                    moves.append((oldStaging, newStaging))
+                }
             }
         }
-        for file in ["shelves.json", "shelf.json"] {
+        guard !moves.isEmpty else { return }
+        for file in pathFiles {
             rewritePaths(in: newFolder.appendingPathComponent(file), moves: moves)
         }
     }
@@ -105,14 +126,15 @@ enum LegacyMigration {
         string.replacingOccurrences(of: "/", with: "\\/")
     }
 
-    /// Copies every setting from the old domain that the new one doesn't
-    /// have yet. Once: a setting changed under the new name is never
-    /// overwritten by the old one on a later launch.
+    /// Copies every setting from an old domain that the new one doesn't have
+    /// yet. Once per old domain: a setting changed under the new name is
+    /// never overwritten by an old one on a later launch.
     static func migrateDefaults(from legacy: String, to domain: String, defaults: UserDefaults = .standard) {
-        let flag = "migratedFromLegacyDefaults"
+        let flag = "migratedDefaults.\(legacy)"
         var current = defaults.persistentDomain(forName: domain) ?? [:]
         guard current[flag] == nil, let old = defaults.persistentDomain(forName: legacy) else { return }
-        for (key, value) in old where current[key] == nil {
+        // Bookkeeping of the old domain's own migrations is not a setting.
+        for (key, value) in old where current[key] == nil && !key.hasPrefix("migrated") {
             current[key] = value
         }
         current[flag] = true
