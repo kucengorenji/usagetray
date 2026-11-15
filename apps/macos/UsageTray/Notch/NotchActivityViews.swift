@@ -186,6 +186,20 @@ private struct BlurSqueeze: ViewModifier {
     }
 }
 
+/// The same for a whole tab, shrinking toward the top edge.
+private struct BlurScale: ViewModifier {
+    let blur: CGFloat
+    let scale: CGFloat
+    let opacity: Double
+
+    func body(content: Content) -> some View {
+        content
+            .blur(radius: blur)
+            .scaleEffect(scale, anchor: .top)
+            .opacity(opacity)
+    }
+}
+
 extension AnyTransition {
     /// The closed notch's wings: in from nothing, out to a quarter.
     static var notchWing: AnyTransition {
@@ -193,6 +207,13 @@ extension AnyTransition {
             insertion: .modifier(active: BlurSqueeze(blur: 8, scaleX: 0.01, opacity: 0), identity: BlurSqueeze(blur: 0, scaleX: 1, opacity: 1)),
             removal: .modifier(active: BlurSqueeze(blur: 4, scaleX: 0.25, opacity: 0), identity: BlurSqueeze(blur: 0, scaleX: 1, opacity: 1))
         )
+    }
+
+    /// The open notch's content, and each tab's: it settles out of a blur
+    /// and a slight shrink toward the camera as the shape grows round it.
+    static var notchContent: AnyTransition {
+        .modifier(active: BlurScale(blur: 6, scale: 0.92, opacity: 0), identity: BlurScale(blur: 0, scale: 1, opacity: 1))
+            .animation(Motion.notch)
     }
 
     /// The QuickPeek line, a beat behind the shape it sits in.

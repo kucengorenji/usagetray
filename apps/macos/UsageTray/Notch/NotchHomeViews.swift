@@ -175,11 +175,13 @@ struct NotchMusicTab: View {
         if let nowPlaying = media.nowPlaying {
             VStack(spacing: 8) {
                 HStack(spacing: 12) {
-                    NotchArtwork(media: media, size: 52, cornerRadius: 10)
+                    NotchArtwork(media: media, size: 58, cornerRadius: 12)
+                        // The cover's colour glowing under it.
+                        .shadow(color: media.accent.opacity(media.artwork == nil ? 0 : 0.45), radius: 10, y: 3)
                         .onTapGesture { media.openSourceApp() }
                         .help("Show the app that's playing")
                     VStack(alignment: .leading, spacing: 2) {
-                        MarqueeText(text: nowPlaying.title, font: .system(size: 14, weight: .semibold), maxWidth: 250)
+                        MarqueeText(text: nowPlaying.title, font: .system(size: 15, weight: .semibold), maxWidth: 240)
                             .foregroundStyle(.white)
                         Text(verbatim: [nowPlaying.artist, media.sourceName].compactMap(\.self).joined(separator: " · "))
                             .font(.system(size: 11))

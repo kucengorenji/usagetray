@@ -36,7 +36,8 @@ struct NotchArtwork: View {
     }
 }
 
-/// Elapsed and remaining, with a bar that seeks on a drag or a click.
+/// Elapsed and remaining either side of a bar that seeks on a drag or a
+/// click.
 /// Redrawn twice a second while playing, and not at all while paused.
 struct NotchScrubber: View {
     let media: MediaModel
@@ -47,7 +48,8 @@ struct NotchScrubber: View {
         TimelineView(.periodic(from: .now, by: nowPlaying.isPlaying ? 0.5 : 3600)) { context in
             let progress = dragProgress ?? nowPlaying.progress(at: context.date) ?? 0
             let duration = nowPlaying.duration ?? 0
-            VStack(spacing: 3) {
+            HStack(spacing: 8) {
+                time(duration > 0 ? Self.format(progress * duration) : "")
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.18))
@@ -73,20 +75,20 @@ struct NotchScrubber: View {
                     )
                     .animation(Motion.snappy, value: dragProgress == nil)
                 }
-                .frame(height: 10)
+                .frame(height: 12)
                 .disabled(duration <= 0 || !media.canSeek)
-
-                if duration > 0 {
-                    HStack {
-                        Text(Self.format(progress * duration))
-                        Spacer()
-                        Text("-" + Self.format(max(0, duration - progress * duration)))
-                    }
-                    .font(.system(size: 10, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.45))
-                }
+                time(duration > 0 ? "-" + Self.format(max(0, duration - progress * duration)) : "")
             }
         }
+    }
+
+    /// Elapsed on the left of the bar, remaining on the right, the way the
+    /// reference player and Alcove's lay them out: one line, not two.
+    private func time(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(.system(size: 10, weight: .medium).monospacedDigit())
+            .foregroundStyle(.white.opacity(0.45))
+            .frame(width: 38, alignment: text.hasPrefix("-") ? .leading : .trailing)
     }
 
     static func format(_ seconds: TimeInterval) -> String {

@@ -155,7 +155,7 @@ final class NotchModel {
     static func contentSize(for tab: NotchTab) -> CGSize {
         switch tab {
         case .home: CGSize(width: 760, height: 124)
-        case .music: CGSize(width: 420, height: 118)
+        case .music: CGSize(width: 440, height: 126)
         case .usage: CGSize(width: 700, height: 196)
         case .tray: CGSize(width: 660, height: 128)
         }

@@ -41,7 +41,7 @@ struct NotchRootView: View {
         switch model.phase {
         case .open:
             NotchOpenView(model: model)
-                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)).animation(Motion.snappy))
+                .transition(.notchContent)
         case .peek, .closed:
             if model.state.hasActivity, let activity = model.activity {
                 ZStack(alignment: .top) {
@@ -161,6 +161,9 @@ private struct NotchOpenView: View {
             .padding(.horizontal, 16)
             .padding(.top, 4)
             .frame(width: content.width, height: content.height)
+            // A new tab is a new view, so it arrives the way the panel does.
+            .id(model.state.tab)
+            .transition(.notchContent)
 
             Spacer(minLength: 0)
         }
