@@ -63,7 +63,7 @@ Nothing visible changes; the app has to behave exactly as 5.0 does.
 Pure logic, no UI yet. Code: `Dropsini/Notch/NotchGeometry.swift`.
 
 - [x] Virtual notch rect for screens without one: top centre, as tall as the menu bar (24pt when it auto-hides), 180pt wide.
-- [x] Display policy as a pure function, `NotchGeometry.placements(for:mode:)`. `notchedDisplays` (the default) falls back to the main display when no display has a notch, so a Mac without one still gets the app.
+- [x] Display policy as a pure function, `NotchGeometry.placements(for:mode:)`. `automatic` (the default, stored as `notchedDisplays`) is every notched display plus the main display, so a Mac docked to an external display has a notch where the work is (`design.md` §13.4).
 - [x] Re-evaluated on `NSApplication.didChangeScreenParametersNotification` (`NotchCoordinator`).
 - [x] Unit tests: `NotchPlacementTests`, plus the existing `NotchGeometryTests`.
 

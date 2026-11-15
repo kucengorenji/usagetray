@@ -27,7 +27,7 @@ nonisolated enum NotchPreferences {
     }
 
     static var displayMode: NotchDisplayMode {
-        get { defaults.string(forKey: Key.displayMode).flatMap(NotchDisplayMode.init(rawValue:)) ?? .notchedDisplays }
+        get { defaults.string(forKey: Key.displayMode).flatMap(NotchDisplayMode.init(rawValue:)) ?? .automatic }
         set { defaults.set(newValue.rawValue, forKey: Key.displayMode) }
     }
 

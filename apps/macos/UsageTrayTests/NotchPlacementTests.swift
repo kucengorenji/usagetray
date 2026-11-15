@@ -81,13 +81,23 @@ final class NotchPlacementTests: XCTestCase {
         XCTAssertEqual(rect.maxY, external.frame.maxY)
     }
 
-    func testNotchedModeUsesOnlyDisplaysWithANotch() {
-        let placements = NotchGeometry.placements(for: [external, builtIn], mode: .notchedDisplays)
+    func testAutomaticModeUsesTheNotchAloneWhenTheBuiltInDisplayIsMain() {
+        let placements = NotchGeometry.placements(for: [builtIn, external], mode: .automatic)
 
         XCTAssertEqual(placements.map(\.displayID), [1])
     }
 
-    func testNotchedModeFallsBackToTheMainDisplayWhenNoneHasANotch() {
+    func testAutomaticModeAddsTheMainDisplayWhenItIsAnExternalOne() {
+        // Docked, lid open: the external display has the menu bar, and that
+        // is where the work is; the built-in notch stays too.
+        let placements = NotchGeometry.placements(for: [external, builtIn], mode: .automatic)
+
+        XCTAssertEqual(placements.map(\.displayID), [2, 1])
+        XCTAssertEqual(placements.map(\.isHardware), [false, true])
+    }
+
+    func testAutomaticModeUsesTheMainDisplayWhenNoneHasANotch() {
+        // Lid closed, or a Mac without a notch.
         let other = NotchScreen(
             displayID: 3,
             frame: NSRect(x: -1920, y: 0, width: 1920, height: 1080),
@@ -96,10 +106,15 @@ final class NotchPlacementTests: XCTestCase {
             leftArea: nil,
             rightArea: nil
         )
-        let placements = NotchGeometry.placements(for: [external, other], mode: .notchedDisplays)
+        let placements = NotchGeometry.placements(for: [external, other], mode: .automatic)
 
         XCTAssertEqual(placements.map(\.displayID), [2], "the first screen is the one with the menu bar")
         XCTAssertEqual(placements.first?.isHardware, false)
+    }
+
+    func testAutomaticModeKeepsItsStoredName() {
+        // Saved by earlier versions as "notchedDisplays"; the setting carries over.
+        XCTAssertEqual(NotchDisplayMode(rawValue: "notchedDisplays"), .automatic)
     }
 
     func testMainModeUsesOnlyTheDisplayWithTheMenuBar() {
