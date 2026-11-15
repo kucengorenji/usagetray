@@ -22,13 +22,13 @@ What each app does today.
 | Feature | macOS (merged notch app) | macOS (menu bar app, until the merge) | Windows | Terminal |
 |---|---|---|---|---|
 | **Usage and limits** | | | | |
-| Limits for every account | planned (notch Usage tab) | ✅ popover and window | ✅ notch | ✅ |
-| Closed-notch quota warning | planned | — | ✅ | — |
-| Menu bar or tray icon with the lowest percentage | planned | ✅ | ✅ | — |
+| Limits for every account | ✅ notch Usage tab | ✅ popover and window | ✅ notch | ✅ |
+| Closed-notch quota warning | ✅ | — | ✅ | — |
+| Menu bar or tray icon with the lowest percentage | ✅ | ✅ | ✅ | — |
 | Token usage and cost report | planned | ✅ | ✅ | ✅ |
-| Notifications at 80% / 95% and on reset | planned | ✅ | ✅ | ✅ |
+| Notifications at 80% / 95% and on reset | ✅ | ✅ | ✅ | ✅ |
 | Auto-refresh interval | planned | ✅ | ✅ | ✅ |
-| Start a stopped instance | planned | ✅ | ✅ | ✅ |
+| Start a stopped instance | ✅ | ✅ | ✅ | ✅ |
 | **From Dropsini** | | | | |
 | Tray for files in the notch | ✅ | — | — | — |
 | Now Playing | ✅ | — | — | — |

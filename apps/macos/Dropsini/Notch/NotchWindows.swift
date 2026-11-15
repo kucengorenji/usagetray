@@ -391,14 +391,14 @@ final class NotchWindowController {
     func updatePointer(at location: NSPoint) {
         guard model.phase != .closed else { return }
         // Moving to a Quick Look preview of the Tray isn't leaving it.
-        let inside = model.shapeFrame.contains(location) || NotchPanel.isPreviewing
+        let inside = model.contains(location) || NotchPanel.isPreviewing
         panel.ignoresMouseEvents = !inside && !model.isDragInside
         model.pointer(.panel, isInside: inside)
     }
 
     func mouseDown(at location: NSPoint) {
         guard model.phase != .closed else { return }
-        let inside = model.shapeFrame.contains(location)
+        let inside = model.contains(location)
         if !inside, !NotchPanel.isPreviewing {
             model.send(.clickedOutside)
         } else if model.phase == .peek {
@@ -435,10 +435,11 @@ final class NotchWindowController {
     }
 
     /// Two fingers left skips to the next track, right goes back (D18).
-    /// Only on the Home tab, over the open notch's body, and only for a
-    /// gesture that is mostly sideways.
+    /// Only on the Home and Music tabs, over the open notch's body, and only
+    /// for a gesture that is mostly sideways.
     private func skipIfSwipedSideways(_ event: NSEvent) {
-        guard model.behaviour.gesturesEnabled, model.phase == .open, model.state.tab == .home,
+        guard model.behaviour.gesturesEnabled, model.phase == .open,
+              model.state.tab == .home || model.state.tab == .music,
               model.media.nowPlaying != nil, event.window === panel,
               model.shapeFrame.contains(NSEvent.mouseLocation)
         else {

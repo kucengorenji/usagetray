@@ -34,12 +34,42 @@
         }
       }
     },
+    "%@ left": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ tersisa"
+          }
+        }
+      }
+    },
+    "%@, %@: %@ left": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, %@: %@ tersisa"
+          }
+        }
+      }
+    },
     "%@, show every item": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
             "value": "%@, tampilkan semua item"
+          }
+        }
+      }
+    },
+    "%@: %@ of %@ left": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: %@ dari %@ tersisa"
           }
         }
       }
@@ -378,6 +408,16 @@
         }
       }
     },
+    "At this pace, runs out in %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dengan laju ini, habis dalam %@"
+          }
+        }
+      }
+    },
     "Automation": {
       "localizations": {
         "id": {
@@ -474,6 +514,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pilih tempat Dropsini menyimpan isi shelf"
+          }
+        }
+      }
+    },
+    "Classic": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klasik"
           }
         }
       }
@@ -1454,6 +1504,16 @@
         }
       }
     },
+    "Lasts until reset": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cukup sampai reset"
+          }
+        }
+      }
+    },
     "Later": {
       "localizations": {
         "id": {
@@ -1494,6 +1554,16 @@
         }
       }
     },
+    "Liquid Glass": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liquid Glass"
+          }
+        }
+      }
+    },
     "Liquid Glass Shelves": {
       "localizations": {
         "id": {
@@ -1504,12 +1574,42 @@
         }
       }
     },
+    "Liquid Glass shows what's behind the open notch through dark glass; Classic is solid black. Closed, the notch is black either way, so it blends into the hardware.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liquid Glass memperlihatkan apa yang ada di balik notch yang terbuka lewat kaca gelap; Klasik berwarna hitam pekat. Saat tertutup, notch tetap hitam, jadi menyatu dengan perangkat kerasnya."
+          }
+        }
+      }
+    },
     "List view": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
             "value": "Tampilan daftar"
+          }
+        }
+      }
+    },
+    "Loading…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memuat…"
+          }
+        }
+      }
+    },
+    "Look": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilan"
           }
         }
       }
@@ -1724,6 +1824,16 @@
         }
       }
     },
+    "Music": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Musik"
+          }
+        }
+      }
+    },
     "Music and video will show up here.": {
       "localizations": {
         "id": {
@@ -1800,6 +1910,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Berikutnya"
+          }
+        }
+      }
+    },
+    "No accounts found": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak ada akun"
+          }
+        }
+      }
+    },
+    "No accounts yet": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum ada akun"
           }
         }
       }
@@ -2238,6 +2368,16 @@
         }
       }
     },
+    "Read %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dibaca %@"
+          }
+        }
+      }
+    },
     "Recently Closed": {
       "localizations": {
         "id": {
@@ -2265,6 +2405,26 @@
     "Recording \"%@\"": {
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
+    },
+    "Refresh Usage": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perbarui Pemakaian"
+          }
+        }
+      }
+    },
+    "Refreshing Usage…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memperbarui Pemakaian…"
+          }
+        }
+      }
     },
     "Remove": {
       "localizations": {
@@ -2399,6 +2559,16 @@
     "Reset counters": {
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
+    },
+    "Resets in %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset dalam %@"
+          }
+        }
+      }
     },
     "Resize Image": {
       "localizations": {
@@ -2788,6 +2958,16 @@
         }
       }
     },
+    "Sign in to Claude, Codex, Antigravity or Grok.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masuk ke Claude, Codex, Antigravity, atau Grok."
+          }
+        }
+      }
+    },
     "Snippet": {
       "localizations": {
         "id": {
@@ -2804,6 +2984,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cuplikan"
+          }
+        }
+      }
+    },
+    "Start": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mulai"
+          }
+        }
+      }
+    },
+    "Start %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mulai %@"
           }
         }
       }
@@ -3000,6 +3200,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lepas Sematan Shelf"
+          }
+        }
+      }
+    },
+    "Updated %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diperbarui %@"
+          }
+        }
+      }
+    },
+    "Updated %@ · next in %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diperbarui %@ · berikutnya dalam %@"
+          }
+        }
+      }
+    },
+    "Updating %llu of %llu sources": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memperbarui %llu dari %llu sumber"
+          }
+        }
+      }
+    },
+    "Usage": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pemakaian"
+          }
+        }
+      }
+    },
+    "Usage unavailable": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pemakaian tidak tersedia"
           }
         }
       }

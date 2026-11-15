@@ -11,9 +11,12 @@ nonisolated enum NotchPhase: Equatable, Sendable {
     case open
 }
 
-/// The notch's tabs (`v1-notch.md` D10). v2 modules add cases here.
+/// The notch's tabs, in the order the tab pill shows them
+/// (`docs/merge-plan.md`, Behaviour). New modules add cases here.
 nonisolated enum NotchTab: String, CaseIterable, Sendable {
     case home
+    case music
+    case usage
     case tray
 }
 

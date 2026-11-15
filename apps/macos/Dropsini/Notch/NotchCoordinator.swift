@@ -9,6 +9,7 @@ import Combine
 final class NotchCoordinator {
     let tray: TrayModel
     let media: MediaModel
+    let usage: UsageModel
     private(set) var controllers: [NotchWindowController] = []
     private var monitors: [Any] = []
     private var trayCount: AnyCancellable?
@@ -16,9 +17,10 @@ final class NotchCoordinator {
     private var isLocked = false
     private var visibilityObservers: [(NotificationCenter, NSObjectProtocol)] = []
 
-    init(tray: TrayModel, media: MediaModel) {
+    init(tray: TrayModel, media: MediaModel, usage: UsageModel) {
         self.tray = tray
         self.media = media
+        self.usage = usage
     }
 
     func start() {
@@ -80,8 +82,25 @@ final class NotchCoordinator {
         }
     }
 
+    /// Opens the notch on the main display (or the first one) on a tab.
+    func open(tab: NotchTab) {
+        let main = NSScreen.main?.frame
+        guard let controller = controllers.first(where: { $0.model.placement.screenFrame == main }) ?? controllers.first,
+              !controller.isHidden
+        else { return }
+        controller.model.send(.tabSelected(tab))
+        controller.model.send(.clicked)
+    }
+
+    /// Usage changed: a limit may have crossed into, or out of, what the
+    /// closed notch shows.
+    func usageChanged() {
+        guard isRunning else { return }
+        activityChanged()
+    }
+
     private func activityChanged() {
-        let active = NotchModel.hasActivity(tray: tray, media: media)
+        let active = NotchModel.activity(tray: tray, media: media, usage: usage) != nil
         for controller in controllers {
             controller.activityChanged(active)
         }
@@ -92,6 +111,14 @@ final class NotchCoordinator {
         let behaviour = NotchPreferences.behaviour
         for controller in controllers {
             controller.model.behaviour = behaviour
+        }
+    }
+
+    /// Settings → Notch changed the open notch's material.
+    func applyAppearance() {
+        let appearance = NotchPreferences.appearance
+        for controller in controllers {
+            controller.model.appearance = appearance
         }
     }
 
@@ -118,7 +145,7 @@ final class NotchCoordinator {
         let placements = NotchGeometry.placements(for: screens, mode: NotchPreferences.displayMode)
         let behaviour = NotchPreferences.behaviour
         controllers = placements.map { placement in
-            NotchWindowController(model: NotchModel(placement: placement, tray: tray, media: media, behaviour: behaviour))
+            NotchWindowController(model: NotchModel(placement: placement, tray: tray, media: media, usage: usage, behaviour: behaviour))
         }
         Log.app.info("Notch on \(placements.count, privacy: .public) display(s).")
         updateVisibility()
