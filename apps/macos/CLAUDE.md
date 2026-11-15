@@ -111,6 +111,27 @@ shake/hotkey/drop triggers) → `ShelfManager` (owns every open shelf) →
 - The app icon and menu bar glyph are drawn in code (`scripts/icon/`);
   change the script and re-render rather than editing the PNGs.
 
+### The notch (`Dropsini/Notch/`, 6.0)
+
+`AppDelegate.notch` (`NotchCoordinator`) → one `NotchWindowController` per
+display chosen by `NotchGeometry.placements(for:mode:)` → `NotchModel`
+(`@Observable`; holds the pure `NotchState` reducer and its timers) and the
+shared `TrayModel` (its own `ShelfStore`, persisted to `tray.json`).
+
+- **Two windows per notch.** A sensor window exactly over the closed notch
+  takes hover, clicks and drags; the panel above it draws the shape and
+  ignores the mouse while closed. While open, the panel lets the pointer
+  through outside the shape (mouse-moved monitors toggle
+  `ignoresMouseEvents`). Don't merge them: a window can't ignore the mouse
+  in part, and a drag from another app only reaches a window that takes it.
+- **Pointer and drag are per source** (`NotchInputSource`), "inside" while
+  either says so — the sensor's exit lands after the panel opens over it.
+- Rules about opening and closing go in `NotchState.handle` with a test in
+  `NotchStateTests`, never in the window code.
+- The Tray's staged files are kept by the launch sweep only because
+  `AppDelegate` adds the Tray's IDs to it — anything else that holds items
+  outside `ShelfManager` must do the same.
+
 ### Input-handling constraints — each was a real regression, don't undo them
 
 - Shake detector is a **`CGEventTap` on `.commonModes`**, not an `NSEvent`

@@ -1,48 +1,5 @@
 import AppKit
 
-/// Where the notch is, as pure geometry so the rules are testable without a
-/// notched display attached.
-enum NotchGeometry {
-    /// Used when macOS reports a top safe-area inset (i.e. there *is* a
-    /// notch) but not the auxiliary areas either side of it. Roughly the
-    /// physical notch width on the 14"/16" MacBook Pro.
-    static let fallbackNotchWidth: CGFloat = 200
-
-    /// The notch's rect in screen coordinates, or nil on a screen without
-    /// one. Derived from the gap between the two menu bar areas macOS
-    /// reports either side of the camera housing.
-    static func notchRect(screenFrame: NSRect, safeAreaTop: CGFloat, leftArea: NSRect?, rightArea: NSRect?) -> NSRect? {
-        guard safeAreaTop > 0 else { return nil }
-
-        let bottom = screenFrame.maxY - safeAreaTop
-
-        if let leftArea, let rightArea, rightArea.minX > leftArea.maxX {
-            return NSRect(x: leftArea.maxX, y: bottom, width: rightArea.minX - leftArea.maxX, height: safeAreaTop)
-        }
-
-        return NSRect(
-            x: screenFrame.midX - (fallbackNotchWidth / 2),
-            y: bottom,
-            width: fallbackNotchWidth,
-            height: safeAreaTop
-        )
-    }
-
-    static func notchRect(for screen: NSScreen) -> NSRect? {
-        notchRect(
-            screenFrame: screen.frame,
-            safeAreaTop: screen.safeAreaInsets.top,
-            leftArea: screen.auxiliaryTopLeftArea,
-            rightArea: screen.auxiliaryTopRightArea
-        )
-    }
-
-    /// The first screen that has a notch, if any.
-    static var notchedScreen: NSScreen? {
-        NSScreen.screens.first { notchRect(for: $0) != nil }
-    }
-}
-
 /// Dropover's "drop to notch": a transparent window sitting exactly over the
 /// notch that turns whatever is dropped on it into a new shelf.
 ///
@@ -86,7 +43,9 @@ final class NotchDropTarget {
     func refresh() {
         teardown()
 
-        guard AppPreferences.dropToNotchEnabled else { return }
+        // The notch app owns the notch; this is the fallback for when it
+        // is switched off.
+        guard AppPreferences.dropToNotchEnabled, !NotchPreferences.isEnabled else { return }
         guard let screen = NotchGeometry.notchedScreen, let notch = NotchGeometry.notchRect(for: screen) else {
             Log.app.info("No notched screen — drop-to-notch target not installed.")
             return

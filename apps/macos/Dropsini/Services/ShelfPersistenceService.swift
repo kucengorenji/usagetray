@@ -30,13 +30,19 @@ final class ShelfPersistenceService {
     private let legacyURL: URL
     private let queue = DispatchQueue(label: "com.mikelrisyad.dropsini.shelf-persistence")
 
-    init(directory: URL? = nil) {
+    /// `itemsFileName` names the single-list file `load()` / `save(_:)`
+    /// use: the pre-2.2 `shelf.json` by default, `tray.json` for the notch's
+    /// Tray, which is one permanent list of its own.
+    init(directory: URL? = nil, itemsFileName: String = "shelf.json") {
         let dir = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Dropsini", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         fileURL = dir.appendingPathComponent("shelves.json")
-        legacyURL = dir.appendingPathComponent("shelf.json")
+        legacyURL = dir.appendingPathComponent(itemsFileName)
     }
+
+    /// Where the notch's Tray keeps its items.
+    static let tray = ShelfPersistenceService(itemsFileName: "tray.json")
 
     // MARK: - Every shelf
 
