@@ -92,7 +92,7 @@ struct NotchSettings: View {
             } header: {
                 Text("Media")
             } footer: {
-                Text("Music and video from any app, with its controls on the Home tab and its cover in the closed notch. While YouTube Music is open in Chrome, Brave or Edge, the notch shows and controls it, even if a YouTube video played more recently.").settingsFooter()
+                Text("Music and video from any app, with its controls on the Home tab and its cover in the closed notch. While the YouTube Music app (installed from Chrome) is open, the notch shows it, playing or paused, and its controls go to YouTube Music, even if a YouTube video played more recently.").settingsFooter()
             }
             .disabled(!isEnabled)
 
@@ -122,30 +122,24 @@ struct NotchSettings: View {
     }
 }
 
-/// What YouTube Music needs that it doesn't have yet, if anything.
+/// YouTube Music's buttons are pressed through Accessibility — the same
+/// permission shake uses. Shown only while it is missing.
 private struct YouTubeMusicStatusRow: View {
     let media: MediaModel
+    @State private var trusted = YouTubeMusicControl.isTrusted
 
     var body: some View {
-        switch media.youtubeMusicStatus {
-        case .ok, .idle:
-            EmptyView()
-        case .notAuthorized:
+        if !trusted {
             LabeledContent {
                 Button("Open Settings") {
-                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
+                    AccessibilityPermission.requestPrompt()
+                    AccessibilityPermission.openSystemSettings()
                 }
             } label: {
-                Text("Allow Dropsini to control your browser")
-                Text("Privacy & Security → Automation").font(.caption).foregroundStyle(.secondary)
+                Text("Allow Accessibility to control YouTube Music")
+                Text("Privacy & Security → Accessibility").font(.caption).foregroundStyle(.secondary)
             }
-        case .javascriptDisabled:
-            LabeledContent {
-                EmptyView()
-            } label: {
-                Text("Turn on JavaScript from Apple Events")
-                Text("In your browser: View → Developer → Allow JavaScript from Apple Events").font(.caption).foregroundStyle(.secondary)
-            }
+            .onAppear { trusted = YouTubeMusicControl.isTrusted }
         }
     }
 }

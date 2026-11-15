@@ -171,14 +171,15 @@ Code: `NotchVisibility.swift`, `NotchCoordinator.observeVisibility()`.
 
 ## Added after v1: YouTube Music first ✅
 
-Asked for after the media chunks. While YouTube Music is open, the notch shows and controls it, and it tells YouTube Music apart from YouTube.
+While the YouTube Music app is open, the notch shows it, playing or paused, and controls it. YouTube Music is told apart from YouTube.
 
-- [x] `MediaSource.classify`: the YouTube Music web app by its Chromium app ID (the same in every Chromium browser) or a desktop app's bundle ID; browser media counts as YouTube while a youtube.com tab is open.
-- [x] `MediaPriority.choose`: an open YouTube Music tab wins over anything else. When the system already reports the same track, the system's report and MediaRemote control are used.
-- [x] `YouTubeMusicBridge`: one Apple Event for every tab URL plus one JavaScript run in the music tab, every 1.5s (10s while blocked). Commands click the player bar's buttons, and seek sets `currentTime`. MediaRemote can't target one of a browser's media sessions (measured, `design.md` §12.4).
-- [x] Settings → Notch → Prefer YouTube Music, with a status row for the missing Automation permission or browser switch. The player labels its source.
-- [x] Tests: `MediaPriorityTests`, `YouTubeMusicTabTests`. The scan AppleScript runs against Chrome up to the JavaScript step.
-- [ ] Check by hand once JavaScript from Apple Events is on: the player follows YouTube Music while a YouTube video plays, and play/pause/next/previous/seek reach YouTube Music and not the video.
+- [x] `MediaSource.classify`: the web app by its Chromium app ID, or a desktop app's bundle ID. Browser media counts as YouTube while a browser window shows a YouTube page.
+- [x] `MediaClients.m` + `dropsini-media-clients.pl`: every MediaRemote client's now playing, so a paused YouTube Music is visible while a YouTube video is the system's active session.
+- [x] `MediaPriority.choose`: an open YouTube Music wins, whatever played last. When the system's active session is YouTube Music, its report (with the cover) and MediaRemote are used.
+- [x] `YouTubeMusicControl`: presses the player's buttons through Accessibility. MediaRemote can't target one of a browser's sessions (measured, `design.md` §12.4). Verified: play/pause toggled YouTube Music twice and left the YouTube tab alone.
+- [x] The first version, JavaScript over Apple Events, was replaced, since it needed a browser switch that is off by default.
+- [x] Tests: `MediaPriorityTests`, `MediaClientsStreamTests`.
+- [ ] Not yet: the cover while YouTube Music isn't the active session (per-client info has none), and seeking it (the scrubber is read-only then). Next/previous use the same buttons but weren't pressed in testing, to avoid changing your track.
 
 ## Still open in v1
 

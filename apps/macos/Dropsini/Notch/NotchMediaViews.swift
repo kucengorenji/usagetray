@@ -121,7 +121,7 @@ private struct NotchScrubber: View {
                     .animation(Motion.snappy, value: dragProgress == nil)
                 }
                 .frame(height: 10)
-                .disabled(duration <= 0)
+                .disabled(duration <= 0 || !media.canSeek)
 
                 if duration > 0 {
                     HStack {
