@@ -1,8 +1,12 @@
 # Dropsini
 
-A native macOS agent app inspired by [Dropover](https://dropoverapp.com/): a floating shelf you can shake your cursor (or press a hotkey) to summon, drop files/text/links/images onto, and drag back out anywhere else — Finder, Mail, Slack, a browser.
+A native macOS app that puts the notch to work, in the spirit of [NotchNook](https://getnotchnook.com/).
+Hover the notch and it peeks; click and it opens into a black panel that grows out of the hardware, with a **Tray** for files and a **Home** tab showing what's playing.
+On a Mac or display without a notch, a small black pill at the top of the screen stands in for it.
 
-No Dock icon, no main window — it lives in the menu bar.
+It began as a [Dropover](https://dropoverapp.com/) clone, and that is still in here: a floating shelf you summon by shaking the cursor mid-drag (or with a hotkey), drop things on, and drag back out anywhere.
+
+No Dock icon, no main window. The notch and the menu bar are the whole app.
 
 ## Requirements
 
@@ -128,6 +132,24 @@ Neither the **hotkey** (⌥Space by default, rebindable in Settings) nor the **m
 
 ## Using it
 
+### The notch
+
+| Action | How |
+|---|---|
+| Peek | Hover the notch. It widens a little |
+| Open | Click it, or swipe two fingers down over it. Settings → Notch can make hovering open it fully |
+| Close | Click anywhere outside it, press **Esc**, swipe two fingers up over its top band, or move away from it |
+| Keep files | Drag anything to the notch. It opens straight to the **Tray**; drop there, or on the closed notch itself. The Tray keeps items until you remove them, across restarts |
+| Use what's in the Tray | Every shelf item action is here: drag out, right-click for Rename / Move to Folder / Share / Convert / Resize / Markup / OCR / Move to a New Shelf, hover ✕ to remove, 🗑 in the header to clear |
+| AirDrop | Drop files on the **AirDrop** zone at the end of the Tray. They go to AirDrop and stay out of the Tray |
+| Media | **Home** shows what any app is playing: cover (click it to open the app), title, artist, a scrubber you can click or drag to seek, previous / play-pause / next. Swipe two fingers left or right over it to skip |
+| At a glance | While something plays, the closed notch shows the cover on the left and bars in its colour on the right. Otherwise, if the Tray has items, it shows how many |
+| Menu | Right-click the notch: Open Notch, Show Shelf, Settings…, Quit |
+
+The notch hides itself while an app is fullscreen on that display, and on the lock screen.
+
+### The shelf
+
 The shelf has two states. It opens **collapsed** — a small square card with a ✕ at the top left, an actions menu (⌄) at the top right, a grab bar between them, your items fanned in the middle, and a pill along the bottom ("5 Documents ›") that **expands** it into the full detail view: every item as a grid (or a list), with whatever's selected called out in the header.
 
 | Action | How |
@@ -154,9 +176,38 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 | Close a shelf | ✕ (also unpins it) |
 | Quit / Settings / manual toggle | Menu bar icon (left-click toggles the default shelf, right-click for the menu) |
 
-Settings (Menu bar icon → Settings…) has five tabs: **General** (Launch at Login, Liquid Glass or classic, the hotkey, where items are staged), **Shelves** (hold-a-key, the menu bar and notch targets, where shelves appear and drops go, copy vs move), **Shake** (on/off, sensitivity, permissions, diagnostics), **Automation** (watched folders, custom actions) and **Excluded Apps**.
+Settings (right-click the notch, or the menu bar icon → Settings…) has six tabs: **General** (Launch at Login, Liquid Glass or classic, the hotkey, where items are staged), **Notch** (on/off, which displays, how it opens, gestures, haptics, hide in fullscreen, media, the menu bar icon), **Shelves** (hold-a-key, the menu bar and notch targets, where shelves appear and drops go, copy vs move), **Shake** (on/off, sensitivity, permissions, diagnostics), **Automation** (watched folders, custom actions) and **Excluded Apps**.
 
 Dropsini is in English and Indonesian. It follows the system language, or pick one for it alone in System Settings → General → Language & Region → Applications.
+
+## What's new in 6.0
+
+**Dropsini lives in the notch now.**
+The notch opens into a Tray for files and a Home tab with a full media player, and shows the cover and a visualizer while closed.
+See [Using it → The notch](#the-notch).
+
+- **Tray**: a permanent place for files, with every shelf action and an AirDrop zone.
+- **Now Playing** from any app (Music, Spotify, a browser, a web app), through MediaRemote. Since macOS 15.4 only Apple-entitled binaries can read it, so it goes through `/usr/bin/perl` and the bundled, built-from-source [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) (BSD 3-Clause).
+- **Every display**: a virtual notch where there is no real one. Settings → Notch picks notched displays, the main display, or all of them.
+- **Gestures and haptics**: swipe down to open, up to close, left and right to skip.
+- **Out of the way**: hidden for fullscreen apps and the lock screen. The menu bar icon can be hidden too.
+- Under the hood: macOS 14+, Swift 6 with main-actor default isolation.
+
+The roadmap and every decision behind it are in [`docs/roadmap/`](docs/roadmap/v1-notch.md).
+
+## Feature parity with NotchNook
+
+| NotchNook | Dropsini 6.0 |
+|---|---|
+| Notch that expands on hover / click | ✅ peek on hover, open on click (or hover, in Settings) |
+| File tray | ✅ the Tray, plus every shelf action |
+| AirDrop drop zone | ✅ |
+| Now Playing with controls and artwork | ✅ any app, with seek and accent colour from the cover |
+| Live activity in the closed notch | ✅ cover and visualizer, Tray count |
+| Non-notch Macs and external displays | ✅ virtual notch, per-display choice |
+| Gestures, haptics | ✅ |
+| Calendar, Mirror (camera), battery and volume / brightness HUDs | Planned for v2 ([`docs/roadmap/v2.md`](docs/roadmap/v2.md)) |
+| Shake-to-summon floating shelves | Dropsini only |
 
 ## What's new in 5.0
 
@@ -581,4 +632,7 @@ Dropsini/
 
 - Changing the staging directory in Settings takes effect after a restart; it doesn't migrate already-staged files for shelves that are currently open.
 - Dragging *one* item out of the expanded shelf drags only that item, even when several are selected — the whole-shelf stack is the only multi-item drag.
-- The notch drop target only exists on a display that actually has a notch — there's no top-edge fallback for external monitors.
+- Now Playing depends on a private framework reached through `/usr/bin/perl`. If a macOS update closes that route, Home shows "Nothing playing" and everything else keeps working.
+- The visualizer moves while something plays, but it doesn't follow the audio: following it would need an audio capture permission.
+- Dragging between the Tray and a shelf copies the item; it doesn't move it.
+- Quick Look (Space) and arrow-key selection aren't wired up in the Tray yet.

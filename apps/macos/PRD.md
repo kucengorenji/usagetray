@@ -1,22 +1,32 @@
 # PRD — Dropsini
 
-**Status:** draft 1 · 2026-08-29 · branch `feature/foundation`
-**Companion docs:** `design.md` (how it's built and why), `docs/roadmap/` (what's next)
+**Status:** draft 2 · 2026-11-15 (6.0, the notch) · branch `feature/foundation`
+**Companion docs:** `design.md` (how it's built and why), `docs/roadmap/` (what's next, and every 6.0 decision with its reason)
 
 ---
 
 ## 1. What this is
 
-A menu-bar-only macOS app that reimplements [Dropover](https://dropoverapp.com)'s
-shelf: a floating card you summon mid-drag, drop things onto, and drag back
-out somewhere else. It exists to remove the "open two Finder windows and line
-them up" step from moving files between places.
+**Since 6.0:** a macOS app that lives in the notch, in the spirit of
+[NotchNook](https://getnotchnook.com/). The notch opens into a **Tray** for
+files and a **Home** tab with the media player, and shows live content
+(what's playing, how full the Tray is) while closed. Displays without a
+notch get a virtual one. The product decisions for this are D1–D20 in
+`docs/roadmap/v1-notch.md`, which supersede this document where they
+disagree. v2 (Calendar, Mirror, battery, HUDs) is in `docs/roadmap/v2.md`.
 
-**Goal:** clone Dropover's *core interaction* as closely as we can, natively,
-on macOS 14+.
+The Dropover shelf this document was written for is still part of the app,
+as an optional mode: a floating card you summon mid-drag, drop things onto,
+and drag back out somewhere else. Everything from §2 on describes that
+shelf, and still holds for it.
 
-**Explicitly not the goal:** clone Dropover the *product*. No cloud, no
-accounts, no network, no distribution.
+**Goal:** make the notch the most useful square centimetre of the screen
+(files, media, at a glance), natively, on macOS 14+, and keep the shelf for
+work that needs a surface of its own.
+
+**Explicitly not the goal:** a product. No cloud, no accounts, no network,
+no App Store. Direct distribution only, which is what lets Now Playing use
+a private framework (D4).
 
 ## 2. Why this document exists
 

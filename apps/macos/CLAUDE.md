@@ -4,11 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A menu-bar-only macOS agent app (no Dock icon, no main window) that reimplements
-[Dropover](https://dropoverapp.com/)'s shelf: a floating card you summon mid-drag
-(cursor shake or ⌥Space), drop files/text/links/images onto, and drag back out
-into another app. macOS 14+, SwiftUI for the shelf's contents, AppKit for
-everything that has to float above other apps.
+A macOS agent app (no Dock icon, no main window) that lives in the notch, in the
+spirit of NotchNook: the notch opens into a Tray for files and a Home tab with a
+media player (6.0, `Dropsini/Notch/`, `Dropsini/Media/`). It grew out of a
+reimplementation of [Dropover](https://dropoverapp.com/)'s shelf — a floating
+card you summon mid-drag (cursor shake or ⌥Space), drop things onto, and drag
+back out — which is still here as an optional mode. macOS 14+, SwiftUI for
+content, AppKit for everything that has to float above other apps.
 
 Three docs carry the context, keep them in sync when the relevant thing changes:
 - `README.md` — how to build/run, the permissions story, feature parity vs Dropover.

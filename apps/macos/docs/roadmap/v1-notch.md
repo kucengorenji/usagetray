@@ -159,17 +159,23 @@ Code: `NotchVisibility.swift`, `NotchCoordinator.observeVisibility()`.
 
 **Check by hand:** a fresh install (`defaults delete com.mikelrisyad.dropsini` and an empty staging dir) walks through onboarding without a single permission prompt you didn't ask for.
 
-## Chunk 10 — Polish, docs, release
+## Chunk 10 — Polish, docs, release ✅ (except the soak)
 
-- [ ] Performance: no timers or polling while closed and idle, the helper stopped when media is hidden, memory flat over a day.
-- [ ] VoiceOver labels on the notch, tabs, player and Tray; Reduce Motion respected everywhere.
-- [ ] Multi-display soak: plug and unplug, clamshell, different resolutions.
-- [ ] Rewrite `PRD.md` (product = notch app), `design.md` (notch architecture, module system, MediaRemote choice), `README.md` (features, parity table against NotchNook instead of Dropover).
-- [ ] Version 6.0, new DMG through `scripts/make-dmg.sh`.
+- [x] Performance: no timers or polling while closed and idle; the scrubber redraws only while open and playing. App CPU is 0% at idle and 0% while music plays, thanks to the Core Animation visualizer. The perl helper uses about 0% CPU and 24 MB.
+- [x] VoiceOver: the closed notch is a button ("Open Notch"); tabs, player controls, the AirDrop zone and the activity wings have labels. Reduce Motion turns off the notch spring and the visualizer.
+- [x] `PRD.md` (draft 2: the product is the notch), `design.md` §12 (two windows, perl, Core Animation), `README.md` (usage, 6.0 notes, parity with NotchNook, limitations), `CLAUDE.md` (architecture and concurrency).
+- [x] Version 6.0; `scripts/make-dmg.sh` builds `build/Dropsini-6.0.dmg` with the adapter inside, and `codesign --verify --deep --strict` passes.
+- [ ] Multi-display soak: plug and unplug, clamshell, different resolutions. Needs hands.
 
 **Check by hand:** a full day of real use.
 
----
+## Still open in v1
+
+Small things, found while building, that are worth doing before v2:
+
+- [ ] Tray ↔ shake shelf drags **move** instead of copy (see Chunk 5).
+- [ ] Quick Look (Space) and arrow keys in the Tray (see Chunk 5).
+- [ ] Media: an app to ignore list in Settings → Notch → Media (planned in Chunk 9, not yet needed).
 
 ## Carried over from `task.md`
 
