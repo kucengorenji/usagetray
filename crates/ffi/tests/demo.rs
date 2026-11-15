@@ -4,7 +4,10 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use usagetray_ffi::{CoreConfig, CoreObserver, CoreState, CostMode, UsageCore};
+use usagetray_ffi::{
+    format_cost, format_tokens, refresh_choices, CoreConfig, CoreObserver, CoreState, CostMode,
+    UsageCore,
+};
 
 struct Observer(Mutex<Sender<CoreState>>);
 
@@ -86,4 +89,22 @@ fn dropping_the_core_inside_a_callback_does_not_panic() {
     *observer.0.lock().unwrap() = Some(core);
     rx.recv_timeout(Duration::from_secs(5))
         .expect("callback ran");
+}
+
+#[test]
+fn formatting_matches_the_other_apps() {
+    assert_eq!(format_tokens(12_345), "12k");
+    assert_eq!(format_tokens(3_400_000), "3.4M");
+    assert_eq!(format_cost(1.234, CostMode::Usd), "$1.23");
+    assert_eq!(format_cost(20_350.4, CostMode::Idr), "Rp20.350");
+    assert_eq!(format_cost(1.0, CostMode::Tokens), "");
+    let choices = refresh_choices();
+    assert!(!choices.is_empty());
+    assert!(choices.windows(2).all(|w| w[0] < w[1]));
+}
+
+#[test]
+fn idr_rate_is_positive() {
+    let (core, _rx) = demo();
+    assert!(core.idr_rate() > 0.0);
 }

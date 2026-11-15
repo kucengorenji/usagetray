@@ -1,6 +1,6 @@
-name: Dropsini
+name: UsageTray
 options:
-  bundleIdPrefix: com.mikelrisyad
+  bundleIdPrefix: dev.kucengorenji
   deploymentTarget:
     macOS: "14.0"
   createIntermediateGroups: true
@@ -16,8 +16,11 @@ configFiles:
 
 settings:
   base:
-    MARKETING_VERSION: "6.0"
-    CURRENT_PROJECT_VERSION: "23"
+    # The workspace's version (Cargo.toml); build.sh refuses to build when
+    # the two differ. 1.0.0 is the first release as UsageTray; Dropsini
+    # ended at 6.0 (build 23).
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "24"
     SWIFT_VERSION: "6.0"
     # An app is UI code first: everything is main-actor isolated unless it
     # says otherwise (`nonisolated`, an actor, `@concurrent`), and nonisolated
@@ -53,17 +56,17 @@ packages:
     path: ../../crates/ffi/swift
 
 targets:
-  Dropsini:
+  UsageTray:
     type: application
     platform: macOS
     deploymentTarget: "14.0"
     sources:
-      - path: Dropsini
+      - path: UsageTray
         excludes:
           - "Info.plist"
-          - "Dropsini.entitlements"
+          - "UsageTray.entitlements"
           - "MediaHelper/**"
-      - path: Dropsini/MediaHelper/dropsini-media-clients.pl
+      - path: UsageTray/MediaHelper/usagetray-media-clients.pl
         buildPhase: resources
       # Run by /usr/bin/perl, which is entitled to MediaRemoteAdapter's
       # framework below; the licence ships with it.
@@ -77,14 +80,14 @@ targets:
       - target: MediaRemoteAdapter
         embed: true
         link: false
-      - target: DropsiniMediaClients
+      - target: UsageTrayMediaClients
         embed: true
         link: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.mikelrisyad.dropsini
-        INFOPLIST_FILE: Dropsini/Info.plist
-        CODE_SIGN_ENTITLEMENTS: Dropsini/Dropsini.entitlements
+        PRODUCT_BUNDLE_IDENTIFIER: dev.kucengorenji.usagetray
+        INFOPLIST_FILE: UsageTray/Info.plist
+        CODE_SIGN_ENTITLEMENTS: UsageTray/UsageTray.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_HARDENED_RUNTIME: NO
         MACOSX_DEPLOYMENT_TARGET: "14.0"
@@ -116,7 +119,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: MediaRemoteAdapter
-        PRODUCT_BUNDLE_IDENTIFIER: com.mikelrisyad.dropsini.MediaRemoteAdapter
+        PRODUCT_BUNDLE_IDENTIFIER: dev.kucengorenji.usagetray.MediaRemoteAdapter
         GENERATE_INFOPLIST_FILE: YES
         CLANG_ENABLE_OBJC_ARC: YES
         # The script calls into the framework by symbol name.
@@ -130,40 +133,40 @@ targets:
         SWIFT_VERSION: "6.0"
 
   # Every MediaRemote client's now playing, not just the active one; run in
-  # /usr/bin/perl by dropsini-media-clients.pl (design.md §12.4).
-  DropsiniMediaClients:
+  # /usr/bin/perl by usagetray-media-clients.pl (design.md §12.4).
+  UsageTrayMediaClients:
     type: framework
     platform: macOS
     deploymentTarget: "14.0"
     sources:
-      - path: Dropsini/MediaHelper/MediaClients.m
+      - path: UsageTray/MediaHelper/MediaClients.m
     settings:
       base:
-        PRODUCT_NAME: DropsiniMediaClients
-        PRODUCT_BUNDLE_IDENTIFIER: com.mikelrisyad.dropsini.MediaClients
+        PRODUCT_NAME: UsageTrayMediaClients
+        PRODUCT_BUNDLE_IDENTIFIER: dev.kucengorenji.usagetray.MediaClients
         GENERATE_INFOPLIST_FILE: YES
         CLANG_ENABLE_OBJC_ARC: YES
         GCC_SYMBOLS_PRIVATE_EXTERN: NO
         DEFINES_MODULE: NO
         SKIP_INSTALL: YES
 
-  DropsiniTests:
+  UsageTrayTests:
     type: bundle.unit-test
     platform: macOS
     deploymentTarget: "14.0"
     sources:
-      - path: DropsiniTests
+      - path: UsageTrayTests
         excludes:
           - "Traces"
       # Recordings of real gestures, replayed by the corpus tests. Data, not
       # code — see design.md §10.3 for why synthetic input wasn't enough.
-      - path: DropsiniTests/Traces
+      - path: UsageTrayTests/Traces
         buildPhase: resources
     dependencies:
-      - target: Dropsini
+      - target: UsageTray
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.mikelrisyad.dropsini.tests
+        PRODUCT_BUNDLE_IDENTIFIER: dev.kucengorenji.usagetray.tests
         # XCTestCase's own members are nonisolated, so a main-actor default
         # can't override them. Test classes that touch app types say
         # @MainActor themselves.
@@ -171,13 +174,13 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
 
 schemes:
-  Dropsini:
+  UsageTray:
     build:
       targets:
-        Dropsini: all
-        DropsiniTests: [test]
+        UsageTray: all
+        UsageTrayTests: [test]
     test:
       targets:
-        - DropsiniTests
+        - UsageTrayTests
     run:
       config: Debug

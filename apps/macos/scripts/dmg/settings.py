@@ -1,4 +1,4 @@
-# dmgbuild settings for Dropsini's disk image — used by scripts/make-dmg.sh.
+# dmgbuild settings for UsageTray's disk image — used by scripts/make-dmg.sh.
 #
 # dmgbuild writes the window layout (.DS_Store) itself, so no Finder
 # scripting — and no Automation permission — is needed to build a DMG that
@@ -11,7 +11,7 @@ background_dir = defines["background_dir"]  # noqa: F821
 files = [app]
 symlinks = {"Applications": "/Applications"}
 
-volume_name = defines.get("volume_name", "Dropsini")  # noqa: F821
+volume_name = defines.get("volume_name", "UsageTray")  # noqa: F821
 icon = os.path.join(app, "Contents", "Resources", "AppIcon.icns")
 format = "UDZO"
 compression_level = 9

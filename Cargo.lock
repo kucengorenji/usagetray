@@ -3050,7 +3050,7 @@ dependencies = [
 
 [[package]]
 name = "usagetray-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3069,7 +3069,7 @@ dependencies = [
 
 [[package]]
 name = "usagetray-ffi"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3081,7 +3081,7 @@ dependencies = [
 
 [[package]]
 name = "usagetray-macos"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "objc2",
@@ -3093,7 +3093,7 @@ dependencies = [
 
 [[package]]
 name = "usagetray-tui"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3106,7 +3106,7 @@ dependencies = [
 
 [[package]]
 name = "usagetray-windows"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "embed-resource",
@@ -3649,7 +3649,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "yoke"

@@ -1,4 +1,4 @@
-// Renders the background of Dropsini's disk-image window: a title, the
+// Renders the background of UsageTray's disk-image window: a title, the
 // instruction, and an arrow from where the app sits to where Applications
 // sits — so opening the DMG says what to do without reading anything else.
 //
@@ -68,9 +68,9 @@ func render(scale: CGFloat) -> Data {
     let glow = NSGradient(colors: [color(0xFF7A2F, 0.22), color(0xFF7A2F, 0)])!
     glow.draw(fromCenter: CGPoint(x: width / 2, y: 30), radius: 0, toCenter: CGPoint(x: width / 2, y: 30), radius: 300, options: [])
 
-    draw("Dropsini", font: roundedFont(size: 28, weight: .bold), color: .white, centerX: width / 2, top: 34)
+    draw("UsageTray", font: roundedFont(size: 28, weight: .bold), color: .white, centerX: width / 2, top: 34)
     draw(
-        "Drag Dropsini onto Applications to install it",
+        "Drag UsageTray onto Applications to install it",
         font: .systemFont(ofSize: 13, weight: .medium),
         color: color(0xFFFFFF, 0.62),
         centerX: width / 2, top: 76

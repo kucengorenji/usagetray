@@ -2,7 +2,9 @@
 # Build and install UsageTray from this clone.
 #
 #   ./install.sh               terminal app (`usagetray`) into ~/.local/bin
-#   ./install.sh --app         also the macOS menu bar app into /Applications
+#   ./install.sh --app         also the macOS notch app into /Applications
+#                              (needs Xcode and XcodeGen as well as Rust)
+#   ./install.sh --legacy-app  the old Rust menu bar app instead, as a fallback
 #   ./install.sh --uninstall   remove both (keeps your data; add --purge to delete it)
 #
 # Options: --bin-dir DIR (or USAGETRAY_BIN_DIR). Update with: git pull && ./install.sh
@@ -12,6 +14,7 @@ set -eu
 cd "$(dirname "$0")"
 BIN_DIR="${USAGETRAY_BIN_DIR:-$HOME/.local/bin}"
 WANT_APP=0
+WANT_LEGACY_APP=0
 UNINSTALL=0
 PURGE=0
 
@@ -21,10 +24,11 @@ err() { printf 'install: %s\n' "$*" >&2; exit 1; }
 while [ $# -gt 0 ]; do
     case "$1" in
         --app) WANT_APP=1 ;;
+        --legacy-app) WANT_LEGACY_APP=1 ;;
         --bin-dir) [ $# -ge 2 ] || err "--bin-dir needs a value"; BIN_DIR="$2"; shift ;;
         --uninstall) UNINSTALL=1 ;;
         --purge) PURGE=1 ;;
-        -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
         *) err "unknown option $1" ;;
     esac
     shift
@@ -59,7 +63,16 @@ if [ "$UNINSTALL" = 1 ]; then
     exit 0
 fi
 
-[ "$WANT_APP" = 0 ] || [ "$OS" = Darwin ] || err "--app is only available on macOS"
+if [ "$WANT_APP" = 1 ] || [ "$WANT_LEGACY_APP" = 1 ]; then
+    [ "$OS" = Darwin ] || err "--app is only available on macOS"
+fi
+[ "$WANT_APP" = 0 ] || [ "$WANT_LEGACY_APP" = 0 ] || err "choose --app or --legacy-app, not both"
+if [ "$WANT_APP" = 1 ]; then
+    if ! xcode-select -p >/dev/null 2>&1 || ! command -v xcodebuild >/dev/null 2>&1; then
+        err "--app needs Xcode (from the App Store), then: sudo xcode-select -s /Applications/Xcode.app"
+    fi
+    command -v xcodegen >/dev/null 2>&1 || err "--app needs XcodeGen. Install it with: brew install xcodegen"
+fi
 command -v cargo >/dev/null 2>&1 || err "needs Rust. Install it with: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
 
 say "Building usagetray (release)..."
@@ -71,15 +84,35 @@ chmod 755 "$BIN_DIR/.usagetray.new"
 mv -f "$BIN_DIR/.usagetray.new" "$BIN_DIR/usagetray"
 say "Installed $("$BIN_DIR/usagetray" --version) to $BIN_DIR/usagetray"
 
-if [ "$WANT_APP" = 1 ]; then
-    say "Building UsageTray.app..."
-    cargo xtask bundle-macos --out dist >/dev/null
+install_bundle() {
     mkdir -p "$APP_DIR"
     quit_app
     rm -rf "$APP_DIR/UsageTray.app"
-    ditto dist/UsageTray.app "$APP_DIR/UsageTray.app"
+    ditto "$1" "$APP_DIR/UsageTray.app"
     say "Installed UsageTray.app to $APP_DIR"
     open "$APP_DIR/UsageTray.app"
+}
+
+if [ "$WANT_APP" = 1 ]; then
+    say "Building UsageTray.app (the notch app)..."
+    (cd apps/macos && xcodegen generate --quiet && ./build.sh >/dev/null) \
+        || err "building the app failed; run apps/macos/build.sh to see why"
+    # Dropsini became this app: it has to be closed for its shelves, Tray and
+    # settings to move over on the first launch.
+    if osascript -e 'application id "com.mikelrisyad.dropsini" is running' 2>/dev/null | grep -q true; then
+        osascript -e 'tell application id "com.mikelrisyad.dropsini" to quit' >/dev/null 2>&1 || true
+        sleep 1
+        say "Quit Dropsini; UsageTray takes over its shelves, Tray and settings."
+    fi
+    install_bundle apps/macos/build/UsageTray.app
+    say "Grant Accessibility and Input Monitoring again if you use the shake gesture:"
+    say "the new app is a different app to macOS."
+fi
+
+if [ "$WANT_LEGACY_APP" = 1 ]; then
+    say "Building the legacy UsageTray.app (menu bar)..."
+    cargo xtask bundle-macos --out dist >/dev/null
+    install_bundle dist/UsageTray.app
 fi
 
 case ":$PATH:" in
