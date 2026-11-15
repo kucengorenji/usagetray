@@ -21,6 +21,13 @@ struct NotchPlayerView: View {
                         MarqueeText(text: artist, font: .system(size: 12), maxWidth: 200)
                             .foregroundStyle(.white.opacity(0.55))
                     }
+                    if let sourceName = media.sourceName {
+                        Text(verbatim: sourceName)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(media.accent.opacity(0.9))
+                            .lineLimit(1)
+                            .accessibilityLabel(Text("Playing in \(sourceName)"))
+                    }
                 }
 
                 NotchScrubber(media: media, nowPlaying: nowPlaying)

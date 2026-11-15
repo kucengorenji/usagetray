@@ -41,7 +41,9 @@ final class NotchCoordinator {
                 DispatchQueue.main.async { self?.activityChanged() }
             }
         media.onLiveChange = { [weak self] _ in self?.activityChanged() }
-        if NotchPreferences.mediaEnabled {
+        // Not in the test host: it is this app, and media would start a
+        // helper process and ask to control the browser mid-test.
+        if NotchPreferences.mediaEnabled, !Self.isUnderTest {
             media.start()
         }
         rebuild()
@@ -91,6 +93,10 @@ final class NotchCoordinator {
         for controller in controllers {
             controller.model.behaviour = behaviour
         }
+    }
+
+    static var isUnderTest: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     }
 
     func applyMediaEnabled() {

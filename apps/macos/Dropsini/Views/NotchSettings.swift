@@ -19,6 +19,7 @@ struct NotchSettings: View {
     @State private var hapticsEnabled = NotchPreferences.behaviour.hapticsEnabled
     @State private var hidesInFullscreen = NotchPreferences.hidesInFullscreen
     @State private var mediaEnabled = NotchPreferences.mediaEnabled
+    @State private var prefersYouTubeMusic = NotchPreferences.prefersYouTubeMusic
     @State private var showsMenuBarIcon = NotchPreferences.showsMenuBarIcon
 
     private var app: AppDelegate? {
@@ -79,10 +80,19 @@ struct NotchSettings: View {
                         NotchPreferences.mediaEnabled = newValue
                         app?.notch.applyMediaEnabled()
                     }
+                Toggle("Prefer YouTube Music", isOn: $prefersYouTubeMusic)
+                    .disabled(!mediaEnabled)
+                    .onChange(of: prefersYouTubeMusic) { _, newValue in
+                        NotchPreferences.prefersYouTubeMusic = newValue
+                        app?.notch.media.applyYouTubeMusicPreference()
+                    }
+                if prefersYouTubeMusic, let media = app?.notch.media {
+                    YouTubeMusicStatusRow(media: media)
+                }
             } header: {
                 Text("Media")
             } footer: {
-                Text("Music and video from any app, with its controls on the Home tab and its cover in the closed notch.").settingsFooter()
+                Text("Music and video from any app, with its controls on the Home tab and its cover in the closed notch. While YouTube Music is open in Chrome, Brave or Edge, the notch shows and controls it, even if a YouTube video played more recently.").settingsFooter()
             }
             .disabled(!isEnabled)
 
@@ -109,5 +119,33 @@ struct NotchSettings: View {
             hapticsEnabled: hapticsEnabled
         )
         app?.notch.applyBehaviour()
+    }
+}
+
+/// What YouTube Music needs that it doesn't have yet, if anything.
+private struct YouTubeMusicStatusRow: View {
+    let media: MediaModel
+
+    var body: some View {
+        switch media.youtubeMusicStatus {
+        case .ok, .idle:
+            EmptyView()
+        case .notAuthorized:
+            LabeledContent {
+                Button("Open Settings") {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
+                }
+            } label: {
+                Text("Allow Dropsini to control your browser")
+                Text("Privacy & Security → Automation").font(.caption).foregroundStyle(.secondary)
+            }
+        case .javascriptDisabled:
+            LabeledContent {
+                EmptyView()
+            } label: {
+                Text("Turn on JavaScript from Apple Events")
+                Text("In your browser: View → Developer → Allow JavaScript from Apple Events").font(.caption).foregroundStyle(.secondary)
+            }
+        }
     }
 }

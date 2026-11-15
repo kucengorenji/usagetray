@@ -7,6 +7,11 @@ import SwiftUI
 @Observable
 final class MediaModel {
     private(set) var nowPlaying: NowPlaying?
+    /// YouTube Music, YouTube, or the app by name — what the player says it
+    /// is playing in.
+    private(set) var source: MediaSource?
+    /// Whether the YouTube Music bridge works, for Settings to explain.
+    private(set) var youtubeMusicStatus: YouTubeMusicBridgeStatus = .idle
     private(set) var artwork: NSImage?
     private(set) var accent: Color = .white
     private(set) var appIcon: NSImage?
@@ -17,7 +22,11 @@ final class MediaModel {
     /// Called when `isLive` changes.
     @ObservationIgnored var onLiveChange: ((Bool) -> Void)?
 
-    @ObservationIgnored private let source: NowPlayingSource?
+    @ObservationIgnored private let system: NowPlayingSource?
+    @ObservationIgnored private let youtubeMusic: YouTubeMusicBridge?
+    @ObservationIgnored private var systemNowPlaying: NowPlaying?
+    @ObservationIgnored private var youtubeMusicScan = YouTubeMusicScan(status: .idle)
+    @ObservationIgnored private var controller: MediaPriority.Controller = .system
     @ObservationIgnored private var lastArtwork: Data?
     @ObservationIgnored private var lastApp: String?
     @ObservationIgnored private var pauseLinger: DispatchWorkItem?
@@ -25,20 +34,67 @@ final class MediaModel {
     /// How long the wings stay after a pause.
     static let pauseLingerDelay: TimeInterval = 4
 
-    init(source: NowPlayingSource? = MediaRemoteAdapterSource()) {
-        self.source = source
-        source?.onChange = { [weak self] nowPlaying in self?.update(nowPlaying) }
+    init(source: NowPlayingSource? = MediaRemoteAdapterSource(), youtubeMusic: YouTubeMusicBridge? = YouTubeMusicBridge()) {
+        system = source
+        self.youtubeMusic = youtubeMusic
+        source?.onChange = { [weak self] nowPlaying in
+            self?.systemNowPlaying = nowPlaying
+            self?.recompute()
+        }
+        youtubeMusic?.onChange = { [weak self] scan in
+            self?.youtubeMusicScan = scan
+            self?.youtubeMusicStatus = scan.status
+            self?.recompute()
+        }
         if source == nil {
             Log.media.warning("No Now Playing helper in this build; media is off.")
         }
     }
 
     func start() {
-        source?.start()
+        system?.start()
+        applyYouTubeMusicPreference()
     }
 
     func stop() {
-        source?.stop()
+        system?.stop()
+        youtubeMusic?.stop()
+    }
+
+    /// Settings → Notch → Prefer YouTube Music.
+    func applyYouTubeMusicPreference() {
+        if NotchPreferences.prefersYouTubeMusic {
+            youtubeMusic?.start()
+        } else {
+            youtubeMusic?.stop()
+        }
+    }
+
+    /// What is shown, and who is controlled: `MediaPriority` decides.
+    private func recompute() {
+        let choice = MediaPriority.choose(
+            system: systemNowPlaying,
+            youtubeMusicTab: youtubeMusicScan.tab,
+            prefersYouTubeMusic: NotchPreferences.prefersYouTubeMusic,
+            hasYouTubeTab: youtubeMusicScan.hasYouTubeTab
+        )
+        controller = choice.controller
+        if source != choice.source {
+            source = choice.source
+        }
+        update(choice.nowPlaying)
+    }
+
+    /// The name shown under the artist.
+    var sourceName: String? {
+        switch source {
+        case .youtubeMusic: "YouTube Music"
+        case .youtube: "YouTube"
+        case let .app(bundleIdentifier):
+            NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier)
+                .map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") }
+        case nil: nil
+        }
     }
 
     // MARK: - Commands
@@ -60,7 +116,10 @@ final class MediaModel {
     }
 
     private func perform(_ command: MediaCommand) {
-        source?.perform(command)
+        switch controller {
+        case .system: system?.perform(command)
+        case .youtubeMusicTab: youtubeMusic?.perform(command)
+        }
     }
 
     /// Brings the app that is playing to the front.
