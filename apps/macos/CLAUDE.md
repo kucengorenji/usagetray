@@ -199,7 +199,12 @@ unless it says otherwise. The test target is nonisolated by default and each
 
 ## Conventions
 
-- Surgical diffs, one commit per task, work on `feature/foundation` (not `main`).
+- This app lives in `apps/macos/` of the UsageTray workspace and is being
+  merged with UsageTray's macOS app — `../../docs/merge-plan.md` is the plan,
+  and its "UI direction" overrides D6, D10 and D19 in `docs/roadmap/v1-notch.md`.
+  Run every command here from `apps/macos/`.
+- Surgical diffs, one commit per task, on a branch off the workspace's `main`,
+  one PR per merge stage.
 - Definition of done: `./build.sh` succeeds + tests green + surgical diff.
 - SwiftLint/SwiftFormat configs are deliberately light and match the existing
   hand-written style (`--self remove`, no trailing commas, short math names

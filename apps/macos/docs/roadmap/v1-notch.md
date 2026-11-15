@@ -12,6 +12,8 @@ The shake-summoned floating shelf stays as an optional mode, because NotchNook h
 
 ## Decisions (settled, don't re-open)
 
+D6, D10 and D19 are superseded by "UI direction" in the UsageTray workspace's `docs/merge-plan.md` (Liquid Glass with a Classic option, a tab pill under the panel, a size per tab).
+
 | # | Decision |
 |---|---|
 | D1 | Notch is the primary surface. Shelf engine (items, actions, persistence) is reused as the Tray. Shake shelf stays, can be switched off. |

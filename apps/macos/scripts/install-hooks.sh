@@ -3,12 +3,14 @@
 # with the project instead of living only on one machine.
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$REPO_ROOT"
+APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$APP_DIR"
+HOOKS_DIR="$(git rev-parse --git-path hooks)"
 
 chmod +x scripts/pre-commit
-ln -sf ../../scripts/pre-commit .git/hooks/pre-commit
+mkdir -p "$HOOKS_DIR"
+ln -sf "$APP_DIR/scripts/pre-commit" "$HOOKS_DIR/pre-commit"
 
-echo "✅ pre-commit hook installed → scripts/pre-commit"
-echo "   Every commit now runs SwiftFormat, SwiftLint, the build and the tests."
+echo "✅ pre-commit hook installed → apps/macos/scripts/pre-commit"
+echo "   Every commit that touches apps/macos now runs SwiftFormat, SwiftLint, the build and the tests."
 echo "   Bypass a single commit with: git commit --no-verify"
