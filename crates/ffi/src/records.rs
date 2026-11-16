@@ -254,13 +254,10 @@ impl From<&s::AccountDto> for Account {
             live: v.live,
             instances: v.instances.iter().map(Instance::from).collect(),
             windows: v.windows.iter().map(LimitWindow::from).collect(),
-            extras: v
-                .extras
-                .iter()
-                .map(|e| Extra {
-                    label: e.label.clone(),
-                    detail: e.detail.clone(),
-                })
+            // Reset grants arrive one per deadline; Swift shows one line per kind.
+            extras: usagetray_core::fmt::extra_lines(v, chrono::Utc::now())
+                .into_iter()
+                .map(|(label, detail)| Extra { label, detail })
                 .collect(),
             note: v.note.clone(),
             hint: v.hint.clone(),

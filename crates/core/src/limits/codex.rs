@@ -3,7 +3,7 @@
 use chrono::{DateTime, Duration, Utc};
 use serde_json::Value;
 
-use crate::model::{Extra, Identity, LimitWindow, Provider, Reading, WindowKind};
+use crate::model::{Extra, Identity, LimitWindow, Provider, Reading, ResetGrant, WindowKind};
 use crate::util::{num, parse_time, str_of, title_case, window_label};
 
 pub enum CodexOutcome {
@@ -172,16 +172,60 @@ pub fn parse_app_server(
             add_snapshot(&mut reading, s, plan.as_deref(), Some(&name));
         }
     }
-    if let Some(n) = snapshot_root
-        .and_then(|r| r.get("rateLimitResetCredits"))
-        .and_then(|c| num(c, "availableCount"))
-        .filter(|n| *n > 0.0)
-    {
-        reading
-            .extras
-            .push(Extra::new("Banked resets", format!("{n:.0}")));
+    if let Some(credits) = snapshot_root.and_then(|r| r.get("rateLimitResetCredits")) {
+        reading.extras.extend(reset_credits(credits));
     }
     CodexOutcome::Reading(reading)
+}
+
+/// Banked resets, one per credit so each keeps its own expiry. The list may be shorter
+/// than the count; the rest are kept as one grant without a deadline rather than invented.
+fn reset_credits(summary: &Value) -> Vec<Extra> {
+    let count = num(summary, "availableCount")
+        .filter(|n| n.is_finite() && *n > 0.0)
+        .map(|n| n as u64)
+        .unwrap_or(0);
+    let grant = |n: u64, expires_at, no_expiry| {
+        let mut e = Extra::new("Banked resets", n.to_string());
+        e.reset = Some(ResetGrant {
+            count: n,
+            starts_at: None,
+            expires_at,
+            no_expiry,
+            paused: false,
+            usable_now: true,
+        });
+        e
+    };
+    let mut extras = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let credits = summary.get("credits").and_then(Value::as_array);
+    for credit in credits.into_iter().flatten() {
+        if extras.len() as u64 >= count {
+            break;
+        }
+        if str_of(credit, "status").as_deref() != Some("available") {
+            continue;
+        }
+        let Some(id) = str_of(credit, "id") else {
+            continue;
+        };
+        if !seen.insert(id) {
+            continue;
+        }
+        let expires = credit.get("expiresAt");
+        extras.push(grant(
+            1,
+            expires.and_then(parse_time),
+            // `null` says it never expires; a missing field says nothing.
+            expires == Some(&Value::Null),
+        ));
+    }
+    let unknown = count.saturating_sub(extras.len() as u64);
+    if unknown > 0 {
+        extras.push(grant(unknown, None, false));
+    }
+    extras
 }
 
 fn add_snapshot(reading: &mut Reading, s: &Value, plan: Option<&str>, suffix: Option<&str>) {
@@ -261,7 +305,38 @@ mod tests {
         assert_eq!(r.windows[1].used_percent, 47.0);
         assert_eq!(r.windows[2].used_percent, 20.0);
         assert!(r.extras.contains(&Extra::new("Credits", "12.5")));
-        assert!(r.extras.contains(&Extra::new("Banked resets", "2")));
+        let banked: Vec<_> = r
+            .extras
+            .iter()
+            .filter(|e| e.label == "Banked resets")
+            .collect();
+        assert_eq!(banked.len(), 1);
+        assert_eq!(banked[0].reset.as_ref().map(|g| g.count), Some(2));
+    }
+
+    #[test]
+    fn banked_resets_keep_each_expiry() {
+        let first = Utc::now() + Duration::days(3);
+        let summary = serde_json::json!({"availableCount": 3, "credits": [
+            {"id":"one","status":"available","expiresAt":first.timestamp()},
+            {"id":"one","status":"available","expiresAt":first.timestamp()},
+            {"id":"two","status":"available","expiresAt":null},
+            {"id":"spent","status":"redeemed","expiresAt":123}
+        ]});
+        let extras = reset_credits(&summary);
+        let grants: Vec<_> = extras.iter().map(|e| e.reset.clone().unwrap()).collect();
+        assert_eq!(grants.len(), 3);
+        assert_eq!(
+            grants[0].expires_at.map(|t| t.timestamp()),
+            Some(first.timestamp())
+        );
+        assert!(grants[1].no_expiry);
+        // The third is counted but not listed: no deadline is made up for it.
+        assert_eq!(
+            (grants[2].count, grants[2].expires_at, grants[2].no_expiry),
+            (1, None, false)
+        );
+        assert!(reset_credits(&serde_json::json!({"availableCount": 0})).is_empty());
     }
 
     #[test]

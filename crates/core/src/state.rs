@@ -53,7 +53,7 @@ pub struct Settings {
 }
 
 fn default_refresh_secs() -> u64 {
-    REFRESH_CHOICES[0]
+    DEFAULT_REFRESH_SECS
 }
 
 fn deserialize_refresh_secs<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
@@ -61,7 +61,9 @@ fn deserialize_refresh_secs<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u6
 }
 
 /// Choices offered in Settings, in seconds.
-pub const REFRESH_CHOICES: [u64; 3] = [3600, 7200, 10800];
+pub const REFRESH_CHOICES: [u64; 8] = [300, 600, 900, 1800, 2700, 3600, 7200, 10800];
+
+pub const DEFAULT_REFRESH_SECS: u64 = 3600;
 
 pub fn normalize_refresh_secs(secs: u64) -> u64 {
     if REFRESH_CHOICES.contains(&secs) {
@@ -83,6 +85,17 @@ pub fn interval_label(secs: u64) -> String {
         format!("{secs}s")
     } else {
         format!("{} min", secs / 60)
+    }
+}
+
+/// `5m`, `45m`, `1h`: fits eight choices in one segmented control.
+pub fn interval_short_label(secs: u64) -> String {
+    if secs >= 3600 && secs.is_multiple_of(3600) {
+        format!("{}h", secs / 3600)
+    } else if secs < 60 {
+        format!("{secs}s")
+    } else {
+        format!("{}m", secs / 60)
     }
 }
 
@@ -661,11 +674,25 @@ mod tests {
     use crate::model::Identity;
 
     #[test]
-    fn settings_migrate_old_intervals_and_preserve_hourly_choices() {
+    fn settings_migrate_old_intervals_and_preserve_offered_choices() {
         let old = r#"{"notifications":true,"idr_per_usd":null,"cost_mode":"usd"}"#;
         let s: Settings = serde_json::from_str(old).unwrap();
         assert_eq!(s.refresh_interval_secs, 3600);
-        for secs in [0, 30, 60, 300, 1800, 3600, 7200, 10800, u64::MAX] {
+        for secs in [
+            0,
+            30,
+            60,
+            120,
+            300,
+            600,
+            900,
+            1800,
+            2700,
+            3600,
+            7200,
+            10800,
+            u64::MAX,
+        ] {
             let old = serde_json::json!({"notifications":true,"idr_per_usd":null,"cost_mode":"usd",
                 "refresh_background_secs":secs,"refresh_open_secs":30});
             let s: Settings = serde_json::from_value(old).unwrap();
@@ -679,6 +706,16 @@ mod tests {
         assert_eq!(interval_label(10800), "3 hours");
         assert_eq!(interval_label(30), "30s");
         assert_eq!(interval_label(900), "15 min");
+        assert_eq!(interval_label(2700), "45 min");
+        let short: Vec<String> = REFRESH_CHOICES
+            .iter()
+            .map(|c| interval_short_label(*c))
+            .collect();
+        assert_eq!(short, ["5m", "10m", "15m", "30m", "45m", "1h", "2h", "3h"]);
+        // Minute choices are kept, everything else falls back to the default.
+        assert_eq!(normalize_refresh_secs(300), 300);
+        assert_eq!(normalize_refresh_secs(2700), 2700);
+        assert_eq!(normalize_refresh_secs(120), DEFAULT_REFRESH_SECS);
     }
 
     #[test]

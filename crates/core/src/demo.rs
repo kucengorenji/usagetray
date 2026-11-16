@@ -101,6 +101,18 @@ pub fn seed(store: &Store) {
             .resets(Some(now + Duration::hours(hours_left)))
             .mins(Some(10080))
     };
+    let grant = |label: &str, count: u64, expires_at| {
+        let mut e = Extra::new(label, count.to_string());
+        e.reset = Some(crate::model::ResetGrant {
+            count,
+            starts_at: None,
+            expires_at,
+            no_expiry: false,
+            paused: false,
+            usable_now: true,
+        });
+        e
+    };
     let accounts = vec![
         (
             id(
@@ -115,7 +127,10 @@ pub fn seed(store: &Store) {
                 week(61.0, 70),
                 LimitWindow::new("Weekly · Opus", WindowKind::WeeklyScoped, 18.0),
             ],
-            vec![Extra::new("Weekly mix", "Claude Code 88% · Chats 12%")],
+            vec![
+                Extra::new("Weekly mix", "Claude Code 88% · Chats 12%"),
+                grant("Fable resets", 1, Some(now + Duration::days(5))),
+            ],
             0,
         ),
         (
@@ -139,7 +154,11 @@ pub fn seed(store: &Store) {
             ),
             "demo-codex-cli",
             vec![five(77.0, 45), week(91.0, 30)],
-            vec![Extra::new("Credits", "12.50")],
+            vec![
+                Extra::new("Credits", "12.50"),
+                grant("Banked resets", 1, Some(now + Duration::days(2))),
+                grant("Banked resets", 1, Some(now + Duration::days(9))),
+            ],
             0,
         ),
         (

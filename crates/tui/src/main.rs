@@ -134,8 +134,8 @@ fn print_once(s: &StateDto) {
                     format::reset_text(w, now)
                 );
             }
-            for e in &a.extras {
-                println!("    {:<32} {}", e.label, e.detail);
+            for (label, detail) in format::extra_lines(a, now) {
+                println!("    {label:<32} {detail}");
             }
             if let Some(n) = &a.note {
                 println!("    note: {n}");

@@ -5,6 +5,103 @@ use chrono::{DateTime, Local, Utc};
 
 pub const SPARK: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
 
+/// Resets an account can spend, one badge per kind: "Banked 2", "Fable 1". The tooltip
+/// has a line per grant, each with its own deadline, since grants of one kind can expire
+/// at different times.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResetBadge {
+    pub kind: String,
+    pub count: u64,
+    pub tooltip: String,
+}
+
+impl ResetBadge {
+    pub fn text(&self) -> String {
+        format!("{} {}", self.kind, self.count)
+    }
+}
+
+pub fn reset_badges(a: &AccountDto, now: DateTime<Utc>) -> Vec<ResetBadge> {
+    let mut out: Vec<ResetBadge> = Vec::new();
+    for e in &a.extras {
+        let Some(g) = &e.reset else { continue };
+        // Spent or past their deadline: nothing left to use.
+        if g.count == 0 || g.expires_at.is_some_and(|t| t <= now) {
+            continue;
+        }
+        let kind = e.label.strip_suffix(" resets").unwrap_or(&e.label);
+        let state = if g.paused {
+            "paused"
+        } else if g.starts_at.is_some_and(|t| t > now) {
+            "not started"
+        } else if g.usable_now {
+            "ready"
+        } else {
+            "held"
+        };
+        let deadline = match g.expires_at {
+            Some(t) => format!(
+                "expires {} (in {})",
+                t.with_timezone(&Local).format("%a %-d %b %H:%M"),
+                until(t, now)
+            ),
+            None if g.no_expiry => "does not expire".into(),
+            None => "expiry not reported".into(),
+        };
+        let mut line = format!("{} × {kind} reset · {state} · {deadline}", g.count);
+        if let Some(t) = g.starts_at.filter(|t| *t > now) {
+            line.push_str(&format!(
+                " · starts {}",
+                t.with_timezone(&Local).format("%a %-d %b %H:%M")
+            ));
+        }
+        match out.iter_mut().find(|b| b.kind == kind) {
+            Some(b) => {
+                b.count = b.count.saturating_add(g.count);
+                b.tooltip.push('\n');
+                b.tooltip.push_str(&line);
+            }
+            None => out.push(ResetBadge {
+                kind: kind.into(),
+                count: g.count,
+                tooltip: line,
+            }),
+        }
+    }
+    out
+}
+
+/// An account's extras as label and text, for views that show only text: grants of one
+/// kind become one line with their total ("Banked resets: 3"), spent or expired ones none.
+pub fn extra_lines(a: &AccountDto, now: DateTime<Utc>) -> Vec<(String, String)> {
+    let badges = reset_badges(a, now);
+    let mut out = Vec::new();
+    let mut done = Vec::new();
+    for e in &a.extras {
+        if e.reset.is_none() {
+            out.push((e.label.clone(), e.detail.clone()));
+        } else if !done.contains(&e.label) {
+            done.push(e.label.clone());
+            let kind = e.label.strip_suffix(" resets").unwrap_or(&e.label);
+            if let Some(b) = badges.iter().find(|b| b.kind == kind) {
+                let soonest = a
+                    .extras
+                    .iter()
+                    .filter(|x| x.label == e.label)
+                    .filter_map(|x| x.reset.as_ref()?.expires_at)
+                    .filter(|t| *t > now)
+                    .min();
+                let detail = match soonest {
+                    Some(t) => format!("{} (first expires in {})", b.count, until(t, now)),
+                    None => b.count.to_string(),
+                };
+                out.push((e.label.clone(), detail));
+            }
+        }
+    }
+    out
+}
+
 pub fn tokens(n: i64) -> String {
     let f = n as f64;
     if n >= 1_000_000_000 {
@@ -133,6 +230,35 @@ pub fn instance_chips(a: &AccountDto) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reset_badges_group_by_kind_and_drop_spent_grants() {
+        use crate::limits::claude::parse_resets;
+        use serde_json::json;
+        let core = crate::Core::new(crate::CoreOptions {
+            demo: true,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut a = core.state().accounts[0].clone();
+        let now = Utc::now();
+        a.extras = parse_resets(&json!({"grants":[
+            {"type":"full", "resets_left":1, "ends_at":(now + chrono::Duration::hours(24)).to_rfc3339(), "usable_now":true},
+            {"type":"full", "resets_left":2, "ends_at":(now + chrono::Duration::hours(48)).to_rfc3339(), "paused":true},
+            {"type":"full", "resets_left":10, "ends_at":now.to_rfc3339()},
+        ]}));
+        a.extras.push(crate::model::Extra::new("Credits", "5"));
+        let badges = reset_badges(&a, now);
+        assert_eq!(badges.len(), 1);
+        assert_eq!(badges[0].text(), "Full 3");
+        assert_eq!(badges[0].tooltip.lines().count(), 2);
+        assert!(badges[0].tooltip.contains("ready") && badges[0].tooltip.contains("paused"));
+        let lines = extra_lines(&a, now);
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].1.starts_with("3 (first expires in"));
+        assert_eq!(lines[1], ("Credits".into(), "5".into()));
+        assert!(reset_badges(&a, now + chrono::Duration::hours(49)).is_empty());
+    }
 
     #[test]
     fn formats() {

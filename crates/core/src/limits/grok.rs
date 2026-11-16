@@ -9,6 +9,8 @@ use crate::model::{Extra, Identity, LimitWindow, Provider, Reading, WindowKind};
 use crate::util::{num, parse_time, str_of, title_case};
 
 pub const ACCOUNT_KEY: &str = "grok:default";
+/// The one card an unreleased build put every xAI source in; see `Core::new`.
+pub const LEGACY_SHARED_KEY: &str = "grok:shared";
 pub const NO_LIMITS: &str =
     "No usage percentage in the latest Grok billing log; tokens and cost are in Usage";
 
@@ -118,6 +120,26 @@ pub fn desktop_reading(
     })
 }
 
+/// The Grok Bot account a Grok CLI reading belongs to. Both read one xAI subscription's
+/// weekly quota (the CLI's log says `isUnifiedBillingUser`); the same period ending at the
+/// same instant is that subscription. The CLI then joins the Bot's card instead of showing
+/// the same pool again, usually from an older reading.
+pub fn shared_pool<'a>(cli: &Reading, latest: &'a [Reading]) -> Option<&'a Identity> {
+    let ends: Vec<_> = cli.windows.iter().filter_map(|w| w.resets_at).collect();
+    if ends.is_empty() {
+        return None;
+    }
+    latest
+        .iter()
+        .filter(|r| r.identity.key.starts_with("grok:bot:"))
+        .find(|r| {
+            r.windows
+                .iter()
+                .any(|w| w.resets_at.is_some_and(|t| ends.contains(&t)))
+        })
+        .map(|r| &r.identity)
+}
+
 /// Newest `billing: fetched credits config` entry in a log tail: `(logged at, ctx)`.
 pub fn last_billing(tail: &str) -> Option<(DateTime<Utc>, Value)> {
     tail.lines().rev().find_map(|l| {
@@ -217,6 +239,31 @@ mod tests {
                 "unifiedPlanName": "Premium"
             }}, "expiresAtMs": 1794208239066_i64
         }})
+    }
+
+    #[test]
+    fn the_cli_joins_the_bot_that_reads_the_same_period() {
+        let now: DateTime<Utc> = "2026-11-08T00:00:00Z".parse().unwrap();
+        let bot = desktop_reading(&bot_cache(), "user-a", "bot:a", now).unwrap();
+        let end = bot.windows[0].resets_at.unwrap();
+        let ctx = json!({"subscriptionTier": "SuperGrok", "config": {
+            "creditUsagePercent": 2.0,
+            "currentPeriod": {"type": "USAGE_PERIOD_TYPE_WEEKLY",
+                "start": (end - chrono::Duration::days(7)).to_rfc3339(), "end": end.to_rfc3339()}}});
+        let cli = reading(Some((now, ctx.clone())), "grok-cli:/h/.grok", now);
+        let latest = vec![bot.clone()];
+        assert_eq!(
+            shared_pool(&cli, &latest).map(|i| i.key.as_str()),
+            Some(bot.identity.key.as_str())
+        );
+        // Another period is another subscription, or an old one: no match.
+        let mut other = ctx;
+        other["config"]["currentPeriod"]["end"] =
+            json!((end + chrono::Duration::days(7)).to_rfc3339());
+        other["config"]["currentPeriod"]["start"] = json!(end.to_rfc3339());
+        let later = end + chrono::Duration::days(1);
+        let cli = reading(Some((later, other)), "grok-cli:/h/.grok", later);
+        assert!(shared_pool(&cli, &latest).is_none());
     }
 
     #[test]
