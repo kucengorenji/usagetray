@@ -12,6 +12,13 @@ pub struct Prefs {
     pub hide_in_fullscreen: bool,
     /// The closed notch becomes a thin line, for screens where the top edge is busy.
     pub minimal: bool,
+    /// A see-through black body instead of solid black. There is no blur behind it:
+    /// Windows blurs only whole windows, not a shape that moves.
+    pub glass: bool,
+    /// What is playing: the Music page, and the cover and bars beside the closed notch.
+    pub now_playing: bool,
+    /// The bars follow the sound itself (WASAPI loopback) instead of a steady bounce.
+    pub live_visualizer: bool,
 }
 
 impl Default for Prefs {
@@ -19,6 +26,9 @@ impl Default for Prefs {
         Prefs {
             hide_in_fullscreen: true,
             minimal: false,
+            glass: true,
+            now_playing: true,
+            live_visualizer: true,
         }
     }
 }
@@ -89,12 +99,16 @@ mod tests {
         let p = Prefs {
             hide_in_fullscreen: false,
             minimal: true,
+            glass: false,
+            now_playing: false,
+            live_visualizer: false,
         };
         p.save(&dir);
         assert_eq!(Prefs::load(&dir), p);
         // Fields added later fall back to their defaults.
         std::fs::write(dir.join("windows.json"), br#"{"minimal":true}"#).unwrap();
         assert!(Prefs::load(&dir).hide_in_fullscreen);
+        assert!(Prefs::load(&dir).now_playing);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -3,7 +3,7 @@
 use chrono::{DateTime, TimeZone, Utc};
 use serde_json::Value;
 
-use crate::model::{Extra, Identity, LimitWindow, Provider, Reading, WindowKind};
+use crate::model::{Extra, Identity, LimitWindow, Provider, Reading, ResetGrant, WindowKind};
 use crate::util::{num, parse_time, str_of, title_case};
 
 /// Note for a response whose `rate_limits` is missing; transient, so callers may retry.
@@ -218,7 +218,51 @@ pub fn parse_usage(
                 .push(Extra::new("Weekly mix", parts.join(" · ")));
         }
     }
+    // Reset grants ride along in the CLI's own usage answer.
+    if let Some(status) = field("cedar_ember") {
+        reading.extras.extend(parse_resets(status));
+    }
     Some(reading)
+}
+
+/// Reset grants (Fable, full, 5-hour, weekly), apart from the limits' automatic resets.
+/// A grant with a deadline that does not parse is dropped rather than shown as never
+/// expiring.
+pub fn parse_resets(status: &Value) -> Vec<Extra> {
+    let Some(grants) = status.get("grants").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    grants
+        .iter()
+        .filter_map(|g| {
+            let count = g.get("resets_left")?.as_u64().filter(|n| *n > 0)?;
+            let kind = if g.get("gives_back_weekly").and_then(Value::as_bool) == Some(true) {
+                "Fable"
+            } else {
+                match g.get("type").and_then(Value::as_str) {
+                    Some("full") => "Full",
+                    Some("session") => "5-hour",
+                    Some("weekly") => "Weekly",
+                    _ => return None,
+                }
+            };
+            let time = |key| match g.get(key) {
+                None | Some(Value::Null) => Some(None),
+                Some(v) => parse_time(v).map(Some),
+            };
+            let flag = |key| g.get(key).and_then(Value::as_bool).unwrap_or(false);
+            let mut e = Extra::new(format!("{kind} resets"), count.to_string());
+            e.reset = Some(ResetGrant {
+                count,
+                starts_at: time("starts_at")?,
+                expires_at: time("ends_at")?,
+                no_expiry: false,
+                paused: flag("paused"),
+                usable_now: flag("usable_now"),
+            });
+            Some(e)
+        })
+        .collect()
 }
 
 /// `{amount_minor, currency, exponent}` → (amount, currency).
@@ -343,6 +387,32 @@ mod tests {
         assert!(r.windows[0].resets_at.is_some());
         assert_eq!(r.extras[0], Extra::new("Extra usage", "2.50 of 10.00 USD"));
         assert_eq!(r.extras[1], Extra::new("Weekly mix", "Claude Code 100%"));
+    }
+
+    #[test]
+    fn reset_grants_keep_types_and_deadlines() {
+        let status = json!({"eligible": true, "grants": [
+            {"type":"weekly", "gives_back_weekly":true, "resets_left":2,
+             "ends_at":"2026-12-01T00:00:00Z", "usable_now":true},
+            {"type":"full", "resets_left":1, "paused":true},
+            {"type":"full", "resets_left":0},
+            {"type":"full", "resets_left":3, "ends_at":"bad"},
+            {"type":"unknown", "resets_left":1}
+        ]});
+        let extras = parse_resets(&status);
+        let labels: Vec<_> = extras.iter().map(|e| e.label.as_str()).collect();
+        assert_eq!(labels, ["Fable resets", "Full resets"]);
+        let fable = extras[0].reset.as_ref().unwrap();
+        assert_eq!(fable.count, 2);
+        assert!(fable.expires_at.is_some() && fable.usable_now);
+        assert!(extras[1].reset.as_ref().unwrap().paused);
+        let v = json!({"rate_limits_available":true, "rate_limits": {
+            "five_hour":{"utilization":10}, "cedar_ember":status
+        }});
+        let r = parse_usage(&v, &acct(), "i", Utc::now()).unwrap();
+        assert_eq!(r.extras, extras);
+        let old: Extra = serde_json::from_value(json!({"label":"old", "detail":"2"})).unwrap();
+        assert!(old.reset.is_none());
     }
 
     #[test]

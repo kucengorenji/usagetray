@@ -214,6 +214,14 @@ impl Store {
         Ok(())
     }
 
+    /// Drop every instance's latest reading for an account, so it leaves the list. Its
+    /// snapshots (history) stay.
+    pub fn forget_account(&self, account_key: &str) -> anyhow::Result<()> {
+        self.c()
+            .execute("DELETE FROM latest WHERE account_key = ?1", [account_key])?;
+        Ok(())
+    }
+
     pub fn latest(&self) -> anyhow::Result<Vec<Reading>> {
         let c = self.c();
         let mut st = c.prepare(
@@ -504,6 +512,29 @@ mod tests {
             2
         );
         assert_eq!(s.account_for_instance("i1").as_deref(), Some("codex:a"));
+    }
+
+    #[test]
+    fn forgetting_an_account_drops_every_instance_but_keeps_history() {
+        let s = Store::memory().unwrap();
+        let t0 = Utc::now() - chrono::Duration::hours(1);
+        s.put_reading(&reading("grok:shared", "i1", 10.0, t0, 2))
+            .unwrap();
+        s.put_reading(&reading("grok:shared", "i2", 10.0, t0, 2))
+            .unwrap();
+        s.put_reading(&reading("codex:a", "i3", 10.0, t0, 2))
+            .unwrap();
+        s.forget_account("grok:shared").unwrap();
+        let keys: Vec<String> = s
+            .latest()
+            .unwrap()
+            .into_iter()
+            .map(|r| r.identity.key)
+            .collect();
+        assert_eq!(keys, vec!["codex:a"]);
+        assert!(!s
+            .snapshots("grok:shared", t0 - chrono::Duration::hours(1))
+            .is_empty());
     }
 
     #[test]

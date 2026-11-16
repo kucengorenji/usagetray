@@ -9,7 +9,9 @@ use ratatui::widgets::{
 };
 use ratatui::Frame;
 use usagetray_core::pricing::{format_cost, CostMode, ESTIMATE_LABEL};
-use usagetray_core::state::{interval_label, AccountDto, Freshness, WindowDto, REFRESH_CHOICES};
+use usagetray_core::state::{
+    interval_label, interval_short_label, AccountDto, Freshness, WindowDto, REFRESH_CHOICES,
+};
 
 use crate::app::{App, Hit, Tab, GROUPS, RANGES};
 use usagetray_core::fmt as format;
@@ -375,10 +377,10 @@ fn draw_limits(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
             for w in &a.windows {
                 lines.extend(window_lines(w, width, t));
             }
-            for e in &a.extras {
+            for (label, detail) in format::extra_lines(a, chrono::Utc::now()) {
                 lines.push(Line::from(vec![
-                    Span::styled(format!("    {:<20} ", e.label), t.dim()),
-                    Span::raw(e.detail.clone()),
+                    Span::styled(format!("    {label:<20} "), t.dim()),
+                    Span::raw(detail),
                 ]));
             }
             if let Some(n) = &a.note {
@@ -626,7 +628,7 @@ fn draw_settings(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
         interval_label(s.settings.refresh_interval_secs),
         REFRESH_CHOICES
             .iter()
-            .map(|c| interval_label(*c))
+            .map(|c| interval_short_label(*c))
             .collect::<Vec<_>>()
             .join(", ")
     )));

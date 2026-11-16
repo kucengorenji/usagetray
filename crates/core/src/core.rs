@@ -111,6 +111,10 @@ impl Core {
         } else {
             Store::open(&opts.data_dir.join("usage-tray.db"))?
         };
+        // An unreleased build kept every xAI source in one `grok:shared` card. Nothing reads
+        // into it any more, so its last readings would stay on screen for good, without
+        // numbers; the Grok Bot and Grok CLI cards carry the quota now. History stays.
+        let _ = store.forget_account(crate::limits::grok::LEGACY_SHARED_KEY);
         let mut settings: Settings = store
             .kv_get("settings")
             .and_then(|s| serde_json::from_str(&s).ok())
@@ -335,6 +339,15 @@ impl Core {
                             let _ = self
                                 .store
                                 .forget(crate::limits::grok::ACCOUNT_KEY, &r.instance_id);
+                            // Same subscription as a Grok Bot account: one card for one pool.
+                            let latest = self.store.latest().unwrap_or_default();
+                            if let Some(bot) = crate::limits::grok::shared_pool(&r, &latest) {
+                                let _ = self.store.forget(&r.identity.key, &r.instance_id);
+                                r.identity = Identity {
+                                    rank: 0,
+                                    ..bot.clone()
+                                };
+                            }
                         }
                         // A live read names the account, so the instance's placeholder card
                         // from earlier passive reads is obsolete.
@@ -673,7 +686,7 @@ impl Core {
         }
     }
 
-    /// Limits and tokens refresh together only when the selected hourly interval is due.
+    /// Limits and tokens refresh together only when the selected interval is due.
     pub fn spawn_scheduler(self: &Arc<Self>) {
         let core = self.clone();
         tokio::spawn(async move {
