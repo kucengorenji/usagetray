@@ -162,6 +162,15 @@ final class UsageSummaryTests: XCTestCase {
         XCTAssertEqual(gauges.first?.alert, .exhausted)
     }
 
+    func testHomeWarnsForAShortWindowEvenWhenTheWeekHasRoom() {
+        let gauges = UsageGauge.gauges(in: [
+            account("empty", windows: [window("5-hour", left: 0), window("Weekly", kind: .weekly, left: 60)]),
+            account("low", windows: [window("5-hour", left: 3), window("Weekly", kind: .weekly, left: 60)])
+        ])
+        XCTAssertEqual(gauges.first { $0.id == "empty" }?.alert, .exhausted)
+        XCTAssertEqual(gauges.first { $0.id == "low" }?.alert, .low)
+    }
+
     func testGaugesClampOutOfRangeReadings() {
         let gauges = UsageGauge.gauges(in: [account("a", windows: [window("5h", left: -5)])])
         XCTAssertEqual(gauges.first?.percentLeft, 0)

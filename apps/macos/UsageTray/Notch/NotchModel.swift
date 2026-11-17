@@ -165,8 +165,9 @@ final class NotchModel {
     /// Usage is as big as every account in it (`UsageLayout`), so nothing
     /// there needs a scroll; a message instead of accounts gets the old size.
     func contentSize(for tab: NotchTab) -> CGSize {
+        let home = NotchHomeLayout.size(rings: usage.gauges.count, showsMedia: media.hasHomeControls)
         let size = switch tab {
-        case .home: CGSize(width: NotchHomeLayout.width(rings: usage.gauges.count) + 2 * Self.tabPadding, height: NotchHomeLayout.height)
+        case .home: CGSize(width: home.width + 2 * Self.tabPadding, height: home.height)
         case .music: CGSize(width: 440, height: musicHeight(showingQueue: media.isQueueShown && media.hasQueue))
         case .usage:
             usage.failure == nil && !usage.accounts.isEmpty ? usagePlan.size : CGSize(width: 700, height: 196)

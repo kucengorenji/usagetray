@@ -42,4 +42,21 @@ final class NotchVisibilityTests: XCTestCase {
         XCTAssertTrue(NotchVisibility.isVisible(hidesInFullscreen: false, isFullscreen: true, isLocked: false))
         XCTAssertFalse(NotchVisibility.isVisible(hidesInFullscreen: false, isFullscreen: false, isLocked: true))
     }
+
+    func testCustomFullscreenAtFloatingLevelCountsButSystemPanelsDoNot() {
+        let video = Window(bounds: display, layer: 3, ownerPID: 7)
+        XCTAssertTrue(NotchVisibility.isFullscreen(windows: [video], displayBounds: display, ownPID: ownPID))
+        let dock = Window(bounds: display, layer: 20, ownerPID: 8, isApplication: false)
+        XCTAssertFalse(NotchVisibility.isFullscreen(windows: [dock], displayBounds: display, ownPID: ownPID))
+    }
+
+    func testSameAppWindowResizingChangesFullscreenWithoutAnActivationEvent() {
+        let normal = Window(bounds: CGRect(x: 0, y: 150, width: 1920, height: 868), layer: 0, ownerPID: 7)
+        let external = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let fullscreen = Window(bounds: external, layer: 0, ownerPID: 7)
+        XCTAssertFalse(NotchVisibility.isFullscreen(windows: [normal], displayBounds: external, ownPID: ownPID))
+        XCTAssertTrue(NotchVisibility.isFullscreen(windows: [fullscreen], displayBounds: external, ownPID: ownPID))
+        let builtIn = CGRect(x: -1512, y: 98, width: 1512, height: 982)
+        XCTAssertFalse(NotchVisibility.isFullscreen(windows: [fullscreen], displayBounds: builtIn, ownPID: ownPID))
+    }
 }

@@ -57,6 +57,8 @@ struct UsageResetBadge: View {
     let group: UsageResetGroup
     let accent: Color
     let now: Date
+    var relatedGroups: [UsageResetGroup] = []
+    var showsCountOnly = false
     @State private var isHovered = false
 
     var body: some View {
@@ -64,7 +66,7 @@ struct UsageResetBadge: View {
             Image(systemName: "arrow.counterclockwise")
                 .font(.system(size: 8.5, weight: .bold))
                 .foregroundStyle(accent)
-            Text(verbatim: group.badgeText)
+            Text(verbatim: showsCountOnly ? "\(count)" : group.badgeText)
                 .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
                 .foregroundStyle(.white.opacity(0.85))
         }
@@ -80,17 +82,25 @@ struct UsageResetBadge: View {
         // Not a popover: that is a window of its own, which the notch's
         // panel, above ordinary windows, covers.
         .anchorPreference(key: UsageResetHoverKey.self, value: .bounds) { anchor in
-            isHovered ? UsageResetHover(group: group, now: now, anchor: anchor) : nil
+            isHovered ? UsageResetHover(groups: detailGroups, now: now, anchor: anchor) : nil
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(group.title))
-        .accessibilityValue(Text(verbatim: "\(group.count)"))
+        .accessibilityLabel(showsCountOnly ? Text("Available resets") : Text(group.title))
+        .accessibilityValue(Text(verbatim: "\(count)"))
+    }
+
+    private var detailGroups: [UsageResetGroup] {
+        relatedGroups.isEmpty ? [group] : relatedGroups
+    }
+
+    private var count: UInt64 {
+        detailGroups.reduce(0) { $0 + $1.count }
     }
 }
 
 /// The reset badge under the pointer, and where it is.
 struct UsageResetHover {
-    let group: UsageResetGroup
+    let groups: [UsageResetGroup]
     let now: Date
     let anchor: Anchor<CGRect>
 }
@@ -118,33 +128,34 @@ struct UsageResetHoverCard: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .animation(Motion.snappy, value: hovered?.group)
+        .animation(Motion.snappy, value: hovered?.groups)
         .allowsHitTesting(false)
     }
 
     private func card(_ hovered: UsageResetHover, in proxy: GeometryProxy) -> some View {
         let badge = proxy[hovered.anchor]
         let below = badge.midY < proxy.size.height / 2
-        return UsageResetDetails(group: hovered.group, now: hovered.now)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color(white: 0.11).opacity(0.97))
-                    .shadow(color: .black.opacity(0.5), radius: 16, y: 6)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(.white.opacity(0.12), lineWidth: 0.75)
-            )
-            .fixedSize()
-            // Its right edge at the badge's; its top just under the badge, or
-            // its bottom just over it.
-            .frame(
-                width: badge.maxX,
-                height: below ? nil : max(0, badge.minY - 6),
-                alignment: below ? .topTrailing : .bottomTrailing
-            )
-            .offset(y: below ? badge.maxY + 6 : 0)
-            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: below ? .top : .bottom)))
+        let width: CGFloat = 280
+        let x = max(8, min(badge.maxX - width, proxy.size.width - width - 8))
+        return VStack(spacing: 0) {
+            ForEach(hovered.groups) { group in
+                UsageResetDetails(group: group, now: hovered.now)
+            }
+        }
+        .frame(width: width)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color(white: 0.11).opacity(0.97))
+                .shadow(color: .black.opacity(0.5), radius: 16, y: 6)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(.white.opacity(0.12), lineWidth: 0.75)
+        )
+        .fixedSize()
+        .frame(height: below ? nil : max(0, badge.minY - 6), alignment: .bottom)
+        .offset(x: x, y: below ? badge.maxY + 6 : 0)
+        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: below ? .top : .bottom)))
     }
 }
 

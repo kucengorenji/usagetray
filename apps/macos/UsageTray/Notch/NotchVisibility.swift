@@ -8,6 +8,7 @@ nonisolated enum NotchVisibility {
         let bounds: CGRect
         let layer: Int
         let ownerPID: pid_t
+        var isApplication = true
     }
 
     static func isVisible(hidesInFullscreen: Bool, isFullscreen: Bool, isLocked: Bool) -> Bool {
@@ -15,12 +16,12 @@ nonisolated enum NotchVisibility {
         return !(hidesInFullscreen && isFullscreen)
     }
 
-    /// Whether some other app has a window filling the whole display —
-    /// menu bar area included, which a merely maximised window never covers.
+    /// A regular app's normal or floating window covering the whole display,
+    /// including its menu bar. Desktop/system panels never count.
     /// `displayBounds` is in the window server's top-left coordinates.
     static func isFullscreen(windows: [Window], displayBounds: CGRect, ownPID: pid_t) -> Bool {
         windows.contains { window in
-            window.layer == 0
+            window.isApplication && window.layer >= 0 && window.layer < 24
                 && window.ownerPID != ownPID
                 && window.bounds.insetBy(dx: -1, dy: -1).contains(displayBounds)
         }
@@ -35,6 +36,8 @@ nonisolated enum NotchVisibility {
     @MainActor
     static func onScreenWindows() -> [Window] {
         let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let applications = Set(NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular }.map(\.processIdentifier))
         return info.compactMap { entry in
             guard let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: boundsDict),
@@ -43,7 +46,8 @@ nonisolated enum NotchVisibility {
             else {
                 return nil
             }
-            return Window(bounds: bounds, layer: layer, ownerPID: pid)
+            guard (entry[kCGWindowAlpha as String] as? Double ?? 1) > 0 else { return nil }
+            return Window(bounds: bounds, layer: layer, ownerPID: pid, isApplication: applications.contains(pid))
         }
     }
 }

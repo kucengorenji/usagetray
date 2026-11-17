@@ -300,8 +300,11 @@ extension AnyTransition {
     /// the camera as the shape grows round it. No blur: blurring a whole tab
     /// every frame dropped frames while the shape was growing.
     static var notchContent: AnyTransition {
-        .modifier(active: FadeScale(scale: 0.95, opacity: 0), identity: FadeScale(scale: 1, opacity: 1))
-            .animation(Motion.notch)
+        .asymmetric(
+            insertion: .modifier(active: FadeScale(scale: 0.98, opacity: 0), identity: FadeScale(scale: 1, opacity: 1))
+                .animation(Motion.notchContentIn),
+            removal: .opacity.animation(Motion.notchContentOut)
+        )
     }
 
     /// A tab's content giving way to the next one's: a short slide the way

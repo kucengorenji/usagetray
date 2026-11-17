@@ -14368,14 +14368,26 @@
     {
       "device": "Mac",
       "hour_ms": 1794916800000,
+      "provider": "claude",
+      "model": "claude-opus-5-5",
+      "agent": "Claude CLI · work",
+      "uncached": 10,
+      "cached": 229357,
+      "creation": 30919,
+      "output": 3011,
+      "reasoning": 0
+    },
+    {
+      "device": "Mac",
+      "hour_ms": 1794916800000,
       "provider": "codex",
       "model": "codex-auto-review",
       "agent": "Codex CLI · frisseblikken",
-      "uncached": 46742,
-      "cached": 128640,
+      "uncached": 116221,
+      "cached": 782592,
       "creation": 0,
-      "output": 1166,
-      "reasoning": 719
+      "output": 2988,
+      "reasoning": 1616
     },
     {
       "device": "Mac",
@@ -14383,11 +14395,35 @@
       "provider": "codex",
       "model": "gpt-6.1-sol",
       "agent": "Codex CLI · frisseblikken",
-      "uncached": 260095,
-      "cached": 4596352,
+      "uncached": 384632,
+      "cached": 18107904,
       "creation": 0,
-      "output": 19703,
-      "reasoning": 4198
+      "output": 56958,
+      "reasoning": 14717
+    },
+    {
+      "device": "Mac",
+      "hour_ms": 1794920400000,
+      "provider": "codex",
+      "model": "codex-auto-review",
+      "agent": "Codex CLI · frisseblikken",
+      "uncached": 459040,
+      "cached": 2446720,
+      "creation": 0,
+      "output": 2621,
+      "reasoning": 674
+    },
+    {
+      "device": "Mac",
+      "hour_ms": 1794920400000,
+      "provider": "codex",
+      "model": "gpt-6.1-sol",
+      "agent": "Codex CLI · frisseblikken",
+      "uncached": 209631,
+      "cached": 34956544,
+      "creation": 0,
+      "output": 115529,
+      "reasoning": 60390
     }
   ]
 }

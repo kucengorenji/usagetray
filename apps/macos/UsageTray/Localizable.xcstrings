@@ -4267,6 +4267,56 @@
           }
         }
       }
+    },
+    "Available resets": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset tersedia"
+          }
+        }
+      }
+    },
+    "No reset grants reported": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak ada data reset yang dilaporkan"
+          }
+        }
+      }
+    },
+    "No available resets": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak ada reset tersedia"
+          }
+        }
+      }
+    },
+    "Mac built-in display": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Layar bawaan Mac"
+          }
+        }
+      }
+    },
+    "External display": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Layar external"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

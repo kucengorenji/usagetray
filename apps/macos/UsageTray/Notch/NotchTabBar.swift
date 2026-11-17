@@ -8,6 +8,7 @@ import SwiftUI
 /// same layout, so the controls don't wander to the corners there.
 struct NotchTabBar: View {
     let model: NotchModel
+    let selection: NotchTab
 
     var body: some View {
         HStack(spacing: 0) {
@@ -42,10 +43,10 @@ struct NotchTabBar: View {
     /// and the panel's window moves and grows for a wider tab such as
     /// Usage: it flew in from the far right instead.
     private var tabs: some View {
-        let index = CGFloat(NotchTab.allCases.firstIndex(of: model.state.tab) ?? 0)
+        let index = CGFloat(NotchTab.allCases.firstIndex(of: selection) ?? 0)
         return HStack(spacing: Self.tabSpacing) {
             ForEach(NotchTab.allCases, id: \.self) { tab in
-                NotchTabButton(tab: tab, isSelected: model.state.tab == tab, width: Self.tabWidth) {
+                NotchTabButton(tab: tab, isSelected: selection == tab, width: Self.tabWidth) {
                     withAnimation(Motion.notchTab) { model.send(.tabSelected(tab)) }
                 }
             }
@@ -56,7 +57,7 @@ struct NotchTabBar: View {
                 .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
                 .frame(width: Self.tabWidth)
                 .offset(x: index * (Self.tabWidth + Self.tabSpacing))
-                .animation(Motion.notchTab, value: model.state.tab)
+                .animation(Motion.notchTab, value: selection)
         }
         .padding(2)
         .background(Capsule().fill(.white.opacity(0.06)))
@@ -65,11 +66,11 @@ struct NotchTabBar: View {
 
     /// The current tab's name, swapping in place as the tabs change.
     private var title: some View {
-        Text(model.state.tab.title)
+        Text(selection.title)
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(.white.opacity(0.9))
             .fixedSize()
-            .id(model.state.tab)
+            .id(selection)
             .transition(.opacity)
             .accessibilityAddTraits(.isHeader)
     }

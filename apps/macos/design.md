@@ -880,3 +880,26 @@ A click squashes the ready notch and opens it on release.
 The hit region includes the exact top coordinate: `CGRect.contains` excludes `maxY`, which previously made that position fail the window controller's hit test.
 Global mouse-up joins the existing local monitor so a click delivered to the system menu bar still completes an armed press.
 Unarmed clicks remain inert; accessibility, links, gestures and file drops keep their explicit entry points.
+
+### 13.6 Home reset badges and compact music controls
+
+Each Home ring reads reset grants from its own account key, with one compact count across the still-standing grants.
+Hovering the count shows each reset kind, status and deadline through the same detail view as Usage.
+The hover overlay lives outside the open content's mask so Home's short height does not cut the details off.
+YouTube Music adds a 44 pt control row under the rings, with previous, play/pause and next; pausing keeps the row available for resuming.
+Other media keeps its full controls in Music.
+The notch's AppKit backdrop now stays at the panel's fixed size, while a mask follows its shape, avoiding asynchronous glass resizing during open and close.
+Opening uses a 0.3 s spring response at 0.9 damping, closing uses 0.25 s at critical damping, and content fades out before the shell finishes closing.
+Shift-scroll tab navigation reverses the previous mapping; sideways trackpad swipes retain their direction.
+
+### 13.7 Fullscreen changes, pinned displays and quiet badges
+
+A Home reset badge appears only when the account has an unspent, unexpired reset grant.
+No reset data or a zero active count leaves that corner empty; a short-window or weekly quota warning gets its own sign at the ring's top right.
+The fullscreen policy stays per display: VLC fullscreen on the external monitor hides that monitor's notch while the Mac's remains available.
+Workspace notifications are supplemented by a coalesced half-second window check while fullscreen hiding is enabled and the session is unlocked, because a player can resize without activating another app or changing Space.
+Detection uses the display's Quartz bounds directly, and accepts regular applications' normal/floating windows while excluding Dock and other system panels.
+Mac built-in and first external display modes stay attached to that display role when the menu bar moves; if the selected role is unavailable, the menu bar icon stays available for Settings.
+The outgoing tab and header keep their selected tab during removal, avoiding a layout jump to Home before the close fade finishes.
+The shell opens and closes with critically damped springs; hiding a display's notch fades its panel while removing its input sensor immediately, with stale completions unable to hide a newer reveal.
+Screen lock still removes the windows immediately.

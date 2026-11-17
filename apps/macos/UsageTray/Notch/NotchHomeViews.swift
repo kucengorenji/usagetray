@@ -2,16 +2,24 @@ import SwiftUI
 
 // MARK: - Home
 
-/// A ring for each account's 5-hour limit. Nothing else: what's playing has
-/// the Music tab, and a drag onto the notch opens the Tray on its own.
+/// Account quotas and reset grants, with compact YouTube Music controls.
 struct NotchHomeTab: View {
     let model: NotchModel
 
     var body: some View {
-        NotchRingRow(usage: model.usage) {
-            withAnimation(Motion.notchTab) { model.send(.tabSelected(.usage)) }
+        VStack(spacing: NotchHomeLayout.mediaSpacing) {
+            NotchRingRow(usage: model.usage) {
+                withAnimation(Motion.notchTab) { model.send(.tabSelected(.usage)) }
+            }
+            .frame(height: NotchHomeLayout.height)
+            if model.media.hasHomeControls, let track = model.media.nowPlaying {
+                NotchHomeMediaBar(media: model.media, track: track)
+                    .frame(height: NotchHomeLayout.mediaHeight)
+                    .transition(.opacity)
+            }
         }
-        .padding(.bottom, 2)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .animation(Motion.notchTab, value: model.media.hasHomeControls)
     }
 }
 
@@ -20,9 +28,16 @@ enum NotchHomeLayout {
     static let ringCell: CGFloat = 70
     static let ringSpacing: CGFloat = 4
     static let ringPadding: CGFloat = 12
-    static let height: CGFloat = 104
+    static let height: CGFloat = 112
+    static let mediaHeight: CGFloat = 44
+    static let mediaSpacing: CGFloat = 8
     /// The message shown instead of rings.
     static let emptyWidth: CGFloat = 300
+
+    static func size(rings: Int, showsMedia: Bool) -> CGSize {
+        CGSize(width: max(width(rings: rings), showsMedia ? 320 : 0),
+               height: height + (showsMedia ? mediaHeight + mediaSpacing : 0))
+    }
 
     /// The content's width for this many rings, inside the tab's padding.
     static func width(rings: Int) -> CGFloat {
@@ -75,8 +90,14 @@ private struct NotchRingRow: View {
     let open: () -> Void
 
     var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            rings(now: context.date)
+        }
+    }
+
+    private func rings(now: Date) -> some View {
         let gauges = usage.gauges
-        Group {
+        return Group {
             if gauges.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Image(systemName: "gauge.with.dots.needle.33percent")
@@ -94,7 +115,7 @@ private struct NotchRingRow: View {
             } else {
                 HStack(spacing: NotchHomeLayout.ringSpacing) {
                     ForEach(gauges) { gauge in
-                        UsageRingCell(gauge: gauge)
+                        UsageRingCell(gauge: gauge, resets: usage.accounts.first { $0.key == gauge.id }?.resets ?? [], now: now)
                             .frame(width: NotchHomeLayout.ringCell)
                     }
                 }
@@ -103,6 +124,37 @@ private struct NotchRingRow: View {
             }
         }
         .onTapGesture(perform: open)
+    }
+}
+
+struct NotchHomeMediaBar: View {
+    let media: MediaModel
+    let track: NowPlaying
+
+    var body: some View {
+        HStack(spacing: 10) {
+            NotchArtwork(media: media, size: 30, cornerRadius: 7, showsAppIcon: false)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: track.title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .lineLimit(1)
+                Text(verbatim: track.artist ?? "YouTube Music")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 6) {
+                NotchMediaButton(systemName: "backward.fill", size: 12, help: "Previous") { media.previous() }
+                NotchMediaButton(systemName: track.isPlaying ? "pause.fill" : "play.fill", size: 14,
+                                 help: track.isPlaying ? "Pause" : "Play") { media.togglePlayPause() }
+                NotchMediaButton(systemName: "forward.fill", size: 12, help: "Next") { media.next() }
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.06)))
     }
 }
 

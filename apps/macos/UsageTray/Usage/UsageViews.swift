@@ -39,10 +39,6 @@ struct NotchUsageTab: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
             }
-            // A hovered reset badge's details, over every card.
-            .overlayPreferenceValue(UsageResetHoverKey.self) { hovered in
-                UsageResetHoverCard(hovered: hovered)
-            }
         }
     }
 }

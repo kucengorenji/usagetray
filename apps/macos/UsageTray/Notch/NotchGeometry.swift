@@ -9,6 +9,7 @@ nonisolated struct NotchScreen: Equatable, Sendable {
     let safeAreaTop: CGFloat
     let leftArea: NSRect?
     let rightArea: NSRect?
+    var isBuiltIn = false
 }
 
 /// Where one notch lives: which display, and the closed notch's rect in
@@ -33,6 +34,8 @@ nonisolated enum NotchDisplayMode: String, CaseIterable, Sendable {
     /// Every display: hardware notches where there are some, a virtual one
     /// everywhere else.
     case allDisplays
+    case builtInDisplay
+    case externalDisplay
 }
 
 /// Where the notch is, as pure geometry so the rules are testable without a
@@ -159,6 +162,10 @@ nonisolated enum NotchGeometry {
             return all
         case .mainDisplay:
             return Array(all.prefix(1))
+        case .builtInDisplay:
+            return screens.enumerated().filter(\.element.isBuiltIn).map { all[$0.offset] }
+        case .externalDisplay:
+            return screens.indices.first { !screens[$0].isBuiltIn }.map { [all[$0]] } ?? []
         case .automatic:
             // Every hardware notch, and the main display whatever it is:
             // docked to an external display, that is where the work is.
@@ -175,7 +182,8 @@ nonisolated enum NotchGeometry {
             visibleFrame: screen.visibleFrame,
             safeAreaTop: screen.safeAreaInsets.top,
             leftArea: screen.auxiliaryTopLeftArea,
-            rightArea: screen.auxiliaryTopRightArea
+            rightArea: screen.auxiliaryTopRightArea,
+            isBuiltIn: number.map { CGDisplayIsBuiltin($0.uint32Value) != 0 } ?? false
         )
     }
 

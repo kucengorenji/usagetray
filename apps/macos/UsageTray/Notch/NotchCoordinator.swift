@@ -15,6 +15,7 @@ final class NotchCoordinator {
     private var trayCount: AnyCancellable?
     private var isRunning = false
     private var isLocked = false
+    private var visibilityTimer: Timer?
     private var visibilityObservers: [(NotificationCenter, NSObjectProtocol)] = []
 
     init(tray: TrayModel, media: MediaModel, usage: UsageModel) {
@@ -64,6 +65,8 @@ final class NotchCoordinator {
             center.removeObserver(observer)
         }
         visibilityObservers.removeAll()
+        visibilityTimer?.invalidate()
+        visibilityTimer = nil
         media.onLiveChange = nil
         media.stop()
         teardownControllers()
@@ -190,15 +193,15 @@ final class NotchCoordinator {
         }
         Log.app.info("Notch on \(placements.count, privacy: .public) display(s).")
         updateVisibility()
+        AppDelegate.shared?.applyMenuBarIconVisibility()
         // New notches, maybe on new displays: where are the icons now.
         measureMenuBarIcons()
     }
 
     // MARK: - Visibility
 
-    /// Fullscreen is checked when the Space or the front app changes — and
-    /// again once the fullscreen animation has had time to finish, since
-    /// the window only fills the display at the end of it.
+    /// Workspace events check immediately, then again after the transition.
+    /// A coalesced window check also catches same-app fullscreen changes.
     private func observeVisibility() {
         let workspace = NSWorkspace.shared.notificationCenter
         let distributed = DistributedNotificationCenter.default()
@@ -228,15 +231,31 @@ final class NotchCoordinator {
 
     func updateVisibility() {
         let hides = NotchPreferences.hidesInFullscreen
-        let windows = hides ? NotchVisibility.onScreenWindows() : []
-        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        if hides, !isLocked, isRunning, !Self.isUnderTest {
+            startVisibilityPolling()
+        } else {
+            visibilityTimer?.invalidate()
+            visibilityTimer = nil
+        }
+        let windows = hides && !isLocked ? NotchVisibility.onScreenWindows() : []
         let ownPID = ProcessInfo.processInfo.processIdentifier
         for controller in controllers {
-            let bounds = NotchVisibility.displayBounds(of: controller.model.placement.screenFrame, primaryHeight: primaryHeight)
+            let bounds = CGDisplayBounds(controller.model.placement.displayID)
             let fullscreen = hides && NotchVisibility.isFullscreen(windows: windows, displayBounds: bounds, ownPID: ownPID)
             let visible = NotchVisibility.isVisible(hidesInFullscreen: hides, isFullscreen: fullscreen, isLocked: isLocked)
-            controller.setHidden(!visible)
+            controller.setHidden(!visible, animated: !isLocked)
         }
+    }
+
+    /// VLC can resize into fullscreen without a Space or activation event.
+    private func startVisibilityPolling() {
+        guard visibilityTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateVisibility() }
+        }
+        timer.tolerance = 0.15
+        RunLoop.main.add(timer, forMode: .common)
+        visibilityTimer = timer
     }
 
     private func teardownControllers() {
