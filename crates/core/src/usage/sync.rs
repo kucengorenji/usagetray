@@ -251,19 +251,23 @@ mod tests {
         assert_eq!(local_bucket.agent, "Codex CLI");
 
         // Adding another device via Device grouping keeps all devices distinct.
-        let linux_row = vec![HourlyRow {
-            device: "Linux".into(),
+        let third = ["Mac", "Windows", "Linux"]
+            .into_iter()
+            .find(|device| *device != local_device() && *device != remote)
+            .unwrap();
+        let third_row = vec![HourlyRow {
+            device: third.into(),
             hour_ms: h1,
             provider: "claude".into(),
             model: "claude-sonnet-4-6".into(),
-            agent: "Claude · Linux".into(),
+            agent: format!("Claude · {third}"),
             uncached: 250,
             cached: 0,
             creation: 0,
             output: 50,
             reasoning: 0,
         }];
-        store.merge_shared_hourly(&linux_row).unwrap();
+        store.merge_shared_hourly(&third_row).unwrap();
         let by_device = store.usage(DateTime::<Utc>::UNIX_EPOCH, "device").unwrap();
         let dev_sum = |dev: &str| -> i64 {
             by_device
@@ -274,7 +278,7 @@ mod tests {
         };
         assert_eq!(dev_sum(local_device()), 1000);
         assert_eq!(dev_sum(remote), 1600);
-        assert_eq!(dev_sum("Linux"), 300);
+        assert_eq!(dev_sum(third), 300);
     }
 
     #[test]

@@ -2,22 +2,56 @@
 
 See how much of each AI plan you have left: every Claude, Codex, Antigravity and Grok account signed in on your machine, with no extra login.
 
-- **`usagetray`** is a terminal app for macOS, Linux, WSL and Windows.
-  It has an interactive UI plus `--once`, `--json` and `--usage` output.
-- **UsageTray.app** is a macOS notch app (SwiftUI and AppKit, `apps/macos`).
-  The notch opens into Home, Music, Usage and Tray tabs, warns when a limit runs low, and keeps files you drop on it; the menu bar shows the lowest percentage left.
-  It grew out of Dropsini 6.0, a notch app for files and media, and takes over its shelves, Tray and settings on first launch.
-- **UsageTray for Windows** is a notch at the top of your screen (Win32, Direct2D and DirectComposition, no webview).
-  Closed, it shows the lowest percentage left and one bar per account.
-  Hover it and it opens into pages for every account, token usage and cost, and settings.
+| App | Platform | Interface |
+|---|---|---|
+| **UsageTray.app** | macOS | Notch with Home, Music, Usage and file Tray tabs |
+| **UsageTray for Windows** | Windows | Notch with Home, Music, Usage, Report and Settings pages |
+| **`usagetray`** | macOS, Linux, WSL, Windows | Interactive terminal UI, text and JSON output |
 
-All three share one Rust core (`crates/core`) and one local database; the macOS app reaches it through `crates/ffi`.
-How the macOS app came together is in `docs/merge-plan.md`; until it is finished, the earlier Rust menu bar app (`crates/macos`) can still be installed with `--legacy-app`.
+All three share one Rust core and a local SQLite database on each device.
+The macOS notch app already combines UsageTray's account monitoring with Dropsini's files and media features.
+It takes over Dropsini's shelves, Tray and settings on first launch.
+
+[Install](#install) · [Use](#use) · [Features](#product-checklist) · [Sources](#what-it-reads-and-from-where) · [Data](#data) · [Build](#build)
+
+## Install
+
+### macOS, Linux and WSL
+
+Needs [Rust](https://rustup.rs) (stable 1.87+) and the CLIs you already use (`claude`, `codex`, `agy`).
+The macOS app also needs Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+
+```sh
+git clone https://github.com/kucengorenji/usagetray.git
+cd usagetray
+./install.sh          # terminal app → ~/.local/bin/usagetray
+./install.sh --app    # macOS: also the notch app → /Applications/UsageTray.app
+```
+
+Update: `git pull && ./install.sh` (add `--app` on macOS).
+`--app` quits Dropsini if it is running, so its data can move over.
+macOS sees the app as new, so grant Accessibility and Input Monitoring again if you use the shake gesture.
+Run `./scripts/create-signing-cert.sh` before the first macOS build to create a local signing certificate (or reuse Dropsini's), so those grants survive rebuilds.
+Uninstall: `./install.sh --uninstall` (keeps your data; add `--purge` to delete it).
+
+### Windows
+
+From the clone in PowerShell, with Rust and the MSVC toolchain:
+
+```powershell
+.\install.ps1               # notch app and terminal app → %LOCALAPPDATA%\Programs\UsageTray
+.\install.ps1 -Uninstall    # keeps your data; add -Purge to delete it
+```
+
+The installer needs no administrator rights.
+It adds a Start menu shortcut, an entry in Settings > Apps, and the install folder to your user `PATH` for `usagetray`.
+It replaces the earlier Tauri build of UsageTray if that is installed.
+Update with `git pull; .\install.ps1`.
 
 ## Product checklist
 
 `[x]` means implemented in this repository; `[ ]` means not implemented on that platform.
-These describe the current source, rather than an older installed binary.
+These describe the current source; an older installed binary may differ.
 
 ### Shared usage features
 
@@ -31,7 +65,8 @@ These describe the current source, rather than an older installed binary.
 - [x] Repository-owned cross-device token history through committed per-device JSON files.
 - [x] Start stopped instances from their account cards.
 
-### macOS
+<details>
+<summary><strong>macOS features</strong></summary>
 
 - [x] Home, Music, Usage and file Tray tabs; Settings and Report in separate windows.
 - [x] Icon tabs beside the camera notch, with directional tab transitions and sideways swipe.
@@ -56,7 +91,10 @@ These describe the current source, rather than an older installed binary.
 - [x] Optional menu bar icon with the lowest quota remaining.
 - [ ] Discover Windows WSL accounts from macOS.
 
-### Windows
+</details>
+
+<details>
+<summary><strong>Windows features</strong></summary>
 
 - [x] Home, Music, Usage, Report and Settings pages inside the notch.
 - [x] Icon navigation centred at the top of the notch.
@@ -74,41 +112,14 @@ These describe the current source, rather than an older installed binary.
 - [x] System tray icon with the lowest quota remaining.
 - [x] Read accounts from already-running WSL distros.
 
+</details>
+
 The terminal app supports limits, reports, notifications, refresh settings and instance launching.
-The legacy Rust macOS menu bar app remains available through `--legacy-app`; the Swift notch app is the current macOS interface.
 Update this checklist whenever a change adds or removes a feature.
 
-## Install
-
-Needs [Rust](https://rustup.rs) (stable 1.87+) and the CLIs you already use (`claude`, `codex`, `agy`).
-The macOS app also needs Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
-
-```sh
-git clone https://github.com/kucengorenji/usagetray.git
-cd usagetray
-./install.sh          # terminal app → ~/.local/bin/usagetray
-./install.sh --app    # macOS: also the notch app → /Applications/UsageTray.app
-```
-
-Update: `git pull && ./install.sh` (add `--app` on macOS).
-`--app` quits Dropsini if it is running, so its data can move over.
-macOS sees the app as new, so grant Accessibility and Input Monitoring again if you use the shake gesture.
-Before the first build, `scripts/create-signing-cert.sh` makes a local signing certificate (or reuses Dropsini's), so those grants survive rebuilds.
-Uninstall: `./install.sh --uninstall` (keeps your data; add `--purge` to delete it).
-
-On Windows, from the clone in PowerShell (Rust with the MSVC toolchain):
-
-```powershell
-.\install.ps1               # notch app and terminal app → %LOCALAPPDATA%\Programs\UsageTray
-.\install.ps1 -Uninstall    # keeps your data; add -Purge to delete it
-```
-
-The installer needs no administrator rights.
-It adds a Start menu shortcut, an entry in Settings > Apps, and the install folder to your user `PATH` for `usagetray`.
-It replaces the earlier Tauri build of UsageTray if that is installed.
-Update with `git pull; .\install.ps1`.
-
 ## Use
+
+### Terminal
 
 ```sh
 usagetray                         # interactive UI
@@ -124,8 +135,6 @@ The exit code is non-zero when no account could be read.
 Keys: `Tab` / `1-3` switch tabs, `↑↓` / `jk` select, `r` refresh, `s` start the selected account's stopped instance, `c` cost mode, `t` / `g` change the usage range and grouping, `?` help, `q` quit.
 You can also click tabs, cards and **[Start]** with the mouse.
 Colors use the 16 ANSI colors of your terminal theme, and `NO_COLOR` turns them off.
-
-The menu bar app accepts `--demo`, plus `--window` to open the full window at launch.
 
 ### The macOS notch
 
@@ -153,17 +162,20 @@ The tray icon shows the lowest remaining percentage; right-click it for the menu
 
 `UsageTrayNotch.exe` accepts `--demo`, `--open` and `--snapshot <dir>` for design-review PNGs.
 
-**Fast by design.**
-All apps open on the last snapshot from the local database, so there is no wait.
+### Refresh behavior
+
+All apps open on the last snapshot from the local database.
 Opening or focusing the UI does not trigger a quota refresh.
 At the scheduled interval, or when you press Refresh, fresh numbers load in the background: each probe runs in parallel, a spinner (`⟳ syncing` in the terminal) marks the accounts being updated, and each card changes as soon as its own probe returns.
 
-**Provider logos.**
+### Provider logos
+
 The apps show each provider's logo using the icon of the matching installed app: on a Mac `Claude.app`, `Codex.app` or `ChatGPT.app`, `Antigravity.app` and `Grok Bot.app`; on Windows the Claude, Codex (ChatGPT) and Antigravity apps from the Start menu.
 They read them at runtime, so the repository ships no brand artwork.
 If an app is not installed, a colored dot or initial is shown instead.
 
-**Reading a bar.**
+### Reading a bar
+
 The fill is how much of the limit is used.
 The vertical line marks how far through the 5-hour or weekly window you are.
 If the fill is left of the line, the limit will last until it resets.
@@ -174,7 +186,7 @@ The pill on the right shows the time until reset.
 | Source | macOS | Linux / WSL | Windows |
 |---|---|---|---|
 | Claude CLI | `~/.claude`, `~/.claude-*`; identity from `.claude.json` (`~/.claude.json` for the default dir) | same, plus `.credentials.json` as the "signed in" marker | `%USERPROFILE%\.claude`, plus running WSL distros |
-| Claude desktop | `~/Library/Application Support/Claude*/plan-usage-history.json` | — | `%LOCALAPPDATA%\Claude-Data\claude_*`, `%APPDATA%\Claude`, `%USERPROFILE%\ClaudeProfiles\*\UserData` |
+| Claude desktop | `~/Library/Application Support/Claude*/plan-usage-history.json` | N/A | `%LOCALAPPDATA%\Claude-Data\claude_*`, `%APPDATA%\Claude`, `%USERPROFILE%\ClaudeProfiles\*\UserData` |
 | Codex | `~/.codex`, `~/.codex-*` with `auth.json` | same | same, plus `Documents\Codex\Profiles\*\codex-home` and running WSL distros |
 | Antigravity | `agy` on `PATH` or in `~/.local/bin`; `~/.gemini/antigravity*/conversations` | same | `agy` in running WSL distros; IDE conversations for token history |
 | Grok | CLI: `~/.grok*` sessions and billing logs; Bot: `~/Library/Application Support/Grok Bot*/sand-client-persistence` | CLI logs | CLI logs; Bot: `%APPDATA%\Grok Bot*\sand-client-persistence` |
@@ -184,7 +196,11 @@ The pill on the right shows the time until reset.
   If that fails, they fall back to the newest rollout file.
   On Windows without `codex` on `PATH`, the copy the Codex desktop app keeps in `%USERPROFILE%\.codex` is used.
 - **Antigravity limits** come from `agy -p /usage --output-format json`.
-- **Grok** reads the CLI's logged `creditUsagePercent` and Grok Bot's cached weekly percentage and reset time. Bot caches are selected by the active account slot, with separate quota pools for teams. Readings retain the original timestamp; open Grok Bot to update an old cache. Each CLI profile has its own key. Link clients sharing a quota with `profiles.json` (below).
+- **Grok** reads the CLI's logged `creditUsagePercent` and Grok Bot's cached weekly percentage and reset time.
+  Bot caches are selected by the active account slot, with separate quota pools for teams.
+  Readings retain the original timestamp; open Grok Bot to update an old cache.
+  Each CLI profile has its own key.
+  Link clients sharing a quota with `profiles.json` (below).
 - **Token history** comes from `projects/**/*.jsonl` (Claude), `sessions/**/*.jsonl` (Codex), the Antigravity conversation DBs and Grok's `sessions/**/updates.jsonl`.
   Files are scanned incrementally.
 - **WSL from Windows**: only distros that are already running are read, because touching a stopped one would boot it.
@@ -201,7 +217,8 @@ Usage changes update the bars without moving cards.
 Inside a card, 5-hour limits precede weekly limits.
 The header still highlights the lowest remaining quota.
 
-For clients without a common account identifier, create `profiles.json` in UsageTray's data directory (see **Data**). Use the account `key` values from `usagetray --json` to explicitly link clients that share the same quota pool:
+For clients without a common account identifier, create `profiles.json` in UsageTray's data directory (see [Data](#data)).
+Use the account `key` values from `usagetray --json` to explicitly link clients that share the same quota pool:
 
 ```json
 [
@@ -222,9 +239,15 @@ For clients without a common account identifier, create `profiles.json` in Usage
 ]
 ```
 
-Restart UsageTray after editing the file. Profiles appear in file order within each provider; unlisted accounts follow by title. A profile appears only when it has an observation. UsageTray uses the newest reading for a shared pool, keeps the original timestamps and history, and never adds percentages together. Unlisted accounts and team pools stay separate. Account keys may appear only once, and must match the profile's provider; invalid files produce a startup error. This file contains labels and account identifiers, never credentials.
+Restart UsageTray after editing the file.
+Profiles appear in file order within each provider; unlisted accounts follow by title.
+A profile appears only when it has an observation.
+UsageTray uses the newest reading for a shared pool, keeps the original timestamps and history, and never adds percentages together.
+Unlisted accounts and team pools stay separate.
+Account keys may appear only once, and must match the profile's provider; invalid files produce a startup error.
+This file contains labels and account identifiers, never credentials.
 
-**Privacy**
+### Privacy and cost estimates
 
 - UsageTray never reads, refreshes or stores OAuth or API tokens, and never touches the Keychain or Credential Manager.
 - It never sends a prompt, so checking limits uses no quota.
@@ -253,7 +276,8 @@ A manual refresh starts a new interval; restarting the app preserves the last re
 With no previous refresh, the first launch fetches usage automatically.
 Choose 5, 10, 15, 30 or 45 minutes, or 1, 2 or 3 hours in Settings (default: 1 hour); in the terminal press `b` on the Settings tab.
 The header always shows when the last refresh ran and when the next one is due, and while a refresh runs it shows "Updating 3 of 7 sources" with a progress bar.
-Token scans run with the scheduled or manual refresh. A saved interval that is no longer offered migrates to the 1-hour default.
+Token scans run with the scheduled or manual refresh.
+A saved interval that is no longer offered migrates to the 1-hour default.
 Notifications fire at 80% and 95% used (once per window cycle) and when an exhausted limit resets.
 
 ### Cross-device history in this repository
@@ -289,9 +313,15 @@ Requires stable Rust 1.87 or newer.
 
 ```sh
 cargo build --release -p usagetray-tui                 # target/release/usagetray
-cargo xtask bundle-macos                               # dist/UsageTray.app (macOS)
 cargo build --release -p usagetray-windows             # target\release\UsageTrayNotch.exe (Windows)
 cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --check
+```
+
+To build the macOS notch app without installing it:
+
+```sh
+(cd apps/macos && xcodegen generate && ./build.sh)
+open apps/macos/build/UsageTray.app
 ```
 
 The notch app in `apps/macos` reaches core through `crates/ffi` (UniFFI).
@@ -310,15 +340,25 @@ Workspace layout:
 crates/core      discovery, liveness, probes, parsers, store, pricing, pace, alerts, scheduler
 crates/ffi       core for Swift (UniFFI), plus the UsageTrayCore Swift package in crates/ffi/swift
 crates/tui       the `usagetray` binary (ratatui + crossterm)
-crates/macos     the menu bar app (objc2 + AppKit)
+crates/macos     legacy menu bar fallback (objc2 + AppKit)
 crates/windows   the notch app (windows-rs: Win32, Direct2D, DirectWrite, DirectComposition)
 xtask            app bundling and signing, Windows icon
-apps/macos       the notch app (Swift, SwiftUI and AppKit), still called Dropsini; see its README
+apps/macos       UsageTray.app (Swift, SwiftUI and AppKit)
 ```
+
+### Legacy macOS fallback
+
+The earlier Rust menu bar app remains in `crates/macos` and can be installed with `./install.sh --legacy-app`.
+It is a fallback for the current Swift notch app; installing either replaces `/Applications/UsageTray.app`.
+Its `--demo` flag uses demo data, and `--window` opens the full window at launch.
+`cargo xtask bundle-macos` builds this legacy app into `dist/UsageTray.app`.
+
+The [merge plan](docs/merge-plan.md) records the integration stages and the criteria for removing the fallback.
+The remaining cleanup is separate from the integration already shipped in the notch app.
 
 ## Next steps
 
-- Merge the macOS menu bar app into the notch app in `apps/macos` (`docs/merge-plan.md`).
+- Retire the legacy macOS fallback after the merge plan's validation criteria are met.
 - Detect Windows desktop instances from inside WSL (`/mnt/c/Users/<user>`, `tasklist.exe`).
 
 ## License
