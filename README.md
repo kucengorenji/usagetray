@@ -64,6 +64,7 @@ These describe the current source; an older installed binary may differ.
 - [x] Reports grouped by provider, model, agent or device, from 24 hours through all history.
 - [x] Repository-owned cross-device token history through committed per-device JSON files.
 - [x] Start stopped instances from their account cards.
+- [x] Global rules (`AGENTS.md`) quick-open and per-agent symlink status checks across profiles.
 
 <details>
 <summary><strong>macOS features</strong></summary>

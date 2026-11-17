@@ -145,6 +145,18 @@ pub fn claude_desktop_dirs() -> Vec<PathBuf> {
             }
         }
     }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let base = crate::util::home_dir().join(".config");
+        if let Ok(rd) = std::fs::read_dir(&base) {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().to_string();
+                if name.starts_with("Claude") && e.path().is_dir() {
+                    out.push(e.path());
+                }
+            }
+        }
+    }
     out.sort();
     out
 }
@@ -309,9 +321,9 @@ pub fn cursor_running(cmdlines: &[String]) -> bool {
 }
 
 /// Profile name for a desktop data dir that lives in a per-profile folder
-/// (`ClaudeProfiles\<name>\UserData` on Windows).
+/// (`ClaudeProfiles\<name>\UserData` on Windows or `/mnt/c/Users/.../ClaudeProfiles/<name>/UserData` in WSL).
 pub fn profile_name(dir: &std::path::Path) -> Option<String> {
-    if !cfg!(windows) || dir.file_name()? != "UserData" {
+    if !(cfg!(windows) || is_wsl()) || dir.file_name()? != "UserData" {
         return None;
     }
     Some(dir.parent()?.file_name()?.to_string_lossy().into_owned())
@@ -526,13 +538,210 @@ fn windows_toast_script(title: &str, body: &str) -> String {
     )
 }
 
-/// Platform-only discovery: WSL distros when running on Windows.
+/// Windows user profile folders visible from WSL (`/mnt/c/Users/<name>`), without spawning
+/// a Windows process.
+pub fn wsl_windows_homes() -> Vec<PathBuf> {
+    if !is_wsl() {
+        return Vec::new();
+    }
+    if let Some(explicit) = std::env::var_os("AIDASH_WIN_HOME").map(PathBuf::from) {
+        if explicit.is_dir() {
+            return vec![explicit];
+        }
+    }
+    let Ok(rd) = std::fs::read_dir("/mnt/c/Users") else {
+        return Vec::new();
+    };
+    let skip = ["All Users", "Default", "Default User", "Public"];
+    let mut homes: Vec<PathBuf> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_dir()
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| !n.starts_with('.') && !skip.contains(&n))
+        })
+        .collect();
+    homes.sort();
+    homes
+}
+
+#[cfg(target_os = "linux")]
+fn discover_windows_from_wsl(inv: &mut Inventory) {
+    use crate::discovery::{dirs_with_prefix, suffix};
+    use crate::model::{Instance, InstanceKind, Provider};
+
+    for win_home in wsl_windows_homes() {
+        // Claude Desktop passive histories on Windows.
+        let mut desktop_dirs = Vec::new();
+        if let Ok(rd) = std::fs::read_dir(win_home.join("AppData/Local/Claude-Data")) {
+            for e in rd.flatten() {
+                if e.file_name().to_string_lossy().starts_with("claude_") {
+                    desktop_dirs.push(e.path());
+                }
+            }
+        }
+        desktop_dirs.push(win_home.join("AppData/Roaming/Claude"));
+        if let Ok(rd) = std::fs::read_dir(win_home.join("ClaudeProfiles")) {
+            for e in rd.flatten() {
+                desktop_dirs.push(e.path().join("UserData"));
+            }
+        }
+        desktop_dirs.sort();
+        for dir in desktop_dirs {
+            if !dir.join("plan-usage-history.json").is_file() {
+                continue;
+            }
+            let lbl = match profile_name(&dir) {
+                Some(p) => format!("Windows Desktop · {p}"),
+                None => "Windows Desktop".into(),
+            };
+            inv.instances.push(Instance {
+                id: format!("claude-desktop:{}", dir.display()),
+                provider: Provider::Claude,
+                kind: InstanceKind::Desktop,
+                label: lbl,
+                launcher: None,
+                home: dir,
+                bin: None,
+                running: false,
+                problem: None,
+                wsl: None,
+            });
+        }
+
+        // Grok Bot desktop caches on Windows.
+        if let Ok(rd) = std::fs::read_dir(win_home.join("AppData/Roaming")) {
+            let mut dirs: Vec<_> = rd
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n == "Grok Bot" || n.starts_with("Grok Bot "))
+                        && crate::limits::grok::desktop_source(p).is_some()
+                })
+                .collect();
+            dirs.sort();
+            for dir in dirs {
+                let lbl = match suffix(&dir, "Grok Bot") {
+                    Some(s) => format!("Windows Desktop · {s}"),
+                    None => "Windows Desktop".into(),
+                };
+                inv.instances.push(Instance {
+                    id: format!("grok-desktop:{}", dir.display()),
+                    provider: Provider::Grok,
+                    kind: InstanceKind::Desktop,
+                    label: lbl,
+                    running: false,
+                    home: dir,
+                    bin: None,
+                    launcher: None,
+                    problem: None,
+                    wsl: None,
+                });
+            }
+        }
+
+        // Windows Claude CLI transcript folders.
+        for dir in dirs_with_prefix(&win_home, ".claude") {
+            let lbl = match suffix(&dir, ".claude") {
+                Some(s) => format!("Claude Windows · {s}"),
+                None => "Claude Windows".into(),
+            };
+            if dir.join("projects").is_dir() {
+                inv.claude_dirs.push((dir, lbl));
+            }
+        }
+
+        // Windows Codex CLI / Desktop profile homes (passive rollout fallback + token history).
+        let mut codex_dirs: Vec<(PathBuf, String)> = dirs_with_prefix(&win_home, ".codex")
+            .into_iter()
+            .map(|d| {
+                let lbl = match suffix(&d, ".codex") {
+                    Some(s) => format!("Windows CLI · {s}"),
+                    None => "Windows CLI".into(),
+                };
+                (d, lbl)
+            })
+            .collect();
+        for docs in [
+            win_home.join("Documents"),
+            win_home.join("OneDrive/Documents"),
+        ] {
+            if let Ok(rd) = std::fs::read_dir(docs.join("Codex/Profiles")) {
+                for e in rd.flatten() {
+                    let root = e.path();
+                    let home = root.join("codex-home");
+                    if home.is_dir() {
+                        let name = root
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        codex_dirs.push((home, format!("Windows Desktop · {name}")));
+                    }
+                }
+            }
+        }
+        for (dir, lbl) in codex_dirs {
+            if dir.join("sessions").is_dir() {
+                inv.codex_homes.push((dir.clone(), format!("Codex {lbl}")));
+            }
+            if dir.join("auth.json").is_file() && dir.join("sessions").is_dir() {
+                inv.instances.push(Instance {
+                    id: format!("codex-cli:{}", dir.display()),
+                    provider: Provider::Codex,
+                    kind: InstanceKind::Cli,
+                    label: lbl,
+                    home: dir,
+                    bin: None,
+                    launcher: None,
+                    running: false,
+                    problem: None,
+                    wsl: None,
+                });
+            }
+        }
+
+        // Windows Grok CLI passive billing logs + sessions.
+        for dir in dirs_with_prefix(&win_home, ".grok") {
+            let lbl = match suffix(&dir, ".grok") {
+                Some(s) => format!("Windows CLI · {s}"),
+                None => "Windows CLI".into(),
+            };
+            if dir.join("sessions").is_dir() {
+                inv.grok_homes.push((dir.clone(), format!("Grok {lbl}")));
+            }
+            if dir.join("auth.json").is_file() || dir.join("logs").is_dir() {
+                inv.instances.push(Instance {
+                    id: format!("grok-cli:{}", dir.display()),
+                    provider: Provider::Grok,
+                    kind: InstanceKind::Cli,
+                    label: lbl,
+                    home: dir,
+                    running: false,
+                    problem: None,
+                    bin: None,
+                    launcher: None,
+                    wsl: None,
+                });
+            }
+        }
+    }
+}
+
+/// Platform-only discovery: WSL distros when running on Windows, and Windows passive sources from WSL.
 #[allow(unused_variables)]
 pub fn discover_extra(inv: &mut Inventory, running: &[String]) {
     #[cfg(windows)]
     {
         codex_profiles(inv);
         crate::wsl::discover(inv);
+    }
+    #[cfg(target_os = "linux")]
+    if is_wsl() {
+        discover_windows_from_wsl(inv);
     }
 }
 

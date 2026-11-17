@@ -90,12 +90,23 @@ pub fn parse_app_server(
             account_result
                 .and_then(|r| r.get("workspaceRouting"))
                 .and_then(|w| str_of(w, "chatgptAccountId"))
+        })
+        .or_else(|| {
+            account.and_then(|a| {
+                str_of(a, "accountId")
+                    .or_else(|| str_of(a, "chatgptAccountId"))
+                    .or_else(|| str_of(a, "organizationId"))
+            })
         });
-    let workspace = account_result.and_then(|r| str_of(r, "workspaceName"));
-    let key = match (&account_id, &email) {
-        (Some(id), _) => format!("codex:{id}"),
-        (None, Some(e)) => format!("codex:email:{e}"),
-        (None, None) => format!("codex:instance:{instance_id}"),
+    let workspace = account_result
+        .and_then(|r| str_of(r, "workspaceName"))
+        .or_else(|| account.and_then(|a| str_of(a, "workspaceName")));
+    let key = match (&account_id, &workspace, &email) {
+        (Some(id), _, _) => format!("codex:{id}"),
+        (None, Some(ws), Some(e)) => format!("codex:ws:{ws}:{e}"),
+        (None, Some(ws), None) => format!("codex:ws:{ws}"),
+        (None, None, Some(e)) => format!("codex:email:{e}"),
+        (None, None, None) => format!("codex:instance:{instance_id}"),
     };
     let title = workspace
         .clone()

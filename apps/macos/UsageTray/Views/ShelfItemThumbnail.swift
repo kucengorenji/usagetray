@@ -120,6 +120,7 @@ final class ThumbnailCache {
     static let shared = ThumbnailCache()
 
     private var cache: [UUID: NSImage] = [:]
+    private var placeholders: [UUID: NSImage] = [:]
     /// Items whose cached picture is the file's icon because Quick Look
     /// couldn't produce a preview. Worth retrying later: the usual reason is
     /// that we asked while the file was still being copied into staging, or
@@ -134,17 +135,19 @@ final class ThumbnailCache {
 
     /// Something to draw on the very first frame, with no work behind it.
     func placeholder(for item: ShelfItem) -> NSImage {
-        if let cached = cache[item.id] {
+        if let cached = cache[item.id] ?? placeholders[item.id] {
             return cached
         }
-        // The file's own icon, not a generic glyph. It is cheap and
-        // synchronous, and it already looks like the thing — so when the
-        // Quick Look preview crossfades in over it, the change is a picture
-        // sharpening rather than one image becoming a different one.
+        // The file's own icon, not a generic glyph. Cached so rendering never
+        // queries LaunchServices repeatedly while the Tray animates.
         if let url = item.resolvedURL, item.type == .file || item.type == .image {
-            return NSWorkspace.shared.icon(forFile: url.path)
+            let icon = NSWorkspace.shared.icon(forFile: url.path)
+            placeholders[item.id] = icon
+            return icon
         }
-        return Self.symbol(for: item)
+        let sym = Self.symbol(for: item)
+        placeholders[item.id] = sym
+        return sym
     }
 
     /// Starts resolving an item's preview without waiting for it to be shown.
@@ -214,6 +217,7 @@ final class ThumbnailCache {
 
     func forget(_ id: UUID) {
         cache[id] = nil
+        placeholders[id] = nil
         fallbacks.remove(id)
     }
 

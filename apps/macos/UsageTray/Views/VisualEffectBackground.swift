@@ -35,6 +35,8 @@ struct VisualEffectBackground: NSViewRepresentable {
     var tint: NSColor?
     /// Liquid Glass when the system has it and Settings hasn't turned it off.
     var prefersLiquidGlass = true
+    /// Interactive pointer refraction on macOS 27+; off for non-interactive chrome backdrops.
+    var isInteractive = true
 
     /// Whether this system can draw Liquid Glass at all.
     static var liquidGlassAvailable: Bool {
@@ -78,9 +80,8 @@ struct VisualEffectBackground: NSViewRepresentable {
         glass.cornerRadius = cornerRadius
         glass.tintColor = tint?.withAlphaComponent(Self.tintStrength)
         if #available(macOS 27.0, *) {
-            // The glass answers the pointer — it is something you drop onto
-            // and drag out of, so it should feel touchable.
-            glass.effectIsInteractive = true
+            // The glass answers the pointer on interactive shelves; static backdrops keep it off.
+            glass.effectIsInteractive = isInteractive
         }
     }
 

@@ -42,10 +42,11 @@ struct NotchArtwork: View {
 struct NotchScrubber: View {
     let media: MediaModel
     let nowPlaying: NowPlaying
+    var isActive = true
     @State private var dragProgress: Double?
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: nowPlaying.isPlaying ? 0.5 : 3600)) { context in
+        TimelineView(.periodic(from: .now, by: nowPlaying.isPlaying && isActive ? 0.5 : 3600)) { context in
             let progress = dragProgress ?? nowPlaying.progress(at: context.date) ?? 0
             let duration = nowPlaying.duration ?? 0
             HStack(spacing: 8) {

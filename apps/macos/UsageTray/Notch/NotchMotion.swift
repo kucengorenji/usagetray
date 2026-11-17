@@ -7,31 +7,32 @@ extension Motion {
     // a hint of spring, growing is near critical, and shrinking keeps just
     // enough spring to land rather than stop.
 
-    /// The notch opening into its panel, and switching tabs. A little
-    /// slower than layout, because it is the biggest thing that moves.
+    /// The notch opening into its panel (`design.md` §13.6): crisp and
+    /// near-critically damped so it settles cleanly without lag or bounce.
     static var notch: Animation? {
-        isReduced ? nil : .spring(response: 0.42, dampingFraction: 1)
+        isReduced ? nil : .spring(response: 0.30, dampingFraction: 0.96)
     }
 
-    /// Content settles after the shell starts opening and clears before closing.
+    /// Content settles right as the shell opens and clears swiftly before closing
+    /// so no inner elements linger while the shell retracts.
     static var notchContentIn: Animation? {
-        isReduced ? nil : .easeOut(duration: 0.18).delay(0.04)
+        isReduced ? nil : .easeOut(duration: 0.16).delay(0.02)
     }
 
     static var notchContentOut: Animation? {
-        isReduced ? nil : .easeOut(duration: 0.16)
+        isReduced ? nil : .easeOut(duration: 0.12)
     }
 
-    /// One tab giving way to another, and the shape following it: a little
-    /// quicker than opening, no overshoot to speak of, so a resize between
-    /// a small tab and a big one glides rather than snaps.
+    /// One tab giving way to another, and the shape following it: snappy and
+    /// critically damped so resizing between a small tab and a large one glides.
     static var notchTab: Animation? {
-        isReduced ? nil : .spring(response: 0.38, dampingFraction: 0.9)
+        isReduced ? nil : .spring(response: 0.28, dampingFraction: 0.96)
     }
 
-    /// Going back into the hardware: no wobble at the camera.
+    /// Going back into the hardware: quick and critically damped so it never
+    /// dips past closed or leaves a long asymptotic tail.
     static var notchClose: Animation? {
-        isReduced ? nil : .spring(response: 0.36, dampingFraction: 1)
+        isReduced ? nil : .spring(response: 0.25, dampingFraction: 1)
     }
 
     /// An empty notch swelling under the pointer.

@@ -229,6 +229,13 @@ final class UsageSummaryTests: XCTestCase {
         XCTAssertFalse(later.isSameContent(as: first))
     }
 
+    func testRuleStatesMapLinkedAndUnlinkedCorrectly() {
+        XCTAssertTrue(RuleState.linked.isLinked)
+        XCTAssertFalse(RuleState.missing.isLinked)
+        XCTAssertFalse(RuleState.brokenLink.isLinked)
+        XCTAssertFalse(RuleState.unlinked.isLinked)
+    }
+
     // MARK: - Fixtures
 
     private func lowest(_ left: Double) -> Lowest {
@@ -280,7 +287,8 @@ final class UsageSummaryTests: XCTestCase {
             note: nil,
             hint: nil,
             syncing: false,
-            leftPercent: windows.map(\.leftPercent).min()
+            leftPercent: windows.map(\.leftPercent).min(),
+            rules: []
         )
     }
 
@@ -303,6 +311,7 @@ final class UsageSummaryTests: XCTestCase {
             providers: [],
             accounts: [account("a", windows: [window("5h", left: 42)])],
             found: [],
+            globalRules: GlobalRules(canonicalPath: nil, displayPath: nil, checks: [], allLinked: false, linkedCount: 0),
             settings: CoreSettings(notifications: true, idrPerUsd: nil, costMode: .usd, refreshIntervalSecs: 3600)
         )
     }

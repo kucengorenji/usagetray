@@ -12,7 +12,8 @@ use usagetray_core::fmt as format;
 use usagetray_core::model::{Provider, WindowKind};
 use usagetray_core::pricing::{format_cost, CostMode, ESTIMATE_LABEL};
 use usagetray_core::state::{
-    interval_short_label, short_title, AccountDto, Freshness, WindowDto, REFRESH_CHOICES,
+    account_names, interval_short_label, AccountDto, AccountNames, Freshness, WindowDto,
+    REFRESH_CHOICES,
 };
 use usagetray_core::{StateDto, UsageReport};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap;
@@ -134,6 +135,11 @@ pub enum Action {
     PlayQueue(usize),
     /// Bring the app that plays to the front.
     OpenPlayer,
+    /// Open a local file (global rules / agent rules) and show a tooltip on hover.
+    OpenFile {
+        path: String,
+        tooltip: String,
+    },
     /// Shows its text in a tooltip under the pointer; a click does nothing.
     Tooltip(String),
 }
@@ -618,7 +624,10 @@ pub fn expanded(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32, h: f32) -
 pub fn tooltip(c: &mut Canvas, hits: &[Hit], mouse: Option<(f32, f32)>, bounds: Rect) {
     let Some((mx, my)) = mouse else { return };
     let Some(text) = hits.iter().rev().find_map(|h| match &h.action {
-        Action::Tooltip(t) if h.r.contains(mx, my) => Some((t, h.r)),
+        Action::Tooltip(t) if h.r.contains(mx, my) => Some((t.as_str(), h.r)),
+        Action::OpenFile { tooltip, .. } if !tooltip.is_empty() && h.r.contains(mx, my) => {
+            Some((tooltip.as_str(), h.r))
+        }
         _ => None,
     }) else {
         return;
@@ -706,13 +715,14 @@ pub fn header(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32) {
     let nav_left = track.x - 10.0;
     let nav_right = track.right() + 10.0;
 
+    let names = account_names(&s.accounts);
     let mut x = PAD;
     let alerts = alerting_accounts(&s.accounts);
     if !alerts.is_empty() {
         let max_x = nav_left;
         let show_name = (nav_left - PAD) >= 140.0 && alerts.len() == 1;
         for (acc, win, alert) in &alerts {
-            let name = short_title(&acc.title);
+            let name = names.short(acc);
             let name_w = if show_name {
                 c.measure(&name, Font::semibold(11.5)).0.min(92.0)
             } else {
@@ -824,7 +834,52 @@ pub fn header(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32) {
 
     let btn = Rect::new(w - PAD - 30.0, cy - 15.0, 30.0, 30.0);
     icon_button(c, v, hits, btn, "\u{E72C}", Action::Refresh, s.refreshing);
-    let mut right = btn.x - 8.0;
+    let mut right = btn.x - 4.0;
+    if v.page == Page::Usage
+        && (!s.global_rules.checks.is_empty() || s.global_rules.canonical_path.is_some())
+    {
+        let rbtn = Rect::new(right - 30.0, cy - 15.0, 30.0, 30.0);
+        let hot = v.over(rbtn);
+        if hot {
+            c.fill_rrect(rbtn, rbtn.h / 2.0, HOVER);
+        }
+        let col = if s.global_rules.all_linked {
+            if hot {
+                TEXT
+            } else {
+                TEXT2
+            }
+        } else {
+            ORANGE
+        };
+        c.text(
+            "\u{E71B}",
+            Font::icons(13.5),
+            rbtn.x,
+            rbtn.cy(),
+            rbtn.w,
+            col,
+            Align::Center,
+        );
+        let dot_col = if s.global_rules.all_linked {
+            GREEN
+        } else {
+            ORANGE
+        };
+        c.circle(rbtn.right() - 7.0, rbtn.bottom() - 7.0, 3.0, dot_col);
+        let tip = global_rules_tooltip(&s.global_rules);
+        let action = match &s.global_rules.canonical_path {
+            Some(path) => Action::OpenFile {
+                path: path.clone(),
+                tooltip: tip,
+            },
+            None => Action::Tooltip(tip),
+        };
+        hits.push(Hit { r: rbtn, action });
+        right = rbtn.x - 8.0;
+    } else {
+        right -= 4.0;
+    }
     let room = (right - nav_right).max(0.0);
     let narrow = room < 150.0;
     if s.refreshing {
@@ -1076,6 +1131,7 @@ fn home_width(n: usize) -> f32 {
 
 fn home(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
     let gs = gauges(&v.state.accounts);
+    let names = account_names(&v.state.accounts);
     let mut h = if gs.is_empty() {
         empty_state(c, v, area)
     } else {
@@ -1094,7 +1150,7 @@ fn home(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
             let mut x = card.x + (card.w - total) / 2.0;
             let y = card.y + HOME_PAD - 4.0 + row as f32 * CELL_H;
             for g in chunk {
-                ring_cell(c, v, hits, g, Rect::new(x, y, CELL_W, CELL_H));
+                ring_cell(c, v, hits, g, &names, Rect::new(x, y, CELL_W, CELL_H));
                 x += CELL_W + CELL_GAP;
             }
         }
@@ -1195,7 +1251,14 @@ fn home_media_bar(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, m: &MediaView, 
     );
 }
 
-fn ring_cell(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, g: &Gauge, r: Rect) {
+fn ring_cell(
+    c: &mut Canvas,
+    v: &View,
+    hits: &mut Vec<Hit>,
+    g: &Gauge,
+    names: &AccountNames,
+    r: Rect,
+) {
     let hot = v.over(r);
     if hot {
         c.fill_rrect(r.inset(2.0, 2.0), 14.0, Color::white(0.06));
@@ -1266,7 +1329,7 @@ fn ring_cell(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, g: &Gauge, r: Rect) 
         Align::Center,
     );
     c.text(
-        &short_title(&g.account.title),
+        &names.short(g.account),
         Font::text(11.0),
         r.x + 4.0,
         ty + 17.0,
@@ -1826,6 +1889,7 @@ pub fn plan(groups: &[Vec<f32>], max_w: f32) -> Vec<Vec<usize>> {
 
 /// Card heights and the plan for them, plus how many columns it uses.
 fn usage_plan(c: &mut Canvas, v: &View, max_w: f32) -> (Vec<Vec<usize>>, usize, Vec<f32>) {
+    let names = account_names(&v.state.accounts);
     let dry = c.dry;
     c.dry = true;
     let mut scratch = Vec::new();
@@ -1833,7 +1897,16 @@ fn usage_plan(c: &mut Canvas, v: &View, max_w: f32) -> (Vec<Vec<usize>>, usize, 
         .state
         .accounts
         .iter()
-        .map(|a| usage_card(c, v, &mut scratch, a, Rect::new(0.0, 0.0, CARD_W, 0.0)))
+        .map(|a| {
+            usage_card(
+                c,
+                v,
+                &mut scratch,
+                a,
+                &names,
+                Rect::new(0.0, 0.0, CARD_W, 0.0),
+            )
+        })
         .collect();
     c.dry = dry;
     let mut groups: Vec<Vec<f32>> = Vec::new();
@@ -1856,6 +1929,7 @@ fn usage_cards(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32
     if v.state.accounts.is_empty() {
         return empty_state(c, v, area);
     }
+    let names = account_names(&v.state.accounts);
     let (cols, n, heights) = usage_plan(c, v, area.w);
     let total = n as f32 * CARD_W + n.saturating_sub(1) as f32 * CARD_GAP;
     let mut x = area.x + ((area.w - total) / 2.0).max(0.0);
@@ -1872,7 +1946,7 @@ fn usage_cards(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32
                 1.5,
                 provider_color(a.provider),
             );
-            usage_card(c, v, hits, a, r);
+            usage_card(c, v, hits, a, &names, r);
             y += heights[i] + CARD_GAP;
         }
         bottom = bottom.max(y - CARD_GAP);
@@ -1931,10 +2005,74 @@ const CARD_PAD: f32 = 14.0;
 const LIMIT_H: f32 = 46.0;
 const LIMIT_GAP: f32 = 8.0;
 
+fn global_rules_tooltip(rules: &usagetray_core::rules::GlobalRulesDto) -> String {
+    let mut lines = Vec::new();
+    match &rules.display_path {
+        Some(p) => lines.push(format!("Global rules: {p}")),
+        None => lines.push("Global rules: not found".into()),
+    }
+    if rules.checks.is_empty() {
+        lines.push("No CLI agent profiles detected".into());
+    } else if rules.all_linked {
+        lines.push(format!(
+            "All {} agent profiles linked · click to open",
+            rules.checks.len()
+        ));
+    } else {
+        lines.push(format!(
+            "{} of {} linked · not connected:",
+            rules.linked_count,
+            rules.checks.len()
+        ));
+        for check in rules.checks.iter().filter(|c| !c.state.is_linked()) {
+            lines.push(format!(
+                "• {} ({}) — {}",
+                check.label,
+                check.display_path,
+                check.state.label()
+            ));
+        }
+        if rules.canonical_path.is_some() {
+            lines.push("Click to open global rules".into());
+        }
+    }
+    lines.join("\n")
+}
+
+fn account_rules_tooltip(
+    checks: &[usagetray_core::rules::RuleCheck],
+    canonical: Option<&str>,
+) -> String {
+    let mut lines = Vec::new();
+    for check in checks {
+        lines.push(format!(
+            "{} ({}): {}",
+            check.label,
+            check.display_path,
+            check.state.label()
+        ));
+    }
+    if canonical.is_some()
+        || checks
+            .iter()
+            .any(|c| c.state != usagetray_core::rules::RuleState::Missing)
+    {
+        lines.push("Click to open global rules".into());
+    }
+    lines.join("\n")
+}
+
 /// One account, all of it: its name, a Start button for a stopped instance, every limit
 /// with its bar, what is left, when it resets and how the pace looks, and core's extras.
 /// Draws inside `r` and returns the height it needs.
-fn usage_card(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, a: &AccountDto, r: Rect) -> f32 {
+fn usage_card(
+    c: &mut Canvas,
+    v: &View,
+    hits: &mut Vec<Hit>,
+    a: &AccountDto,
+    names: &AccountNames,
+    r: Rect,
+) -> f32 {
     let x = r.x + CARD_PAD + 4.0;
     let inner = r.right() - CARD_PAD - x;
     let mut y = r.y + CARD_PAD;
@@ -2004,8 +2142,9 @@ fn usage_card(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, a: &AccountDto, r: 
         right -= 18.0;
     }
     let tx = x + 22.0;
+    let display_title = names.title(a);
     let title_w = c.text(
-        &a.title,
+        &display_title,
         Font::semibold(13.0),
         tx,
         hy,
@@ -2013,28 +2152,19 @@ fn usage_card(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, a: &AccountDto, r: 
         TEXT,
         Align::Left,
     );
-    let who = short_title(&a.title);
-    let sub: Vec<&str> = a
-        .subtitle
-        .iter()
-        .flat_map(|s| s.split(" · "))
-        .filter(|p| {
-            !p.contains(&a.title)
-                && !p.starts_with(&format!("{who}'"))
-                && !p.starts_with("workspace ")
-        })
-        .collect();
     let sx = tx + title_w + 6.0;
-    if !sub.is_empty() && right - sx > 30.0 {
-        c.text(
-            &sub.join(" · "),
-            Font::text(11.0),
-            sx,
-            hy + 0.5,
-            right - sx,
-            TEXT3,
-            Align::Left,
-        );
+    if let Some(sub) = names.subtitle(a) {
+        if right - sx > 30.0 {
+            c.text(
+                &sub,
+                Font::text(11.0),
+                sx,
+                hy + 0.5,
+                right - sx,
+                TEXT3,
+                Align::Left,
+            );
+        }
     }
     y += 22.0 + 8.0;
 
@@ -2076,10 +2206,54 @@ fn usage_card(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, a: &AccountDto, r: 
     }
     for t in [&a.hint, &a.note].into_iter().flatten().take(1) {
         y += 6.0;
-        c.text(t, Font::text(11.5), x, y + 8.0, inner, ORANGE, Align::Left);
+        c.text(
+            t,
+            Font::text(11.5),
+            x,
+            y + 8.0,
+            (inner - if a.rules.is_empty() { 0.0 } else { 26.0 }).max(40.0),
+            ORANGE,
+            Align::Left,
+        );
         y += 17.0;
     }
-    y + CARD_PAD - r.y
+    let needed = y + CARD_PAD - r.y;
+    if !c.dry && !a.rules.is_empty() && r.h > 0.0 {
+        let all_ok = a.rules.iter().all(|rc| rc.state.is_linked());
+        let badge = Rect::new(r.right() - 28.0, r.bottom() - 24.0, 20.0, 18.0);
+        let hot = v.over(badge);
+        let col = if all_ok { GREEN } else { ORANGE };
+        c.fill_rrect(badge, 9.0, col.alpha(if hot { 0.28 } else { 0.16 }));
+        c.stroke_rrect(badge, 9.0, col.alpha(0.45), 0.75);
+        c.text(
+            if all_ok { "\u{E73E}" } else { "\u{E7BA}" },
+            Font::icons(10.0),
+            badge.x,
+            badge.cy(),
+            badge.w,
+            col,
+            Align::Center,
+        );
+        let tip = account_rules_tooltip(&a.rules, v.state.global_rules.display_path.as_deref());
+        let open_target = a
+            .rules
+            .iter()
+            .find(|rc| rc.state == usagetray_core::rules::RuleState::Unlinked)
+            .map(|rc| rc.path.clone())
+            .or_else(|| v.state.global_rules.canonical_path.clone())
+            .or_else(|| {
+                a.rules
+                    .iter()
+                    .find(|rc| rc.state.is_linked())
+                    .map(|rc| rc.path.clone())
+            });
+        let action = match open_target {
+            Some(path) => Action::OpenFile { path, tooltip: tip },
+            None => Action::Tooltip(tip),
+        };
+        hits.push(Hit { r: badge, action });
+    }
+    needed
 }
 
 /// One limit: its name, the countdown to its reset and what is left; the bar; then how
@@ -2807,6 +2981,7 @@ mod tests {
             hint: None,
             syncing: false,
             left_percent: None,
+            rules: Vec::new(),
         }
     }
 

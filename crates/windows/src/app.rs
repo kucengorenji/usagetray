@@ -59,6 +59,7 @@ const WM_SHOW: u32 = WM_APP + 4;
 const WM_ACTIVATE_LATER: u32 = WM_APP + 5;
 const WM_CLICK_OUTSIDE: u32 = WM_APP + 6;
 const WM_MEDIA: u32 = WM_APP + 7;
+const WM_REPORT: u32 = WM_APP + 8;
 
 const T_OPEN: usize = 1;
 const T_CLOSE: usize = 2;
@@ -132,6 +133,13 @@ unsafe extern "system" fn mouse_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
 }
+
+static PENDING_REPORT: Mutex<
+    Option<(
+        (usize, usize, usize, Option<chrono::DateTime<Utc>>),
+        UsageReport,
+    )>,
+> = Mutex::new(None);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Mode {
@@ -1424,7 +1432,8 @@ impl App {
         self.set_page(self.pages[i as usize]);
     }
 
-    /// The usage report is a database query; run it only when its inputs change.
+    /// The usage report is a database query; run it off the UI thread so switching to Report
+    /// never blocks a frame.
     fn ensure_usage(&mut self) {
         if self.page != Page::Report {
             return;
@@ -1438,11 +1447,18 @@ impl App {
             return;
         }
         self.usage_key = Some(key);
-        self.usage = Some(self.core.usage_report(
-            RANGES[self.range],
-            GROUPS[self.group],
-            MODES[mode],
-        ));
+        let core = self.core.clone();
+        let range = RANGES[self.range];
+        let group = GROUPS[self.group];
+        let cost_mode = MODES[mode];
+        let raw = self.tray_hwnd.0 as isize;
+        self.rt.spawn_blocking(move || {
+            let rep = core.usage_report(range, group, cost_mode);
+            *PENDING_REPORT.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, rep));
+            unsafe {
+                let _ = PostMessageW(Some(HWND(raw as *mut _)), WM_REPORT, WPARAM(0), LPARAM(0));
+            }
+        });
     }
 
     fn on_state(&mut self) {
@@ -1677,6 +1693,19 @@ impl App {
             }
             Action::PlayQueue(index) => self.media.send(Cmd::PlayQueue(index)),
             Action::Seek | Action::Tooltip(_) => {}
+            Action::OpenFile { path, .. } => {
+                self.core.refresh_rules();
+                unsafe {
+                    ShellExecuteW(
+                        None,
+                        w!("open"),
+                        &HSTRING::from(path),
+                        None,
+                        None,
+                        SW_SHOWNORMAL,
+                    );
+                }
+            }
             Action::OpenPlayer => {
                 if let Some(np) = &self.playing {
                     let target = HSTRING::from(format!(r"shell:AppsFolder\{}", np.app_id));
@@ -1772,6 +1801,22 @@ impl App {
         match msg {
             WM_STATE => self.on_state(),
             WM_MEDIA => self.on_media(),
+            WM_REPORT => {
+                if let Some((key, rep)) = PENDING_REPORT
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take()
+                {
+                    if self.usage_key == Some(key) {
+                        self.usage = Some(rep);
+                        if matches!(self.mode, Mode::Open { .. }) && self.page == Page::Report {
+                            self.retarget(false);
+                        } else {
+                            self.request_frame();
+                        }
+                    }
+                }
+            }
             WM_PEEK => self.show_peek(),
             WM_SHOW => self.open(true),
             WM_ACTIVATE_LATER => {

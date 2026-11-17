@@ -134,6 +134,11 @@ impl UsageCore {
             .map_err(CoreError::from)
     }
 
+    /// Re-check global rule symlinks immediately.
+    pub fn refresh_rules(&self) {
+        self.core.refresh_rules();
+    }
+
     pub fn settings(&self) -> CoreSettings {
         CoreSettings::from(&self.core.settings())
     }

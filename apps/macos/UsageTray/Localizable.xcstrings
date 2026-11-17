@@ -4317,6 +4317,136 @@
           }
         }
       }
+    },
+    "Global Rules": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aturan Global"
+          }
+        }
+      }
+    },
+    "Open global rules (AGENTS.md)": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka aturan global (AGENTS.md)"
+          }
+        }
+      }
+    },
+    "All linked": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semua terhubung"
+          }
+        }
+      }
+    },
+    "%lld unlinked": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld belum terhubung"
+          }
+        }
+      }
+    },
+    "All %lld agent profiles are linked to global rules.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semua %lld profil agent terhubung ke aturan global."
+          }
+        }
+      }
+    },
+    "Not linked to global rules": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum terhubung ke aturan global"
+          }
+        }
+      }
+    },
+    "Click icon to open global rules": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klik ikon untuk membuka aturan global"
+          }
+        }
+      }
+    },
+    "Global rules file not found": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File aturan global tidak ditemukan"
+          }
+        }
+      }
+    },
+    "Linked": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terhubung"
+          }
+        }
+      }
+    },
+    "Missing": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum ada"
+          }
+        }
+      }
+    },
+    "Broken symlink": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Symlink rusak"
+          }
+        }
+      }
+    },
+    "Local file": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File lokal"
+          }
+        }
+      }
+    },
+    "Rules symlink status": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status symlink aturan"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

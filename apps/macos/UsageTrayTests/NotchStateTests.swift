@@ -270,4 +270,30 @@ final class NotchStateTests: XCTestCase {
         controller.mouseUp(at: edge)
         XCTAssertEqual(model.phase, .closed)
     }
+
+    @MainActor
+    func testClosingKeepsDisplayedTabSteadyUntilReopeningOnHome() {
+        let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let placement = NotchPlacement(
+            displayID: 0, screenFrame: screen,
+            notchRect: NSRect(x: 620, y: 868, width: 200, height: 32), isHardware: true
+        )
+        let model = NotchModel(
+            placement: placement, tray: TrayModel(store: ShelfStore(persistence: nil)),
+            media: MediaModel(source: nil, clients: nil), usage: UsageModel(),
+            behaviour: NotchBehaviour(hapticsEnabled: false)
+        )
+        model.send(.clicked)
+        model.send(.tabSelected(.usage))
+        XCTAssertEqual(model.displayedTab, .usage)
+
+        model.send(.escapePressed)
+        XCTAssertEqual(model.phase, .closed)
+        XCTAssertEqual(model.state.tab, .home)
+        XCTAssertEqual(model.displayedTab, .usage, "outgoing tab must not jump back to Home during the close fade")
+
+        model.send(.clicked)
+        XCTAssertEqual(model.phase, .open)
+        XCTAssertEqual(model.displayedTab, .home)
+    }
 }

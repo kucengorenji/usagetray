@@ -78,6 +78,7 @@ private struct UsageHeader: View {
             if usage.isRefreshing {
                 ProgressView().controlSize(.small)
             }
+            UsageGlobalRulesButton(usage: usage)
             NotchIconButton(systemName: "chart.bar.xaxis", help: "Usage Report") { UsageReportWindow.show(usage: usage) }
             NotchIconButton(systemName: "arrow.clockwise", help: "Refresh Usage") { usage.refresh() }
                 .disabled(usage.isRefreshing)
@@ -148,6 +149,8 @@ private struct UsageAccountCard: View {
     let now: Date
 
     var body: some View {
+        let hasRules = !account.rules.isEmpty
+        let trailingClearance: CGFloat = hasRules ? 36 : 0
         VStack(alignment: .leading, spacing: UsageLayout.headerSpacing) {
             header
                 .frame(height: UsageLayout.cardHeader)
@@ -156,21 +159,25 @@ private struct UsageAccountCard: View {
                     .font(.system(size: 10))
                     .foregroundStyle(.white.opacity(0.45))
                     .frame(height: UsageLayout.emptyRow)
+                    .padding(.trailing, account.extras.isEmpty && (account.hint ?? account.note) == nil ? trailingClearance : 0)
             } else {
                 VStack(alignment: .leading, spacing: UsageLayout.windowSpacing) {
-                    ForEach(Array(account.windows.enumerated()), id: \.offset) { _, window in
-                        UsageLimitRow(window: window, now: now)
+                    ForEach(Array(account.windows.enumerated()), id: \.offset) { idx, window in
+                        let isBottomRow = idx == account.windows.count - 1 && account.extras.isEmpty && (account.hint ?? account.note) == nil
+                        UsageLimitRow(window: window, now: now, bottomTrailingInset: isBottomRow ? trailingClearance : 0)
                             .frame(height: UsageLayout.windowRow)
                     }
                 }
             }
             if !account.extras.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(account.extras.enumerated()), id: \.offset) { _, extra in
+                    ForEach(Array(account.extras.enumerated()), id: \.offset) { idx, extra in
+                        let isBottomExtra = idx == account.extras.count - 1 && (account.hint ?? account.note) == nil
                         Text(verbatim: "\(extra.label): \(extra.detail)")
                             .font(.system(size: 10))
                             .foregroundStyle(.white.opacity(0.6))
                             .lineLimit(1)
+                            .padding(.trailing, isBottomExtra ? trailingClearance : 0)
                             .frame(height: UsageLayout.extraRow, alignment: .leading)
                     }
                 }
@@ -181,6 +188,7 @@ private struct UsageAccountCard: View {
                     .font(.system(size: 10))
                     .foregroundStyle(.white.opacity(0.5))
                     .lineLimit(2)
+                    .padding(.trailing, trailingClearance)
                     .frame(height: UsageLayout.note, alignment: .topLeading)
                     .padding(.top, UsageLayout.windowSpacing - UsageLayout.headerSpacing)
             }
@@ -202,7 +210,18 @@ private struct UsageAccountCard: View {
                 .padding(.vertical, 14)
                 .padding(.leading, 4)
         }
-        .accessibilityElement(children: .combine)
+        .overlay(alignment: .bottomTrailing) {
+            if hasRules {
+                UsageAccountRulesBadge(
+                    usage: usage,
+                    checks: account.rules,
+                    canonicalDisplayPath: usage.globalRules?.displayPath
+                )
+                .padding(.trailing, 10)
+                .padding(.bottom, 9)
+            }
+        }
+        .accessibilityElement(children: .contain)
     }
 
     private var header: some View {
@@ -242,6 +261,7 @@ private struct UsageAccountCard: View {
 private struct UsageLimitRow: View {
     let window: LimitWindow
     let now: Date
+    var bottomTrailingInset: CGFloat = 0
 
     var body: some View {
         let level = UsageLevel(left: window.leftPercent)
@@ -277,6 +297,7 @@ private struct UsageLimitRow: View {
                 .foregroundStyle(.white.opacity(0.5))
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
+                .padding(.trailing, bottomTrailingInset)
                 .frame(height: 13)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -318,29 +339,34 @@ private struct UsageLimitRow: View {
 
 /// Used so far, and a mark for how far through the window you are: a fill
 /// left of the mark will last until the reset.
+///
+/// Uses the known card inner width directly instead of a nested `GeometryReader`
+/// and avoids per-bar Gaussian shadows so 25+ limit bars lay out in one pass.
 private struct UsageLimitBar: View {
     let used: Double
     let elapsed: Double?
     let colour: Color
 
+    private static let barWidth: CGFloat = UsageLayout.cardWidth - 2 * UsageLayout.cardPadding
+
     var body: some View {
-        GeometryReader { proxy in
-            let width = proxy.size.width
-            ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.12))
+        let width = Self.barWidth
+        let fillWidth = max(0, min(1, used / 100)) * width
+        ZStack(alignment: .leading) {
+            Capsule().fill(.white.opacity(0.12))
+            if fillWidth > 0 {
                 Capsule()
-                    .fill(LinearGradient(colors: [colour.opacity(0.75), colour], startPoint: .leading, endPoint: .trailing))
-                    .frame(width: max(0, min(1, used / 100)) * width)
-                    .shadow(color: colour.opacity(0.35), radius: 3)
-                if let elapsed {
-                    Rectangle()
-                        .fill(.white.opacity(0.85))
-                        .frame(width: 1.5, height: 10)
-                        .offset(x: max(0, min(1, elapsed / 100)) * width - 0.75)
-                }
+                    .fill(LinearGradient(colors: [colour.opacity(0.78), colour], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: max(6, fillWidth))
+            }
+            if let elapsed {
+                Rectangle()
+                    .fill(.white.opacity(0.85))
+                    .frame(width: 1.5, height: 10)
+                    .offset(x: max(0, min(1, elapsed / 100)) * width - 0.75)
             }
         }
-        .frame(height: 6)
+        .frame(width: width, height: 6)
         .animation(Motion.smooth, value: used)
     }
 }
@@ -361,6 +387,25 @@ enum UsageTime {
         return formatter
     }()
 
+    private static let shortTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    private static let weekdayTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate("EEEjm")
+        return formatter
+    }()
+
+    private static let dayMonthFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate("dMMM")
+        return formatter
+    }()
+
     /// "2h 10m", "3d 4h", "5m".
     static func span(from start: Date, to end: Date) -> String {
         let seconds = max(60, end.timeIntervalSince(start))
@@ -371,11 +416,11 @@ enum UsageTime {
     static func clock(_ date: Date, from now: Date) -> String {
         let calendar = Calendar.current
         if calendar.isDate(date, inSameDayAs: now) {
-            return date.formatted(date: .omitted, time: .shortened)
+            return shortTimeFormatter.string(from: date)
         }
         if date.timeIntervalSince(now) < 6 * 86400 {
-            return date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+            return weekdayTimeFormatter.string(from: date)
         }
-        return date.formatted(.dateTime.day().month(.abbreviated))
+        return dayMonthFormatter.string(from: date)
     }
 }

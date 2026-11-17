@@ -87,7 +87,7 @@ struct UsageReportView: View {
         .padding(.bottom, 18)
         // The three pickers need this much side by side.
         .frame(minWidth: 900, minHeight: 460)
-        .background(VisualEffectBackground(cornerRadius: 0).ignoresSafeArea())
+        .background(VisualEffectBackground(cornerRadius: 0, isInteractive: false).ignoresSafeArea())
         .background(Color.black.opacity(0.3).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         // Again whenever the choice changes, and after each token scan.

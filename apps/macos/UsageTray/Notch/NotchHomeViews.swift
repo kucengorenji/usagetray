@@ -164,6 +164,7 @@ struct NotchHomeMediaBar: View {
 /// view. Only the controls every source supports.
 struct NotchMusicTab: View {
     let media: MediaModel
+    var isActive = true
 
     var body: some View {
         if let nowPlaying = media.nowPlaying {
@@ -183,10 +184,10 @@ struct NotchMusicTab: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
-                    NotchVisualizer(isPlaying: nowPlaying.isPlaying, colour: media.accent)
+                    NotchVisualizer(isPlaying: nowPlaying.isPlaying && isActive, colour: media.accent)
                         .frame(width: 24)
                 }
-                NotchScrubber(media: media, nowPlaying: nowPlaying)
+                NotchScrubber(media: media, nowPlaying: nowPlaying, isActive: isActive)
                 HStack(spacing: 30) {
                     NotchMediaButton(systemName: "backward.fill", size: 14, help: "Previous") { media.previous() }
                     NotchMediaButton(
@@ -203,7 +204,7 @@ struct NotchMusicTab: View {
                             .transition(.opacity)
                     }
                 }
-                if media.isQueueShown, media.hasQueue {
+                if media.isQueueShown, media.hasQueue, isActive {
                     NotchQueueList(media: media)
                         .frame(height: NotchModel.queueHeight - 8)
                         // In from just under the player as the notch grows

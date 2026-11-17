@@ -8,6 +8,7 @@ use std::time::SystemTime;
 use usagetray_core::core as c;
 use usagetray_core::model as m;
 use usagetray_core::pricing as p;
+use usagetray_core::rules as r;
 use usagetray_core::state as s;
 
 use crate::{opt_time, time};
@@ -239,6 +240,69 @@ pub struct ResetGrant {
     pub usable_now: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum RuleState {
+    Linked,
+    Missing,
+    BrokenLink,
+    Unlinked,
+}
+
+impl From<r::RuleState> for RuleState {
+    fn from(v: r::RuleState) -> Self {
+        match v {
+            r::RuleState::Linked => RuleState::Linked,
+            r::RuleState::Missing => RuleState::Missing,
+            r::RuleState::BrokenLink => RuleState::BrokenLink,
+            r::RuleState::Unlinked => RuleState::Unlinked,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct RuleCheck {
+    pub label: String,
+    pub display_path: String,
+    pub path: String,
+    pub target: Option<String>,
+    pub state: RuleState,
+    pub instance_id: Option<String>,
+}
+
+impl From<&r::RuleCheck> for RuleCheck {
+    fn from(v: &r::RuleCheck) -> Self {
+        RuleCheck {
+            label: v.label.clone(),
+            display_path: v.display_path.clone(),
+            path: v.path.clone(),
+            target: v.target.clone(),
+            state: v.state.into(),
+            instance_id: v.instance_id.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct GlobalRules {
+    pub canonical_path: Option<String>,
+    pub display_path: Option<String>,
+    pub checks: Vec<RuleCheck>,
+    pub all_linked: bool,
+    pub linked_count: u64,
+}
+
+impl From<&r::GlobalRulesDto> for GlobalRules {
+    fn from(v: &r::GlobalRulesDto) -> Self {
+        GlobalRules {
+            canonical_path: v.canonical_path.clone(),
+            display_path: v.display_path.clone(),
+            checks: v.checks.iter().map(RuleCheck::from).collect(),
+            all_linked: v.all_linked,
+            linked_count: v.linked_count as u64,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct Account {
     pub key: String,
@@ -257,6 +321,7 @@ pub struct Account {
     pub hint: Option<String>,
     pub syncing: bool,
     pub left_percent: Option<f64>,
+    pub rules: Vec<RuleCheck>,
 }
 
 impl From<&s::AccountDto> for Account {
@@ -304,6 +369,7 @@ impl From<&s::AccountDto> for Account {
             hint: v.hint.clone(),
             syncing: v.syncing,
             left_percent: v.left_percent,
+            rules: v.rules.iter().map(RuleCheck::from).collect(),
         }
     }
 }
@@ -388,6 +454,7 @@ pub struct CoreState {
     pub providers: Vec<ProviderSummary>,
     pub accounts: Vec<Account>,
     pub found: Vec<FoundSource>,
+    pub global_rules: GlobalRules,
     pub settings: CoreSettings,
 }
 
@@ -411,6 +478,7 @@ impl From<&s::StateDto> for CoreState {
             providers: v.providers.iter().map(ProviderSummary::from).collect(),
             accounts: v.accounts.iter().map(Account::from).collect(),
             found: v.found.iter().map(FoundSource::from).collect(),
+            global_rules: GlobalRules::from(&v.global_rules),
             settings: CoreSettings::from(&v.settings),
         }
     }

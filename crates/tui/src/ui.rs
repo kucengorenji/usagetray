@@ -10,7 +10,8 @@ use ratatui::widgets::{
 use ratatui::Frame;
 use usagetray_core::pricing::{format_cost, CostMode, ESTIMATE_LABEL};
 use usagetray_core::state::{
-    interval_label, interval_short_label, AccountDto, Freshness, WindowDto, REFRESH_CHOICES,
+    account_names, interval_label, interval_short_label, AccountDto, Freshness, WindowDto,
+    REFRESH_CHOICES,
 };
 
 use crate::app::{App, Hit, Tab, GROUPS, RANGES};
@@ -179,13 +180,13 @@ fn draw_footer(f: &mut Frame, app: &App, t: &Theme, area: Rect) {
     let keys = match (app.editing_idr.is_some(), app.tab) {
         (true, _) => "type rupiah per US dollar · Enter save (empty = fetched rate) · Esc cancel",
         (_, Tab::Limits) => {
-            "Tab/1-3 tabs · ↑↓ jk select · r refresh · s start · c cost · ? help · q quit"
+            "Tab/1-3 tabs · ↑↓ jk select · r refresh · s start · o global rules · c cost · ? help · q quit"
         }
         (_, Tab::Usage) => {
             "t range · g group · c cost mode · ↑↓ scroll · r refresh · ? help · q quit"
         }
         (_, Tab::Settings) => {
-            "b refresh interval · n notifications · e IDR rate · r refresh · q quit"
+            "b refresh interval · n notifications · e IDR rate · o global rules · r refresh · q quit"
         }
     };
     let line = match &app.message {
@@ -282,6 +283,7 @@ fn draw_limits(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
     // Start buttons as (line index, column, width, instance id).
     let mut starts: Vec<(usize, u16, u16, String)> = Vec::new();
     let s = app.state.clone();
+    let names = account_names(&s.accounts);
     if s.accounts.is_empty() {
         lines.push(Line::raw(""));
         lines.push(Line::raw(if s.refreshing || s.last_refresh.is_none() {
@@ -333,7 +335,7 @@ fn draw_limits(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
             let mut title = vec![
                 Span::styled(marker, t.fg(Color::Cyan)),
                 Span::styled(
-                    a.title.clone(),
+                    names.title(a),
                     if sel {
                         t.bold().add_modifier(Modifier::UNDERLINED)
                     } else {
@@ -341,7 +343,7 @@ fn draw_limits(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
                     },
                 ),
             ];
-            if let Some(sub) = &a.subtitle {
+            if let Some(sub) = names.subtitle(a) {
                 title.push(Span::styled(format!("  {sub}"), t.dim()));
             }
             title.push(Span::raw("  "));
@@ -372,6 +374,15 @@ fn draw_limits(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
                 }
                 chips.push(Span::raw("   "));
                 col += 3;
+            }
+            if !a.rules.is_empty() {
+                let all_ok = a.rules.iter().all(|r| r.state.is_linked());
+                let (badge, style) = if all_ok {
+                    ("✓ rules linked", t.fg(Color::Green))
+                } else {
+                    ("! rules unlinked", t.fg(Color::Yellow))
+                };
+                chips.push(Span::styled(badge, style));
             }
             lines.push(Line::from(chips));
             for w in &a.windows {
@@ -619,6 +630,43 @@ fn draw_settings(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
         ]));
         if let Some(p) = &d.problem {
             lines.push(Line::styled(format!("      {p}"), t.fg(Color::Yellow)));
+        }
+    }
+    lines.push(Line::raw(""));
+    lines.push(Line::styled(" Global rules (AGENTS.md)", t.bold()));
+    match &s.global_rules.display_path {
+        Some(p) => lines.push(Line::raw(format!("   source: {p}   (o to open)"))),
+        None => lines.push(Line::styled("   canonical AGENTS.md not found", t.dim())),
+    }
+    if !s.global_rules.checks.is_empty() {
+        let status_style = if s.global_rules.all_linked {
+            t.fg(Color::Green)
+        } else {
+            t.fg(Color::Yellow)
+        };
+        lines.push(Line::styled(
+            format!(
+                "   {}/{} agent profiles linked",
+                s.global_rules.linked_count,
+                s.global_rules.checks.len()
+            ),
+            status_style,
+        ));
+        for rc in s
+            .global_rules
+            .checks
+            .iter()
+            .filter(|r| !r.state.is_linked())
+        {
+            lines.push(Line::styled(
+                format!(
+                    "   ! {} ({}) — {}",
+                    rc.label,
+                    rc.display_path,
+                    rc.state.label()
+                ),
+                t.fg(Color::Yellow),
+            ));
         }
     }
     lines.push(Line::raw(""));

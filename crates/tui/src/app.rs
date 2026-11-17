@@ -129,6 +129,34 @@ impl App {
         });
     }
 
+    fn open_global_rules(&mut self) {
+        self.core.refresh_rules();
+        let Some(path) = self.core.state().global_rules.canonical_path else {
+            self.message = Some("Global rules file (AGENTS.md) not found".into());
+            return;
+        };
+        let launcher = if cfg!(target_os = "macos") {
+            usagetray_core::model::Launcher::Command {
+                program: "open".into(),
+                args: vec![path.clone()],
+            }
+        } else if cfg!(windows) {
+            usagetray_core::model::Launcher::Command {
+                program: "explorer.exe".into(),
+                args: vec![path.clone()],
+            }
+        } else {
+            usagetray_core::model::Launcher::Command {
+                program: "xdg-open".into(),
+                args: vec![path.clone()],
+            }
+        };
+        match usagetray_core::platform::launch(&launcher) {
+            Ok(()) => self.message = Some(format!("Opened {path}")),
+            Err(_) => self.message = Some(format!("Rules: {path}")),
+        }
+    }
+
     fn set_mode(&mut self, mode: CostMode) {
         self.mode = mode;
         self.report = None;
@@ -183,6 +211,7 @@ impl App {
             KeyCode::Char('?') => self.help = true,
             KeyCode::Char('r') => self.refresh(),
             KeyCode::Char('s') => self.start_selected(),
+            KeyCode::Char('o') => self.open_global_rules(),
             KeyCode::Char('c') => self.set_mode(self.mode.next()),
             KeyCode::Down | KeyCode::Char('j') => {
                 if self.tab == Tab::Limits {

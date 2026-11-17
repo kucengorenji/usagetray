@@ -351,16 +351,18 @@ final class NotchWindowController {
         sensorWindow.setFrame(frame, display: false)
     }
 
-    /// The panel took the keyboard when it opened; once closed it must give
-    /// it back, or typing would keep going to an invisible window. Ordering
-    /// a window out is the one way to drop key status without activating
-    /// something else, and it is put straight back.
+    /// The panel took the keyboard when it opened; once closed and settled it
+    /// must give it back, or typing would keep going to an invisible window.
     private func relinquishKeyboard() {
         guard panel.isKeyWindow else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-            guard let self, model.phase == .closed, panel.isKeyWindow else { return }
-            panel.orderOut(nil)
-            panel.orderFrontRegardless()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            guard let self, !isHidden, model.phase == .closed, panel.isKeyWindow else { return }
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0
+                context.allowsImplicitAnimation = false
+                panel.orderOut(nil)
+                panel.orderFrontRegardless()
+            }
         }
     }
 

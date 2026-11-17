@@ -37,7 +37,8 @@ extension Provider {
         }
     }
 
-    /// The installed app's icon, looked up once per launch.
+    /// The installed app's icon, looked up and rasterised once per launch so
+    /// SwiftUI never decodes a 1024 px multi-rep icon bundle during tab switches.
     var logo: NSImage? {
         if let cached = ProviderLogoCache.images[self] {
             return cached
@@ -46,7 +47,7 @@ extension Provider {
         let image = logoApps.lazy
             .flatMap { ["/Applications/\($0)", "\(home)/Applications/\($0)"] }
             .first { FileManager.default.fileExists(atPath: $0) }
-            .map { NSWorkspace.shared.icon(forFile: $0) }
+            .map { ProviderLogoCache.rasterize(NSWorkspace.shared.icon(forFile: $0), pointSize: 32) }
         ProviderLogoCache.images[self] = .some(image)
         return image
     }
@@ -55,6 +56,35 @@ extension Provider {
 private enum ProviderLogoCache {
     /// `nil` inside means "looked, not installed".
     static var images: [Provider: NSImage?] = [:]
+
+    static func rasterize(_ source: NSImage, pointSize: CGFloat) -> NSImage {
+        let pixels = Int(pointSize * 2)
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pixels,
+            pixelsHigh: pixels,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .calibratedRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else {
+            return source
+        }
+        rep.size = NSSize(width: pointSize, height: pointSize)
+        NSGraphicsContext.saveGraphicsState()
+        if let ctx = NSGraphicsContext(bitmapImageRep: rep) {
+            ctx.imageInterpolation = .high
+            NSGraphicsContext.current = ctx
+            source.draw(in: NSRect(x: 0, y: 0, width: pointSize, height: pointSize))
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        let out = NSImage(size: NSSize(width: pointSize, height: pointSize))
+        out.addRepresentation(rep)
+        return out
+    }
 }
 
 extension UsageLevel {

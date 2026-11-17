@@ -75,6 +75,54 @@ pub fn inventory() -> Inventory {
                 true,
             ),
         ],
+        rules: crate::rules::GlobalRulesDto {
+            canonical_path: Some("/demo/Developer/AgentMemoryBank/AGENTS.md".into()),
+            display_path: Some("~/Developer/AgentMemoryBank/AGENTS.md".into()),
+            checks: vec![
+                crate::rules::RuleCheck {
+                    label: "Claude CLI".into(),
+                    display_path: "~/.claude/CLAUDE.md".into(),
+                    path: "/demo/.claude/CLAUDE.md".into(),
+                    target: Some("~/Developer/AgentMemoryBank/AGENTS.md".into()),
+                    state: crate::rules::RuleState::Linked,
+                    instance_id: Some("demo-claude-cli".into()),
+                },
+                crate::rules::RuleCheck {
+                    label: "Claude CLI · work".into(),
+                    display_path: "~/.claude-work/CLAUDE.md".into(),
+                    path: "/demo/.claude-work/CLAUDE.md".into(),
+                    target: Some("~/Developer/AgentMemoryBank/AGENTS.md".into()),
+                    state: crate::rules::RuleState::Linked,
+                    instance_id: Some("demo-claude-work".into()),
+                },
+                crate::rules::RuleCheck {
+                    label: "Codex CLI".into(),
+                    display_path: "~/.codex/AGENTS.md".into(),
+                    path: "/demo/.codex/AGENTS.md".into(),
+                    target: Some("~/Developer/AgentMemoryBank/AGENTS.md".into()),
+                    state: crate::rules::RuleState::Linked,
+                    instance_id: Some("demo-codex-cli".into()),
+                },
+                crate::rules::RuleCheck {
+                    label: "Codex · WSL Ubuntu".into(),
+                    display_path: "~/.codex-wsl/AGENTS.md".into(),
+                    path: "/demo/.codex-wsl/AGENTS.md".into(),
+                    target: None,
+                    state: crate::rules::RuleState::Missing,
+                    instance_id: Some("demo-codex-wsl".into()),
+                },
+                crate::rules::RuleCheck {
+                    label: "Antigravity / Gemini".into(),
+                    display_path: "~/.gemini/GEMINI.md".into(),
+                    path: "/demo/.gemini/GEMINI.md".into(),
+                    target: Some("~/Developer/AgentMemoryBank/AGENTS.md".into()),
+                    state: crate::rules::RuleState::Linked,
+                    instance_id: Some("demo-agy".into()),
+                },
+            ],
+            all_linked: false,
+            linked_count: 4,
+        },
         ..Default::default()
     }
 }

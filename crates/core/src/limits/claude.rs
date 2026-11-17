@@ -35,8 +35,10 @@ impl ClaudeAccount {
         let a = v.get("account")?;
         Some(ClaudeAccount {
             email: str_of(a, "email"),
-            org_uuid: None,
-            org_name: str_of(a, "organization"),
+            org_uuid: str_of(a, "organizationUuid")
+                .or_else(|| str_of(a, "organization_uuid"))
+                .or_else(|| str_of(a, "org_id")),
+            org_name: str_of(a, "organization").or_else(|| str_of(a, "organizationName")),
         })
     }
 
@@ -44,7 +46,17 @@ impl ClaudeAccount {
         if let Some(org) = &self.org_uuid {
             return Some(format!("claude:{org}"));
         }
-        self.email.as_ref().map(|e| format!("claude:email:{e}"))
+        if let Some(email) = &self.email {
+            if let Some(org_name) = self
+                .org_name
+                .as_ref()
+                .filter(|o| !o.is_empty() && *o != email)
+            {
+                return Some(format!("claude:email:{email}:org:{org_name}"));
+            }
+            return Some(format!("claude:email:{email}"));
+        }
+        self.org_name.as_ref().map(|o| format!("claude:org:{o}"))
     }
 }
 
@@ -456,6 +468,16 @@ mod tests {
             ClaudeAccount::from_init(&init).unwrap().email.unwrap(),
             "x@y.z"
         );
+        // Two different organizations under the same email must not merge when org_uuid is absent.
+        let org_a = ClaudeAccount::from_init(
+            &json!({"account": {"email": "x@y.z", "organization": "Org A"}}),
+        )
+        .unwrap();
+        let org_b = ClaudeAccount::from_init(
+            &json!({"account": {"email": "x@y.z", "organization": "Org B"}}),
+        )
+        .unwrap();
+        assert_ne!(org_a.key(), org_b.key());
     }
 
     #[test]

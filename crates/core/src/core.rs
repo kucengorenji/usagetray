@@ -283,6 +283,26 @@ impl Core {
         fresh
     }
 
+    /// Re-check global rule symlinks immediately without running a full CLI probe.
+    pub fn refresh_rules(&self) {
+        if self.demo {
+            return;
+        }
+        let changed = {
+            let mut inv = self.inventory.write().unwrap_or_else(|e| e.into_inner());
+            let next = crate::rules::collect(&crate::util::home_dir(), &inv.0);
+            if inv.0.rules == next {
+                false
+            } else {
+                inv.0.rules = next;
+                true
+            }
+        };
+        if changed {
+            self.publish();
+        }
+    }
+
     /// Re-check which instances are running (cheap), without re-reading every folder.
     pub fn update_liveness(&self) {
         if self.demo {

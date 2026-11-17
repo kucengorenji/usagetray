@@ -13,6 +13,12 @@ import UserNotifications
 @Observable
 final class UsageModel {
     private(set) var state: CoreState?
+    /// Cached derived projections updated once per received state, avoiding
+    /// repeated sorting and string allocations during 120 fps notch animations.
+    private(set) var accounts: [Account] = []
+    private(set) var names = AccountNames([])
+    private(set) var gauges: [UsageGauge] = []
+    private(set) var warning: UsageWarning?
     /// Core couldn't open its data (a bad `profiles.json`, an unreadable
     /// database). Shown in the Usage tab instead of the accounts.
     private(set) var failure: String?
@@ -54,26 +60,24 @@ final class UsageModel {
 
     fileprivate func receive(_ new: CoreState) {
         if let state, state.isSameContent(as: new) { return }
+        let computedNames = AccountNames(new.accounts)
+        let sortedAccounts = AccountOrder.sorted(new.accounts, names: computedNames)
+        let computedGauges = UsageGauge.gauges(in: new.accounts, names: computedNames)
+        let computedWarning = UsageWarning(accounts: new.accounts, names: computedNames)
         state = new
+        names = computedNames
+        accounts = sortedAccounts
+        gauges = computedGauges
+        warning = computedWarning
         failure = nil
-        seenAlerts.formIntersection(warning?.keys ?? [])
+        seenAlerts.formIntersection(computedWarning?.keys ?? [])
         onChange?()
     }
 
     // MARK: - Reading
 
-    /// Every account, by provider and then by name (`AccountOrder`).
-    var accounts: [Account] {
-        AccountOrder.sorted(state?.accounts ?? [], names: names)
-    }
-
-    /// What each account is called (`AccountNames`).
-    var names: AccountNames {
-        AccountNames(state?.accounts ?? [])
-    }
-
-    var warning: UsageWarning? {
-        UsageWarning(accounts: state?.accounts ?? [], names: names)
+    var globalRules: GlobalRules? {
+        state?.globalRules
     }
 
     /// The warning, unless the notch has been opened since all of it came
@@ -89,10 +93,6 @@ final class UsageModel {
         seenAlerts.formUnion(warning.keys)
     }
 
-    var gauges: [UsageGauge] {
-        UsageGauge.gauges(in: state?.accounts ?? [], names: names)
-    }
-
     var isRefreshing: Bool {
         state?.refreshing ?? false
     }
@@ -102,6 +102,19 @@ final class UsageModel {
     func refresh() {
         guard let core else { return }
         Task { await core.refresh() }
+    }
+
+    /// Refreshes global rule symlink checks and opens `path` (or the canonical
+    /// `AGENTS.md`) in the user's default editor/viewer.
+    func openRulesFile(_ path: String? = nil) {
+        if let core {
+            Task.detached(priority: .userInitiated) { core.refreshRules() }
+        }
+        let target = path
+            ?? state?.globalRules.canonicalPath
+            ?? state?.globalRules.checks.first(where: { $0.state != .missing })?.path
+        guard let target else { return }
+        NSWorkspace.shared.open(URL(fileURLWithPath: target))
     }
 
     func startInstance(_ instance: Instance) {

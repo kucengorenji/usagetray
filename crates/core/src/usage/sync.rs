@@ -108,15 +108,39 @@ pub fn import_all(store: &Store) {
     }
 }
 
+fn file_stamp(path: &Path) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    Some(format!("{}:{modified}", meta.len()))
+}
+
+fn import_file_if_changed(store: &Store, path: &Path) -> anyhow::Result<()> {
+    let Some(stamp) = file_stamp(path) else {
+        return Ok(());
+    };
+    let key = format!("history_stamp:{}", path.display());
+    if store.kv_get(&key).as_deref() == Some(stamp.as_str()) {
+        return Ok(());
+    }
+    read_history(store, &std::fs::read_to_string(path)?)?;
+    let _ = store.kv_set(&key, &stamp);
+    Ok(())
+}
+
 fn import_repo(store: &Store, root: &Path) -> anyhow::Result<()> {
     let baseline = root.join("crates/core/data/usage-history.json");
     if baseline.is_file() {
-        read_history(store, &std::fs::read_to_string(baseline)?)?;
+        import_file_if_changed(store, &baseline)?;
     }
     for device in ["mac", "windows", "linux"] {
         let path = root.join(format!("crates/core/data/usage/{device}.json"));
         if path.is_file() {
-            read_history(store, &std::fs::read_to_string(path)?)?;
+            import_file_if_changed(store, &path)?;
         }
     }
     Ok(())

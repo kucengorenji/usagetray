@@ -70,11 +70,12 @@ pub fn unc(distro: &str, linux_path: &str) -> PathBuf {
 const INVENTORY_SCRIPT: &str = r#"
 first_exe() { for c in "$@"; do [ -n "$c" ] && [ -x "$c" ] && { echo "$c"; return; }; done; }
 echo "home=$HOME"
-echo "claude_bin=$(first_exe "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" "$HOME/.npm-global/bin/claude" /usr/local/bin/claude /usr/bin/claude)"
-echo "codex_bin=$(first_exe $(ls -1d "$HOME"/.nvm/versions/node/*/bin/codex 2>/dev/null | sort -V -r) "$HOME/.local/bin/codex" "$HOME/.npm-global/bin/codex" "$HOME/.bun/bin/codex" /usr/local/bin/codex /usr/bin/codex)"
-echo "agy_bin=$(first_exe "$HOME/.local/bin/agy" /usr/local/bin/agy)"
-for d in "$HOME"/.claude "$HOME"/.claude-* "$HOME"/.claude_*; do [ -d "$d" ] && echo "claude_dir=$d"; done
-for d in "$HOME"/.codex "$HOME"/.codex-* "$HOME"/.codex_*; do [ -d "$d" ] && echo "codex_dir=$d"; done
+echo "claude_bin=$(first_exe "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" "$HOME/.npm-global/bin/claude" "$HOME/.volta/bin/claude" "$HOME/.local/share/mise/shims/claude" "$HOME/.asdf/shims/claude" /home/linuxbrew/.linuxbrew/bin/claude /usr/local/bin/claude /usr/bin/claude)"
+echo "codex_bin=$(first_exe "$HOME/.codex/packages/standalone/current/bin/codex" $(ls -1d "$HOME"/.nvm/versions/node/*/bin/codex 2>/dev/null | sort -V -r) "$HOME/.local/bin/codex" "$HOME/.npm-global/bin/codex" "$HOME/.bun/bin/codex" "$HOME/.volta/bin/codex" "$HOME/.local/share/mise/shims/codex" "$HOME/.asdf/shims/codex" /home/linuxbrew/.linuxbrew/bin/codex /usr/local/bin/codex /usr/bin/codex)"
+echo "agy_bin=$(first_exe "$HOME/.local/bin/agy" /home/linuxbrew/.linuxbrew/bin/agy /usr/local/bin/agy)"
+for d in "$HOME"/.claude "$HOME"/.claude-* "$HOME"/.claude_* "$HOME"/.claude.*; do [ -d "$d" ] && echo "claude_dir=$d"; done
+for d in "$HOME"/.codex "$HOME"/.codex-* "$HOME"/.codex_* "$HOME"/.codex.*; do [ -d "$d" ] && echo "codex_dir=$d"; done
+for d in "$HOME"/.grok "$HOME"/.grok-* "$HOME"/.grok_* "$HOME"/.grok.*; do [ -d "$d" ] && echo "grok_dir=$d"; done
 for d in "$HOME"/.gemini/antigravity-cli "$HOME"/.gemini/antigravity; do [ -d "$d/conversations" ] && echo "agy_dir=$d"; done
 exit 0
 "#;
@@ -87,6 +88,7 @@ struct DistroInventory {
     agy_bin: Option<String>,
     claude_dirs: Vec<String>,
     codex_dirs: Vec<String>,
+    grok_dirs: Vec<String>,
     agy_dirs: Vec<String>,
 }
 
@@ -107,6 +109,7 @@ fn parse_inventory(text: &str) -> Option<DistroInventory> {
             "agy_bin" => inv.agy_bin = Some(v),
             "claude_dir" => inv.claude_dirs.push(v),
             "codex_dir" => inv.codex_dirs.push(v),
+            "grok_dir" => inv.grok_dirs.push(v),
             "agy_dir" => inv.agy_dirs.push(v),
             _ => {}
         }
@@ -120,7 +123,7 @@ fn label(distro: &str, dir: &str, base: &str) -> String {
     let suffix = name
         .strip_prefix(base)
         .unwrap_or("")
-        .trim_start_matches(['-', '_']);
+        .trim_start_matches(['-', '_', '.']);
     if suffix.is_empty() {
         format!("WSL {distro}")
     } else {
@@ -156,9 +159,7 @@ fn add_distro(inv: &mut Inventory, distro: &str, d: &DistroInventory) {
         }
         // The default dir keeps its account in `$HOME/.claude.json`, custom ones inside.
         let signed_in = path.join(".credentials.json").exists()
-            && crate::discovery::claude_json_paths(&path)
-                .iter()
-                .any(|p| p.exists());
+            || crate::discovery::read_claude_account(&path).is_some();
         if !signed_in {
             continue;
         }
@@ -185,7 +186,7 @@ fn add_distro(inv: &mut Inventory, distro: &str, d: &DistroInventory) {
             inv.codex_homes
                 .push((path.clone(), format!("Codex {label}")));
         }
-        if !path.join("auth.json").is_file() {
+        if !crate::discovery::codex_signed_in(&path) {
             continue;
         }
         inv.instances.push(Instance {
@@ -201,6 +202,28 @@ fn add_distro(inv: &mut Inventory, distro: &str, d: &DistroInventory) {
                 .codex_bin
                 .is_none()
                 .then(|| format!("codex CLI not found in {distro}")),
+            wsl: Some(target(dir)),
+        });
+    }
+    for dir in &d.grok_dirs {
+        let path = unc(distro, dir);
+        let label = label(distro, dir, ".grok");
+        if path.join("sessions").is_dir() {
+            inv.grok_homes.push((path.clone(), format!("Grok {label}")));
+        }
+        if !path.join("auth.json").is_file() && !path.join("logs").is_dir() {
+            continue;
+        }
+        inv.instances.push(Instance {
+            id: format!("grok-wsl:{distro}:{dir}"),
+            provider: Provider::Grok,
+            kind: InstanceKind::Wsl,
+            label,
+            home: path,
+            bin: None,
+            launcher: Some(launcher(distro)),
+            running: true,
+            problem: None,
             wsl: Some(target(dir)),
         });
     }

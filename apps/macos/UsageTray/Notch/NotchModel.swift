@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import SwiftUI
+@preconcurrency import UsageTrayCore
 
 /// What reports the pointer or a drag being over the notch. The closed
 /// notch is a small sensor window over the hardware; the open notch is a
@@ -34,6 +35,13 @@ final class NotchModel {
     @ObservationIgnored private var collapseGrace: DispatchWorkItem?
     /// Where the notch was before the last tab switch (`NotchHold`).
     @ObservationIgnored private var hold = NotchHold()
+    @ObservationIgnored private var cachedPlan: CachedUsagePlan?
+
+    private struct CachedUsagePlan {
+        let accounts: [Account]
+        let room: CGFloat
+        let plan: UsageLayout.Plan
+    }
 
     /// Short: the notch should answer the pointer, not make it wait.
     static let hoverDwellDelay: TimeInterval = 0.12
@@ -82,9 +90,10 @@ final class NotchModel {
     /// spring for this particular move (`Motion.notchMove(from:to:quickPeek:)`).
     @ObservationIgnored private(set) var previousPhase: NotchPhase = .closed
 
-    /// Which way the last tab switch went, +1 for a later tab: the content
-    /// slides that way (`AnyTransition.notchTab`).
+    /// Which way the last tab switch went, +1 for a later tab.
     private(set) var tabDirection = 1
+    /// Held steady while closing so resetting `state.tab` never jumps to Home mid-fade.
+    private(set) var displayedTab: NotchTab = .home
 
     func send(_ event: NotchEvent) {
         let before = state.phase
@@ -92,8 +101,12 @@ final class NotchModel {
             let order = { NotchTab.allCases.firstIndex(of: $0) ?? 0 }
             tabDirection = order(tab) < order(state.tab) ? -1 : 1
             if state.phase == .open { hold.begin(around: liveRegion) }
+            displayedTab = tab
         }
         let effects = state.handle(event, behaviour: behaviour)
+        if state.phase == .open {
+            displayedTab = state.tab
+        }
         if state.phase != before {
             previousPhase = before
         }
@@ -188,16 +201,22 @@ final class NotchModel {
     /// this display. Card numbers are positions in `usage.accounts`.
     var usagePlan: UsageLayout.Plan {
         let room = placement.screenFrame.width - 2 * (Self.openTopRadius + Self.shadowMargin) - 40
+        let currentAccounts = usage.accounts
+        if let cached = cachedPlan, cached.room == room, cached.accounts == currentAccounts {
+            return cached.plan
+        }
         var groups: [[UsageLayout.Card]] = []
         var last: Int?
-        for account in usage.accounts {
+        for account in currentAccounts {
             if account.provider.sortOrder != last {
                 groups.append([])
                 last = account.provider.sortOrder
             }
             groups[groups.count - 1].append(UsageLayout.Card(account))
         }
-        return UsageLayout.plan(for: groups, maxWidth: room)
+        let computed = UsageLayout.plan(for: groups, maxWidth: room)
+        cachedPlan = CachedUsagePlan(accounts: currentAccounts, room: room, plan: computed)
+        return computed
     }
 
     /// The narrowest the open notch can be: the tab bar sits in the band
@@ -217,19 +236,11 @@ final class NotchModel {
     /// The line a QuickPeek adds under the wings: 32 pt on Alcove's 40 pt
     /// notch, a little less here, where the line is all it holds.
     static let quickPeekHeight: CGFloat = 24
-    /// How far each side of the closed notch widens to show live content,
-    /// at most: less where the menu bar's icons come closer to the notch
-    /// (`NotchGeometry.activityWing`), so the wings never cover one.
+    /// How far each side of the closed notch widens to show live content.
     static let maxActivityWing: CGFloat = 34
-    /// The least that still holds a cover or the bars.
     static let minActivityWing: CGFloat = 22
-    /// The concave flare at the top of the closed notch's wings.
     static let activityFlare: CGFloat = 10
-    /// How wide each wing of the closed notch is now
-    /// (`NotchWindowController.fitActivityWings`).
     var activityWing: CGFloat = maxActivityWing
-    /// Both wings on the left of the camera: the menu bar's icons leave no
-    /// room for one on the right.
     var wingsOnLeft = false
 
     /// How far the closed notch widens left and right of the camera.
@@ -283,7 +294,7 @@ final class NotchModel {
             guard state.showsQuickPeek else { return notchSize }
             return CGSize(width: notchSize.width + leftWing + rightWing, height: notchSize.height + Self.quickPeekHeight)
         case .open:
-            return openSize(for: state.tab)
+            return openSize(for: displayedTab)
         }
     }
 

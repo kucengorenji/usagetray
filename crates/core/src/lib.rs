@@ -11,6 +11,7 @@ pub mod platform;
 pub mod pricing;
 pub mod probe;
 pub mod profiles;
+pub mod rules;
 pub mod state;
 pub mod store;
 pub mod usage;

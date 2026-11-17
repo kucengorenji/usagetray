@@ -242,26 +242,6 @@ private struct NotchTrayCountText: View {
 
 // MARK: - Transitions
 
-/// Live content arriving the way Alcove's does: un-blurring and widening out
-/// of the middle of the notch, from behind the camera.
-/// One side of a tab switch: the new tab in from the side the tabs went
-/// (`side` +1), the old one out to the other (-1). The direction is read from
-/// the model as the slide runs, not stored with the transition: a view going
-/// away keeps the transition it last rendered with, so a stored direction
-/// sent the old tab out the way the switch before went while the new one came
-/// in this way — the two halves sliding against each other.
-private struct NotchTabSlide: ViewModifier {
-    let model: NotchModel
-    let side: CGFloat
-    let isActive: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .offset(x: isActive ? side * CGFloat(model.tabDirection) * 18 : 0)
-            .opacity(isActive ? 0 : 1)
-    }
-}
-
 private struct BlurSqueeze: ViewModifier {
     let blur: CGFloat
     let scaleX: CGFloat
@@ -275,45 +255,12 @@ private struct BlurSqueeze: ViewModifier {
     }
 }
 
-/// A whole tab, shrinking toward the top edge and fading.
-private struct FadeScale: ViewModifier {
-    let scale: CGFloat
-    let opacity: Double
-
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(scale, anchor: .top)
-            .opacity(opacity)
-    }
-}
-
 extension AnyTransition {
     /// The closed notch's wings: in from nothing, out to a quarter.
     static var notchWing: AnyTransition {
         .asymmetric(
             insertion: .modifier(active: BlurSqueeze(blur: 8, scaleX: 0.01, opacity: 0), identity: BlurSqueeze(blur: 0, scaleX: 1, opacity: 1)),
             removal: .modifier(active: BlurSqueeze(blur: 4, scaleX: 0.25, opacity: 0), identity: BlurSqueeze(blur: 0, scaleX: 1, opacity: 1))
-        )
-    }
-
-    /// The open notch's content: it fades up out of a slight shrink toward
-    /// the camera as the shape grows round it. No blur: blurring a whole tab
-    /// every frame dropped frames while the shape was growing.
-    static var notchContent: AnyTransition {
-        .asymmetric(
-            insertion: .modifier(active: FadeScale(scale: 0.98, opacity: 0), identity: FadeScale(scale: 1, opacity: 1))
-                .animation(Motion.notchContentIn),
-            removal: .opacity.animation(Motion.notchContentOut)
-        )
-    }
-
-    /// A tab's content giving way to the next one's: a short slide the way
-    /// the tabs went, sideways like the tabs and the swipe, and a fade. No
-    /// blur: blurring a whole tab every frame of the switch made it lag.
-    static func notchTab(model: NotchModel) -> AnyTransition {
-        .asymmetric(
-            insertion: .modifier(active: NotchTabSlide(model: model, side: 1, isActive: true), identity: NotchTabSlide(model: model, side: 1, isActive: false)),
-            removal: .modifier(active: NotchTabSlide(model: model, side: -1, isActive: true), identity: NotchTabSlide(model: model, side: -1, isActive: false))
         )
     }
 

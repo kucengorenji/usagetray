@@ -21,6 +21,8 @@ pub struct Inventory {
     pub agy_conversations: Vec<(PathBuf, String)>,
     /// Every `~/.grok*` home with sessions (for token history).
     pub grok_homes: Vec<(PathBuf, String)>,
+    /// Global rules (`AGENTS.md`) and per-agent symlink checks.
+    pub rules: crate::rules::GlobalRulesDto,
 }
 
 impl Inventory {
@@ -30,7 +32,7 @@ impl Inventory {
 }
 
 /// Suffix label for `~/.claude-work` → `work`.
-fn suffix(dir: &Path, base: &str) -> Option<String> {
+pub fn suffix(dir: &Path, base: &str) -> Option<String> {
     let name = dir.file_name()?.to_string_lossy().to_string();
     let rest = name.strip_prefix(base)?;
     let rest = rest.trim_start_matches(['-', '_', '.', ' ']);
@@ -44,16 +46,20 @@ fn label(kind: &str, suffix: Option<String>) -> String {
     }
 }
 
-fn dirs_with_prefix(home: &Path, prefix: &str) -> Vec<PathBuf> {
+pub fn dirs_with_prefix(home: &Path, prefix: &str) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let Ok(rd) = std::fs::read_dir(home) else {
         return out;
     };
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().to_string();
+        if name.contains(".bak") || name.contains(".tmp") {
+            continue;
+        }
         if (name == prefix
             || name.starts_with(&format!("{prefix}-"))
-            || name.starts_with(&format!("{prefix}_")))
+            || name.starts_with(&format!("{prefix}_"))
+            || name.starts_with(&format!("{prefix}.")))
             && e.path().is_dir()
         {
             out.push(e.path());
@@ -61,6 +67,129 @@ fn dirs_with_prefix(home: &Path, prefix: &str) -> Vec<PathBuf> {
     }
     out.sort();
     out
+}
+
+/// Extra profile directories configured in `profiles.conf` or shell env vars (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`).
+fn configured_profile_dirs(
+    home: &Path,
+    tool: &str,
+    env_var: &str,
+) -> Vec<(PathBuf, Option<String>)> {
+    let mut out: Vec<(PathBuf, Option<String>)> = Vec::new();
+    let mut add = |path: PathBuf, alias: Option<String>| {
+        if !path.is_dir() {
+            return;
+        }
+        let norm = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        if out
+            .iter()
+            .any(|(p, _)| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()) == norm)
+        {
+            return;
+        }
+        out.push((path, alias));
+    };
+
+    if let Some(env_dir) = std::env::var_os(env_var).filter(|v| !v.is_empty()) {
+        let p = PathBuf::from(env_dir);
+        let alias = p
+            .file_name()
+            .map(|n| n.to_string_lossy().trim_start_matches('.').to_string())
+            .filter(|n| !n.is_empty() && n != tool);
+        add(p, alias);
+    }
+
+    let mut conf_paths = Vec::new();
+    if let Some(kit) = std::env::var_os("AI_KIT_DIR") {
+        conf_paths.push(PathBuf::from(kit).join("profiles.conf"));
+    }
+    conf_paths.push(home.join("Developer/AgentMemoryBank/kit/profiles.conf"));
+    for conf in conf_paths {
+        let Ok(text) = std::fs::read_to_string(&conf) else {
+            continue;
+        };
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let mut parts = line.split_whitespace();
+            let (Some(name), Some(kind), Some(raw_dir)) =
+                (parts.next(), parts.next(), parts.next())
+            else {
+                continue;
+            };
+            if kind != tool {
+                continue;
+            }
+            let expanded = if let Some(rest) = raw_dir
+                .strip_prefix("~/")
+                .or_else(|| raw_dir.strip_prefix("~\\"))
+            {
+                home.join(rest)
+            } else if raw_dir == "~" {
+                home.to_path_buf()
+            } else {
+                PathBuf::from(raw_dir)
+            };
+            let alias = name
+                .strip_prefix(&format!("{tool}-"))
+                .or_else(|| (name != tool).then_some(name))
+                .map(str::to_string);
+            add(expanded, alias);
+        }
+    }
+    out
+}
+
+fn merge_profile_dirs(
+    home: &Path,
+    prefix: &str,
+    tool: &str,
+    env_var: &str,
+) -> Vec<(PathBuf, Option<String>)> {
+    let configured = configured_profile_dirs(home, tool, env_var);
+    let mut out: Vec<(PathBuf, Option<String>)> = dirs_with_prefix(home, prefix)
+        .into_iter()
+        .map(|d| {
+            let suf = suffix(&d, prefix).or_else(|| {
+                let norm = std::fs::canonicalize(&d).unwrap_or_else(|_| d.clone());
+                configured
+                    .iter()
+                    .find(|(cp, _)| {
+                        std::fs::canonicalize(cp).unwrap_or_else(|_| cp.clone()) == norm
+                    })
+                    .and_then(|(_, a)| a.clone())
+                    .filter(|a| d != home.join(prefix) || a != "personal")
+            });
+            (d, suf)
+        })
+        .collect();
+    for (dir, alias) in configured {
+        let norm = std::fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
+        if !out
+            .iter()
+            .any(|(d, _)| std::fs::canonicalize(d).unwrap_or_else(|_| d.clone()) == norm)
+        {
+            out.push((dir, alias));
+        }
+    }
+    out
+}
+
+/// Codex stores OAuth credentials in `auth.json` by default, or in the OS keychain when
+/// `cli_auth_credentials_store` is `"keychain"` / `"auto"`.
+pub fn codex_signed_in(dir: &Path) -> bool {
+    if dir.join("auth.json").is_file() {
+        return true;
+    }
+    let has_activity = dir.join("sessions").is_dir() || dir.join("history.jsonl").is_file();
+    if !has_activity {
+        return false;
+    }
+    std::fs::read_to_string(dir.join("config.toml"))
+        .map(|cfg| cfg.contains("cli_auth_credentials_store"))
+        .unwrap_or(false)
 }
 
 #[cfg(any(target_os = "macos", windows))]
@@ -151,11 +280,30 @@ pub fn find_bin(name: &str) -> Option<PathBuf> {
         .unwrap_or_default();
     dirs.extend([
         home.join(".local/bin"),
+        home.join(".codex/packages/standalone/current/bin"),
+        home.join(".claude/local"),
         home.join(".npm-global/bin"),
         home.join(".bun/bin"),
+        home.join(".volta/bin"),
+        home.join(".asdf/shims"),
+        home.join(".local/share/mise/shims"),
+        home.join(".local/share/pnpm"),
+        home.join(".cargo/bin"),
         PathBuf::from("/opt/homebrew/bin"),
         PathBuf::from("/usr/local/bin"),
+        PathBuf::from("/home/linuxbrew/.linuxbrew/bin"),
     ]);
+    #[cfg(windows)]
+    {
+        if let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) {
+            dirs.push(appdata.join("npm"));
+        }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+            dirs.push(local.join("AnthropicClaude"));
+            dirs.push(local.join("Programs/claude"));
+            dirs.push(local.join("Programs/claude-code"));
+        }
+    }
     let exts: &[&str] = if cfg!(windows) {
         &[".exe", ".cmd", ".bat"]
     } else {
@@ -182,8 +330,7 @@ pub fn discover() -> Inventory {
 
     // Claude CLI
     let claude_bin = find_bin("claude");
-    for dir in dirs_with_prefix(&home, ".claude") {
-        let suf = suffix(&dir, ".claude");
+    for (dir, suf) in merge_profile_dirs(&home, ".claude", "claude", "CLAUDE_CONFIG_DIR") {
         if dir.join("projects").is_dir() {
             inv.claude_dirs
                 .push((dir.clone(), label("Claude CLI", suf.clone())));
@@ -233,13 +380,12 @@ pub fn discover() -> Inventory {
 
     // Codex
     let codex_bin = find_bin("codex").or_else(platform::bundled_codex);
-    for dir in dirs_with_prefix(&home, ".codex") {
-        let suf = suffix(&dir, ".codex");
+    for (dir, suf) in merge_profile_dirs(&home, ".codex", "codex", "CODEX_HOME") {
         if dir.join("sessions").is_dir() {
             inv.codex_homes
                 .push((dir.clone(), label("Codex CLI", suf.clone())));
         }
-        if !dir.join("auth.json").is_file() {
+        if !codex_signed_in(&dir) {
             continue;
         }
         let problem = codex_bin
@@ -301,8 +447,7 @@ pub fn discover() -> Inventory {
 
     // Grok: token history and billing from the CLI's own logs.
     let grok_bin = find_bin("grok");
-    for dir in dirs_with_prefix(&home, ".grok") {
-        let suf = suffix(&dir, ".grok");
+    for (dir, suf) in merge_profile_dirs(&home, ".grok", "grok", "GROK_HOME") {
         if dir.join("sessions").is_dir() {
             inv.grok_homes
                 .push((dir.clone(), label("Grok CLI", suf.clone())));
@@ -331,6 +476,7 @@ pub fn discover() -> Inventory {
     }
 
     platform::discover_extra(&mut inv, &running);
+    inv.rules = crate::rules::collect(&home, &inv);
     inv
 }
 
@@ -363,6 +509,33 @@ mod tests {
             .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
             .collect();
         assert_eq!(found, [".codex", ".codex-a"]);
+        std::fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[test]
+    fn profiles_conf_discovers_custom_dirs_and_aliases() {
+        let tmp = std::env::temp_dir().join(format!("ut-profconf-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let kit = tmp.join("Developer/AgentMemoryBank/kit");
+        let codex_primary = tmp.join(".codex");
+        let codex_custom = tmp.join("custom-codex-client");
+        std::fs::create_dir_all(&kit).unwrap();
+        std::fs::create_dir_all(&codex_primary).unwrap();
+        std::fs::create_dir_all(&codex_custom).unwrap();
+        std::fs::write(
+            kit.join("profiles.conf"),
+            format!(
+                "codex-borndigital  codex  ~/.codex  Born Digital\ncodex-client  codex  {}  Client\n",
+                codex_custom.display()
+            ),
+        )
+        .unwrap();
+
+        let merged = merge_profile_dirs(&tmp, ".codex", "codex", "UT_TEST_EMPTY_ENV");
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].1.as_deref(), Some("borndigital"));
+        assert_eq!(merged[1].0, codex_custom);
+        assert_eq!(merged[1].1.as_deref(), Some("client"));
         std::fs::remove_dir_all(tmp).unwrap();
     }
 }

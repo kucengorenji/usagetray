@@ -24,8 +24,9 @@ final class TrayModel {
     /// A drop is being read right now.
     private(set) var isReceiving = false
     /// The AirDrop zone's frame in the panel's SwiftUI (top-left) space, or
-    /// nil while it isn't on screen.
-    var airDropZoneFrame: CGRect?
+    /// nil while it isn't on screen. Read only by AppKit drag handlers, so
+    /// ignoring observation prevents 120 fps view invalidations during slide transitions.
+    @ObservationIgnored var airDropZoneFrame: CGRect?
     /// A drag is over the AirDrop zone.
     var airDropTargeted = false
 

@@ -60,8 +60,13 @@ pub async fn read_claude_cli(inst: &Instance) -> InstanceRead {
         return InstanceRead::Failed("claude CLI not found".into());
     };
     // CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC must stay unset: with it, get_usage
-    // returns `rate_limits: null`.
-    cmd = cmd.env("DISABLE_AUTOUPDATER", "1");
+    // returns `rate_limits: null`. Also strip API keys inherited from a project shell so
+    // the probe reads the profile's signed-in subscription rather than an API-key login.
+    cmd = cmd
+        .env("DISABLE_AUTOUPDATER", "1")
+        .env_remove("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")
+        .env_remove("ANTHROPIC_API_KEY")
+        .env_remove("CLAUDE_CODE_OAUTH_TOKEN");
     let default_dir = match &inst.wsl {
         Some(w) => w.home.ends_with("/.claude"),
         None => is_default_claude_dir(&inst.home),
@@ -144,7 +149,11 @@ pub async fn read_codex_cli(inst: &Instance) -> InstanceRead {
     let Some(cmd) = probe_cmd(inst, &["app-server"]) else {
         return passive_codex(inst, "codex CLI not found".into());
     };
-    let cmd = finish(cmd.env("CODEX_HOME", config_home(inst)), inst);
+    let cmd = finish(
+        cmd.env("CODEX_HOME", config_home(inst))
+            .env_remove("OPENAI_API_KEY"),
+        inst,
+    );
     let lines = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"usage_tray","title":"UsageTray","version":CLIENT_VERSION},"capabilities":{"experimentalApi":true}}}).to_string(),
         json!({"jsonrpc":"2.0","method":"initialized"}).to_string(),

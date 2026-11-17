@@ -164,6 +164,9 @@ pub struct AccountDto {
     pub syncing: bool,
     /// Lowest percent left over the 5-hour and weekly windows (or all windows).
     pub left_percent: Option<f64>,
+    /// Global rule symlink checks for this account's CLI/WSL profiles.
+    #[serde(default)]
+    pub rules: Vec<crate::rules::RuleCheck>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -214,6 +217,8 @@ pub struct StateDto {
     pub providers: Vec<ProviderDto>,
     pub accounts: Vec<AccountDto>,
     pub found: Vec<FoundDto>,
+    #[serde(default)]
+    pub global_rules: crate::rules::GlobalRulesDto,
     pub settings: Settings,
 }
 
@@ -237,6 +242,7 @@ impl StateDto {
             providers: Vec::new(),
             accounts: Vec::new(),
             found: Vec::new(),
+            global_rules: crate::rules::GlobalRulesDto::default(),
             settings: Settings::default(),
         }
     }
@@ -517,6 +523,8 @@ pub fn build_with(
                         .map(|c| format!("Start {} to refresh", c.label))
                 })
                 .flatten();
+        let instance_ids: Vec<String> = instances.iter().map(|c| c.id.clone()).collect();
+        let rules = crate::rules::rules_for_account(&instance_ids, &inv.rules);
         accounts.push(AccountDto {
             key,
             provider: identity.provider,
@@ -543,6 +551,7 @@ pub fn build_with(
             note: best.note.clone(),
             hint,
             syncing: false,
+            rules,
         });
     }
     // Keep the list in place while percentages update; explicit profiles follow file order.
@@ -561,6 +570,7 @@ pub fn build_with(
             .then(a.key.cmp(&b.key))
     });
 
+    let names = account_names(&accounts);
     let providers: Vec<ProviderDto> = Provider::ALL
         .into_iter()
         .filter_map(|p| {
@@ -579,7 +589,7 @@ pub fn build_with(
             Some(ProviderDto {
                 provider: p,
                 accounts: accs.len(),
-                best_account: best.map(|a| a.title.clone()),
+                best_account: best.map(|a| names.short(a)),
                 best_left: best.and_then(|a| a.left_percent),
             })
         })
@@ -601,7 +611,7 @@ pub fn build_with(
         })
         .map(|(a, w)| LowestDto {
             percent_left: w.left_percent,
-            account: short_title(&a.title),
+            account: names.short(a),
             provider: a.provider,
             window: w.label.clone(),
         });
@@ -626,9 +636,132 @@ pub fn build_with(
         providers,
         accounts,
         found,
+        global_rules: inv.rules.clone(),
         settings: settings.clone(),
         ..StateDto::empty()
     }
+}
+
+/// Disambiguated display titles for accounts of the same provider that share an email or name
+/// (e.g. two Codex workspaces signed in with one address across `~/.codex` and `~/.codex-work`).
+#[derive(Clone, Debug, Default)]
+pub struct AccountNames {
+    profiles: std::collections::HashMap<String, String>,
+}
+
+impl AccountNames {
+    pub fn profile(&self, a: &AccountDto) -> Option<&str> {
+        self.profiles.get(&a.key).map(String::as_str)
+    }
+
+    pub fn title(&self, a: &AccountDto) -> String {
+        self.profile(a)
+            .map(str::to_string)
+            .unwrap_or_else(|| a.title.clone())
+    }
+
+    pub fn short(&self, a: &AccountDto) -> String {
+        self.profile(a)
+            .map(str::to_string)
+            .unwrap_or_else(|| short_title(&a.title))
+    }
+
+    pub fn subtitle(&self, a: &AccountDto) -> Option<String> {
+        let mut parts: Vec<String> = self
+            .profile(a)
+            .map(|_| a.title.clone())
+            .into_iter()
+            .collect();
+        let who = short_title(&a.title);
+        if let Some(sub) = &a.subtitle {
+            for part in sub.split(" · ") {
+                let repeats = part.contains(&a.title) || part.starts_with(&format!("{who}'"));
+                if !repeats && !part.starts_with("workspace ") {
+                    parts.push(part.to_string());
+                }
+            }
+        }
+        (!parts.is_empty()).then(|| parts.join(" · "))
+    }
+}
+
+pub fn account_names(accounts: &[AccountDto]) -> AccountNames {
+    let mut by_title: BTreeMap<String, Vec<&AccountDto>> = BTreeMap::new();
+    for a in accounts {
+        let k = format!("{}|{}", a.provider.id(), a.title.to_lowercase());
+        by_title.entry(k).or_default().push(a);
+    }
+    let mut profiles = std::collections::HashMap::new();
+    for group in by_title.values().filter(|g| g.len() > 1) {
+        let candidates: Vec<Vec<String>> = group
+            .iter()
+            .map(|a| {
+                let mut ordered: Vec<&InstanceChip> = a.instances.iter().collect();
+                ordered.sort_by_key(|c| if c.kind == InstanceKind::Cli { 0 } else { 1 });
+                ordered
+                    .into_iter()
+                    .filter_map(|c| instance_profile_name(c, a.provider))
+                    .collect()
+            })
+            .collect();
+        for (idx, a) in group.iter().enumerate() {
+            let others: std::collections::HashSet<String> = candidates
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != idx)
+                .flat_map(|(_, cs)| cs.iter().map(|s| s.to_lowercase()))
+                .collect();
+            let chosen = candidates[idx]
+                .iter()
+                .find(|c| !others.contains(&c.to_lowercase()))
+                .cloned()
+                .or_else(|| {
+                    a.subtitle.as_ref().and_then(|s| {
+                        s.split(" · ")
+                            .find(|p| p.starts_with("workspace "))
+                            .map(str::to_string)
+                    })
+                });
+            if let Some(p) = chosen {
+                profiles.insert(a.key.clone(), p);
+            }
+        }
+    }
+    AccountNames { profiles }
+}
+
+fn instance_profile_name(inst: &InstanceChip, provider: Provider) -> Option<String> {
+    if let Some((_, suffix)) = inst.label.split_once(" · ") {
+        let trimmed = suffix.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    let sep = inst.id.rfind(['/', '\\'])?;
+    let folder = inst.id[sep + 1..].trim_matches(['.', ' ']);
+    if folder.is_empty() {
+        return None;
+    }
+    let prefixes = [
+        provider.id(),
+        if provider == Provider::Antigravity {
+            "agy"
+        } else {
+            provider.id()
+        },
+    ];
+    for pfx in prefixes {
+        if folder.len() > pfx.len() && folder[..pfx.len()].eq_ignore_ascii_case(pfx) {
+            let rest = &folder[pfx.len()..];
+            if rest.starts_with(['-', '_', '.', ' ']) {
+                let s = rest.trim_matches(['-', '_', '.', ' ']);
+                if !s.is_empty() {
+                    return Some(s.to_string());
+                }
+            }
+        }
+    }
+    Some(folder.to_string())
 }
 
 fn offline_label(id: &str) -> String {
@@ -1046,5 +1179,40 @@ mod tests {
             fallback.accounts[0].observed_at.timestamp_millis(),
             desktop.observed_at.timestamp_millis()
         );
+    }
+
+    #[test]
+    fn shared_email_across_workspaces_disambiguates_by_profile() {
+        let store = Store::memory().unwrap();
+        let now = Utc::now();
+        let mut a1 = reading(
+            "codex:acc-born",
+            Provider::Codex,
+            "me@company.com",
+            Some("Team · workspace acc-born"),
+            20.0,
+        );
+        a1.instance_id = "codex-cli:/Users/me/.codex".into();
+        let mut a2 = reading(
+            "codex:acc-work",
+            Provider::Codex,
+            "me@company.com",
+            Some("Team · workspace acc-fris"),
+            85.0,
+        );
+        a2.instance_id = "codex-cli:/Users/me/.codex-work".into();
+        store.put_reading(&a1).unwrap();
+        store.put_reading(&a2).unwrap();
+
+        let s = build(&store, &Inventory::default(), &Settings::default(), now);
+        let names = account_names(&s.accounts);
+        assert_eq!(names.short(&s.accounts[0]), "codex");
+        assert_eq!(names.short(&s.accounts[1]), "work");
+        assert_eq!(names.title(&s.accounts[1]), "work");
+        assert_eq!(
+            names.subtitle(&s.accounts[1]).as_deref(),
+            Some("me@company.com · Team")
+        );
+        assert_eq!(s.lowest.unwrap().account, "work");
     }
 }
