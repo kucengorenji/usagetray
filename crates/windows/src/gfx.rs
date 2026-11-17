@@ -528,6 +528,34 @@ impl Surface {
     pub fn present(&self) -> Result<()> {
         unsafe { self.swap.Present(1, DXGI_PRESENT(0)).ok() }
     }
+
+    /// Present a frame that changed only inside `dirty` (physical pixels). The flip model
+    /// carries the rest over from the previous frame, so a small change costs only its
+    /// own pixels in the compositor.
+    pub fn present_dirty(&self, dirty: (i32, i32, i32, i32)) -> Result<()> {
+        let (l, t, r, b) = dirty;
+        let mut rect = windows::Win32::Foundation::RECT {
+            left: l.max(0),
+            top: t.max(0),
+            right: r.min(self.px.0 as i32),
+            bottom: b.min(self.px.1 as i32),
+        };
+        if rect.right <= rect.left || rect.bottom <= rect.top {
+            return self.present();
+        }
+        let params = DXGI_PRESENT_PARAMETERS {
+            DirtyRectsCount: 1,
+            pDirtyRects: &mut rect,
+            pScrollRect: std::ptr::null_mut(),
+            pScrollOffset: std::ptr::null_mut(),
+        };
+        unsafe { self.swap.Present1(1, DXGI_PRESENT(0), &params).ok() }
+    }
+
+    /// Premultiplied BGRA pixels as a bitmap for this device.
+    pub fn bitmap(&self, size: (u32, u32), data: &[u8]) -> Result<ID2D1Bitmap> {
+        bitmap(&self.dc, size, data)
+    }
 }
 
 /// An offscreen render target backed by a WIC bitmap, for `--snapshot` and the tray icon.
@@ -868,6 +896,114 @@ impl<'a> Canvas<'a> {
         let _ = result;
     }
 
+    /// A hairline (or thicker) outline of a rounded rect, drawn inside `r`.
+    pub fn stroke_rrect(&self, r: Rect, radius: f32, c: Color, width: f32) {
+        if self.dry || c.3 <= 0.0 || r.w <= width || r.h <= width {
+            return;
+        }
+        let i = r.inset(width / 2.0, width / 2.0);
+        let rad = (radius - width / 2.0)
+            .max(0.0)
+            .min(i.w / 2.0)
+            .min(i.h / 2.0);
+        let rr = D2D1_ROUNDED_RECT {
+            rect: i.d2d(),
+            radiusX: rad,
+            radiusY: rad,
+        };
+        unsafe {
+            self.dc
+                .DrawRoundedRectangle(&rr, self.brush(c), width, None)
+        };
+    }
+
+    /// A rounded rect filled top to bottom from `top` to `bottom`.
+    pub fn fill_rrect_vgradient(&self, r: Rect, radius: f32, top: Color, bottom: Color) {
+        if self.dry || r.w <= 0.0 || r.h <= 0.0 {
+            return;
+        }
+        let result: Result<()> = (|| unsafe {
+            let b = self.vbrush(r, top, bottom)?;
+            let rad = radius.min(r.w / 2.0).min(r.h / 2.0);
+            let rr = D2D1_ROUNDED_RECT {
+                rect: r.d2d(),
+                radiusX: rad,
+                radiusY: rad,
+            };
+            self.dc.FillRoundedRectangle(&rr, &b);
+            Ok(())
+        })();
+        let _ = result;
+    }
+
+    fn vbrush(&self, r: Rect, top: Color, bottom: Color) -> Result<ID2D1LinearGradientBrush> {
+        unsafe {
+            let st = [
+                D2D1_GRADIENT_STOP {
+                    position: 0.0,
+                    color: top.alpha(self.opacity).d2d(),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.0,
+                    color: bottom.alpha(self.opacity).d2d(),
+                },
+            ];
+            let rt: &ID2D1RenderTarget = self.dc;
+            let coll =
+                rt.CreateGradientStopCollection(&st, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+            self.dc.CreateLinearGradientBrush(
+                &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                    startPoint: Vector2 { X: 0.0, Y: r.y },
+                    endPoint: Vector2 {
+                        X: 0.0,
+                        Y: r.bottom(),
+                    },
+                },
+                None,
+                &coll,
+            )
+        }
+    }
+
+    /// A bitmap stretched over `r` with rounded corners.
+    pub fn image_rrect(&self, bmp: &ID2D1Bitmap, r: Rect, radius: f32) {
+        if self.dry || r.w <= 0.0 || r.h <= 0.0 {
+            return;
+        }
+        let result: Result<()> = (|| unsafe {
+            let size = bmp.GetSize();
+            let rt: &ID2D1RenderTarget = self.dc;
+            let brush = rt.CreateBitmapBrush(
+                bmp,
+                Some(&D2D1_BITMAP_BRUSH_PROPERTIES {
+                    extendModeX: D2D1_EXTEND_MODE_CLAMP,
+                    extendModeY: D2D1_EXTEND_MODE_CLAMP,
+                    interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                }),
+                Some(&D2D1_BRUSH_PROPERTIES {
+                    opacity: self.opacity,
+                    transform: Matrix3x2 {
+                        M11: r.w / size.width.max(1.0),
+                        M12: 0.0,
+                        M21: 0.0,
+                        M22: r.h / size.height.max(1.0),
+                        M31: r.x,
+                        M32: r.y,
+                    },
+                }),
+            )?;
+            let rad = radius.min(r.w / 2.0).min(r.h / 2.0);
+            let rr = D2D1_ROUNDED_RECT {
+                rect: r.d2d(),
+                radiusX: rad,
+                radiusY: rad,
+            };
+            self.dc.FillRoundedRectangle(&rr, &brush);
+            Ok(())
+        })();
+        let _ = result;
+    }
+
     /// Vertical gradient from `top` to `bottom` colour over `r`.
     pub fn fill_vgradient(&self, r: Rect, top: Color, bottom: Color) {
         if self.dry || r.h <= 0.0 {
@@ -1102,6 +1238,49 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// `outer` with `hole` cut out of it.
+    pub fn outside(&self, outer: Rect, hole: &ID2D1Geometry) -> Option<ID2D1Geometry> {
+        unsafe {
+            let rect = self.f.d2d.CreateRectangleGeometry(&outer.d2d()).ok()?;
+            let path = self.f.d2d.CreatePathGeometry().ok()?;
+            let sink = path.Open().ok()?;
+            rect.CombineWithGeometry(hole, D2D1_COMBINE_MODE_EXCLUDE, None, 0.25, &sink)
+                .ok()?;
+            sink.Close().ok()?;
+            path.cast().ok()
+        }
+    }
+
+    /// Draw only inside `mask` until `pop_mask`.
+    pub fn push_mask(&self, mask: &ID2D1Geometry) {
+        if self.dry {
+            return;
+        }
+        let params = D2D1_LAYER_PARAMETERS1 {
+            contentBounds: D2D_RECT_F {
+                left: f32::MIN,
+                top: f32::MIN,
+                right: f32::MAX,
+                bottom: f32::MAX,
+            },
+            geometricMask: ManuallyDrop::new(Some(mask.clone())),
+            maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+            maskTransform: Matrix3x2::identity(),
+            opacity: 1.0,
+            opacityBrush: ManuallyDrop::new(None),
+            layerOptions: D2D1_LAYER_OPTIONS1_NONE,
+        };
+        unsafe { self.dc.PushLayer(&params, None) };
+        // The struct holds its own reference; give it back.
+        let _ = ManuallyDrop::into_inner(params.geometricMask);
+    }
+
+    pub fn pop_mask(&self) {
+        if !self.dry {
+            unsafe { self.dc.PopLayer() };
+        }
+    }
+
     pub fn path(&self, build: impl FnOnce(&ID2D1GeometrySink)) -> Option<ID2D1Geometry> {
         unsafe {
             let g = self.f.d2d.CreatePathGeometry().ok()?;
@@ -1115,4 +1294,30 @@ impl<'a> Canvas<'a> {
 
 pub fn v2(x: f32, y: f32) -> Vector2 {
     Vector2 { X: x, Y: y }
+}
+
+/// Premultiplied BGRA pixels as a bitmap for `dc`.
+pub fn bitmap(dc: &ID2D1DeviceContext, size: (u32, u32), data: &[u8]) -> Result<ID2D1Bitmap> {
+    let props = D2D1_BITMAP_PROPERTIES1 {
+        pixelFormat: D2D1_PIXEL_FORMAT {
+            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+        },
+        dpiX: 96.0,
+        dpiY: 96.0,
+        bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
+        colorContext: ManuallyDrop::new(None),
+    };
+    unsafe {
+        let b = dc.CreateBitmap(
+            D2D_SIZE_U {
+                width: size.0,
+                height: size.1,
+            },
+            Some(data.as_ptr() as *const _),
+            size.0 * 4,
+            &props,
+        )?;
+        b.cast()
+    }
 }

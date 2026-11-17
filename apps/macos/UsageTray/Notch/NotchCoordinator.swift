@@ -255,10 +255,10 @@ final class NotchCoordinator {
         let moved: NSEvent.EventTypeMask = [.mouseMoved]
         let downs: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
 
-        let onMove: (NSEvent) -> Void = { [weak self] _ in
+        let onMove: (NSEvent) -> Void = { [weak self] event in
             let location = NSEvent.mouseLocation
             for controller in self?.controllers ?? [] {
-                controller.updatePointer(at: location)
+                controller.updatePointer(at: location, delta: NSPoint(x: event.deltaX, y: event.deltaY))
             }
         }
         let onDown: (NSEvent) -> Void = { [weak self] event in
@@ -275,7 +275,9 @@ final class NotchCoordinator {
                 return event
             },
             NSEvent.addGlobalMonitorForEvents(matching: downs, handler: onDown),
-            // Ups only locally: a press is only ever on the notch's own windows.
+            NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
+                self?.controllers.forEach { $0.mouseUp(at: NSEvent.mouseLocation) }
+            },
             NSEvent.addLocalMonitorForEvents(matching: downs.union(.leftMouseUp)) { [weak self] event in
                 if event.type == .leftMouseUp {
                     self?.controllers.forEach { $0.mouseUp(at: NSEvent.mouseLocation) }

@@ -1,7 +1,9 @@
 //! The notch: a borderless, topmost, click-through-where-empty window at the top centre of
 //! the primary display. Hover opens it, moving away closes it; a click (or the tray icon)
 //! pins it open until you click elsewhere. `Core` runs on a tokio runtime and posts a
-//! message whenever its state changes; nothing is drawn while nothing moves.
+//! message whenever its state changes; what is playing comes from `media` the same way.
+//! Nothing is drawn while nothing moves, except the visualizer's bars at 30 frames a
+//! second while music plays.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
@@ -33,11 +35,15 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use crate::anim::{smoothstep, Fade, Feel, Spring};
+use crate::anim::{smoothstep, Feel, Spring};
+use crate::audio::{Audio, BARS};
 use crate::gfx::{
     v2, Canvas, Color, Device, Factories, Offscreen, Rect, ShadowSprite, Surface, TextCache,
 };
-use crate::paint::{self, theme, Action, Hit, Page, Peek, View, GROUPS, MODES, RANGES};
+use crate::media::{Cmd, Media, NowPlaying, Pixels, QueueItem};
+use crate::paint::{
+    self, theme, Action, Hit, MediaView, Page, Peek, View, GROUPS, MAX_W, MODES, RANGES,
+};
 use crate::prefs::{autostart, Prefs};
 use crate::tray::{self, Tray};
 
@@ -52,15 +58,25 @@ const WM_PEEK: u32 = WM_APP + 2;
 const WM_SHOW: u32 = WM_APP + 4;
 const WM_ACTIVATE_LATER: u32 = WM_APP + 5;
 const WM_CLICK_OUTSIDE: u32 = WM_APP + 6;
+const WM_MEDIA: u32 = WM_APP + 7;
 
 const T_OPEN: usize = 1;
 const T_CLOSE: usize = 2;
 const T_PEEK: usize = 3;
 const T_FULLSCREEN: usize = 4;
+/// The visualizer's frames, while nothing else moves.
+const T_VIS: usize = 5;
+/// A paused player's cover leaves the closed notch after a while.
+const T_MEDIA_IDLE: usize = 6;
 
-/// Open notch width and the margin kept around it for the shadow (DIPs).
-const OPEN_W: f32 = 780.0;
+/// Margin kept around the open notch for the shadow (DIPs).
 const MARGIN: f32 = 28.0;
+/// How far each music wing reaches out of the closed notch.
+const WING_W: f32 = 36.0;
+/// How far a page slides as it gives way to the next.
+const SLIDE: f32 = 56.0;
+/// How long a paused player keeps its place by the closed notch.
+const PAUSED_LINGER: u32 = 20_000;
 const CLOSED: (f32, f32, f32) = (196.0, 32.0, 13.0);
 const MINIMAL: (f32, f32, f32) = (150.0, 7.0, 3.5);
 const PEEK: (f32, f32, f32) = (470.0, 76.0, 24.0);
@@ -136,19 +152,39 @@ struct Geo {
     /// 0 when closed, 1 when fully open: drives the shadow.
     lift: f32,
     open_h: f32,
+    /// The width the current page is laid out for, and the scale its content is drawn
+    /// at: below 1 only while the notch opens or closes, so the page grows with the shape.
+    page_w: f32,
+    scale: f32,
+    /// The closed notch's own width, and how far its music wings are out (0–1).
+    closed_w: f32,
+    wing: f32,
     minimal: bool,
+    glass: bool,
 }
 
 impl Geo {
+    /// The body's colour: black, or see-through black that clears a little as it opens,
+    /// like a translucent terminal.
+    fn body(&self) -> Color {
+        if self.glass {
+            Color(0.02, 0.02, 0.03, 0.92 - 0.14 * self.lift)
+        } else {
+            theme::BG
+        }
+    }
     fn x(&self) -> f32 {
         (self.win_w - self.w) / 2.0
     }
-    /// Where the open page is drawn: scaled to fit the shape's width while it grows, and
-    /// lifted slightly while it fades. Returns (x, y, scale) in window DIPs.
+    /// Where the open page is drawn: centred in the shape, lifted slightly while it
+    /// fades. Returns (x, y, scale) in window DIPs.
     fn content(&self) -> (f32, f32, f32) {
-        let s = (self.w / OPEN_W).min(1.0);
-        let x = self.x() + (self.w - OPEN_W * s) / 2.0;
-        (x, -10.0 * (1.0 - self.open_a), s)
+        let s = self.scale;
+        let x = self.x() + (self.w - self.page_w * s) / 2.0;
+        (x, self.dy(), s)
+    }
+    fn dy(&self) -> f32 {
+        -10.0 * (1.0 - self.open_a)
     }
     fn ear(&self) -> f32 {
         (self.r * 0.55).clamp(3.0, 12.0)
@@ -213,16 +249,28 @@ fn shape(
     })
 }
 
-/// Draws the whole notch for one frame and returns its click targets in window DIPs.
 /// Prepared images a frame draws instead of re-rendering: the shadow sprite, the open page
-/// while the shape moves, and the page being switched away from (with its fade and height).
+/// while the shape moves, and the page being switched away from.
 #[derive(Default)]
 struct Layers<'a> {
     shadow: Option<&'a ShadowSprite>,
     cached: Option<&'a ID2D1Bitmap>,
-    outgoing: Option<(&'a ID2D1Bitmap, f32, f32)>,
+    outgoing: Option<Outgoing<'a>>,
 }
 
+/// A page sliding out: its picture and size, how far the switch has gone (0–1), and the
+/// way the pages went (+1 to a later page).
+#[derive(Clone, Copy)]
+struct Outgoing<'a> {
+    bmp: &'a ID2D1Bitmap,
+    w: f32,
+    h: f32,
+    t: f32,
+    dir: f32,
+}
+
+/// Draws the whole notch for one frame and returns its click targets in window DIPs.
+/// `v.mouse` is in window DIPs; each part gets it in its own frame.
 fn compose(
     c: &mut Canvas,
     g: &Geo,
@@ -241,9 +289,21 @@ fn compose(
     if let Some(sp) = layers.shadow {
         // The top corners sit above the screen edge, so the shadow's rounded top is hidden.
         let r = Rect::new(x0, -g.r, g.w, g.h + g.r);
+        // Under a see-through body only the shadow outside the shape may show, or the
+        // shadow would darken the glass itself.
+        let mask = g
+            .glass
+            .then(|| c.outside(Rect::new(x0 - 80.0, -g.r, g.w + 160.0, g.h + 120.0), &body))
+            .flatten();
+        if let Some(m) = &mask {
+            c.push_mask(m);
+        }
         c.sprite_shadow(sp, r, 0.55 * g.lift, 6.0);
+        if mask.is_some() {
+            c.pop_mask();
+        }
     }
-    c.fill_geometry(&body, theme::BG);
+    c.fill_geometry(&body, g.body());
     if let Some(rim) = shape(c, x0, g.w, g.h, g.r, ear, false) {
         let a = 0.75 - 0.5 * g.lift;
         let far = tone.mix(theme::ACCENT, 0.55);
@@ -264,9 +324,13 @@ fn compose(
     c.clip(Rect::new(x0, 0.0, g.w, g.h));
     if g.closed_a > 0.01 && !g.minimal {
         // Closed content keeps its own size and place and fades out there.
+        if let (Some(m), true) = (v.media.as_ref(), g.wing > 0.01) {
+            paint::wings(c, m, x0, g.w, g.h, g.wing * g.closed_a);
+        }
         c.opacity = base * g.closed_a;
-        c.translate(x0 + (g.w - CLOSED.0) / 2.0, 0.0);
-        paint::collapsed(c, v, CLOSED.0, CLOSED.1);
+        c.translate(x0 + (g.w - g.closed_w) / 2.0, 0.0);
+        paint::collapsed(c, v, g.closed_w, CLOSED.1);
+        c.reset_transform();
     }
     if let (Some(p), true) = (peek, g.peek_a > 0.01) {
         c.opacity = base * g.peek_a;
@@ -274,30 +338,47 @@ fn compose(
         paint::peek(c, v, p, PEEK.0, PEEK.1);
     }
     if g.open_a > 0.01 {
-        let (ox, dy, sc) = g.content();
-        c.transform(sc, ox, dy);
+        let (px, dy, sc) = g.content();
+        let mid = x0 + g.w / 2.0;
         let mut local = Vec::new();
-        // Switching pages crossfades the previous page out over the new one.
+        // A page switch slides the old page out the way the pages went, and the new one
+        // in behind it, each fading as it goes.
+        let footer_top = g.h - sc * paint::FOOTER_H;
+        c.clip(Rect::new(x0, 0.0, g.w, footer_top));
         let incoming = match layers.outgoing {
-            Some((bmp, a, h)) => {
-                c.opacity = base * g.open_a * a;
-                c.image(bmp, Rect::new(0.0, 0.0, OPEN_W, h));
-                1.0 - a
+            Some(o) => {
+                let ox = mid - o.w * sc / 2.0 - o.dir * SLIDE * o.t;
+                c.transform(sc, ox, dy);
+                c.opacity = base * g.open_a * (1.0 - o.t);
+                c.image(o.bmp, Rect::new(0.0, 0.0, o.w, o.h));
+                (o.t, o.dir * SLIDE * (1.0 - o.t))
             }
-            None => 1.0,
+            None => (1.0, 0.0),
         };
-        c.opacity = base * g.open_a * incoming;
+        let ix = px + incoming.1;
+        c.transform(sc, ix, dy);
+        c.opacity = base * g.open_a * incoming.0;
         match layers.cached {
-            Some(bmp) => c.image(bmp, Rect::new(0.0, 0.0, OPEN_W, g.open_h)),
+            Some(bmp) => c.image(bmp, Rect::new(0.0, 0.0, g.page_w, g.open_h)),
             None => {
-                paint::expanded(c, v, &mut local, OPEN_W, g.open_h);
+                let pv = v.local(ix, dy, sc);
+                let mut page_hits = Vec::new();
+                paint::expanded(c, &pv, &mut page_hits, g.page_w, g.open_h);
+                local.extend(page_hits.into_iter().map(|h| (h, ix)));
             }
         }
-        // The page bar rides the shape's bottom edge while the height animates.
+        c.reset_transform();
+        c.unclip();
+        // The header (with the centered page bar) spans the shape and stays put while pages slide.
         c.opacity = base * g.open_a;
-        paint::footer(c, v, &mut local, OPEN_W, (g.h - dy) / sc);
+        let cw = g.w / sc;
+        c.transform(sc, x0, dy);
+        let chrome = v.local(x0, dy, sc);
+        let mut chrome_hits = Vec::new();
+        paint::header(c, &chrome, &mut chrome_hits, cw);
+        local.extend(chrome_hits.into_iter().map(|h| (h, x0)));
         if g.open_a > 0.5 {
-            hits.extend(local.into_iter().map(|mut h| {
+            hits.extend(local.into_iter().map(|(mut h, ox)| {
                 h.r = Rect::new(ox + h.r.x * sc, dy + h.r.y * sc, h.r.w * sc, h.r.h * sc);
                 h
             }));
@@ -306,21 +387,27 @@ fn compose(
     c.reset_transform();
     c.opacity = base;
     c.unclip();
+    if g.open_a > 0.5 {
+        paint::tooltip(c, &hits, v.mouse, Rect::new(x0, 0.0, g.w, g.h));
+    }
     hits
 }
 
 /// The notch's shape and fades for reveal `rv` (closed 0 → open 1) and peek `pv`, with the
-/// open notch `height` tall now and laid out for `open_h`.
+/// open notch `height` × `width` now and its page laid out at `page_w` × `open_h`.
+#[allow(clippy::too_many_arguments)]
 fn geo_for(
     closed: (f32, f32, f32),
+    wing: f32,
     rv: f32,
     pv: f32,
-    height: f32,
-    open_h: f32,
+    (width, height): (f32, f32),
+    (page_w, open_h): (f32, f32),
     win_w: f32,
-    minimal: bool,
+    (minimal, glass): (bool, bool),
 ) -> Geo {
     let c = closed;
+    let cw = c.0 + 2.0 * WING_W * wing;
     // Width leads height a little, so the notch spreads before it drops.
     let lead = |t: f32| {
         if t < 1.0 {
@@ -329,12 +416,13 @@ fn geo_for(
             t
         }
     };
-    let w = c.0 + lead(rv) * (OPEN_W - c.0) + lead(pv) * (PEEK.0 - c.0);
+    let w = cw + lead(rv) * (width - cw) + lead(pv) * (PEEK.0 - cw);
     let h = c.1 + rv * (height - c.1) + pv * (PEEK.1 - c.1);
     let r = c.2 + rv.clamp(0.0, 1.0) * (OPEN_R - c.2) + pv.clamp(0.0, 1.0) * (PEEK.2 - c.2);
+    let w = w.clamp(c.0, win_w - 4.0);
     Geo {
         win_w,
-        w: w.clamp(c.0, win_w - 4.0),
+        w,
         h: h.max(c.1),
         r,
         // Closed content leaves early in an open and returns late in a close; open content
@@ -344,14 +432,48 @@ fn geo_for(
         open_a: smoothstep(0.55, 1.0, rv),
         lift: smoothstep(0.0, 1.0, rv.max(pv * 0.6)),
         open_h,
+        page_w,
+        scale: if rv < 0.999 {
+            (w / page_w).min(1.0)
+        } else {
+            1.0
+        },
+        closed_w: c.0,
+        wing,
         minimal,
+        glass,
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
 struct Monitor {
     /// Work in physical pixels; `scale` converts DIPs.
     rect: RECT,
     dpi: u32,
+    primary: bool,
+}
+
+unsafe extern "system" fn collect_monitor(
+    hmon: HMONITOR,
+    _: HDC,
+    _: *mut RECT,
+    lp: LPARAM,
+) -> BOOL {
+    let mut mi = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if unsafe { GetMonitorInfoW(hmon, &mut mi) }.as_bool() {
+        let (mut dx, mut dy) = (96u32, 96u32);
+        let _ = unsafe { GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) };
+        let list = unsafe { &mut *(lp.0 as *mut Vec<Monitor>) };
+        list.push(Monitor {
+            rect: mi.rcMonitor,
+            dpi: dx,
+            primary: (mi.dwFlags & 1) != 0,
+        });
+    }
+    BOOL(1)
 }
 
 impl Monitor {
@@ -368,8 +490,25 @@ impl Monitor {
             Monitor {
                 rect: mi.rcMonitor,
                 dpi: dx,
+                primary: (mi.dwFlags & 1) != 0,
             }
         }
+    }
+    fn all() -> Vec<Self> {
+        let mut list: Vec<Monitor> = Vec::new();
+        unsafe {
+            let _ = EnumDisplayMonitors(
+                None,
+                None,
+                Some(collect_monitor),
+                LPARAM(&mut list as *mut Vec<Monitor> as isize),
+            );
+        }
+        list.sort_by_key(|m| (!m.primary, m.rect.left, m.rect.top));
+        if list.is_empty() {
+            list.push(Self::primary());
+        }
+        list
     }
     fn scale(&self) -> f32 {
         self.dpi as f32 / 96.0
@@ -382,8 +521,23 @@ impl Monitor {
     }
 }
 
+/// Secondary display window: shows the closed notch (with wings, alerts, and peek) and
+/// becomes the active notch window if hovered or clicked.
+struct Peer {
+    hwnd: HWND,
+    mon: Monitor,
+    win_dip: (f32, f32),
+    surface: Surface,
+    region: Option<(i32, i32, i32, i32)>,
+    hidden: bool,
+    clear_checks: u32,
+}
+
 struct App {
     hwnd: HWND,
+    /// Initial window created in `run()`, kept fixed for timers, background posts, and tray.
+    tray_hwnd: HWND,
+    peers: Vec<Peer>,
     f: Factories,
     dev: Device,
     surface: Surface,
@@ -404,17 +558,24 @@ struct App {
     reveal: Spring,
     /// 0 → 1 while a limit alert drops out of the notch.
     peek_reveal: Spring,
-    /// Height of the open notch; animates when the page or its content changes.
+    /// Height and width of the open notch; they animate when the page or its content
+    /// changes.
     height: Spring,
-    /// The page being switched away from, fading out: image, fade, its height.
-    outgoing: Option<(ID2D1Bitmap1, Fade, f32)>,
+    width: Spring,
+    /// 0 → 1 as the music wings come out of the closed notch.
+    wing: Spring,
+    /// The page being switched away from, sliding out.
+    switching: Option<Switch>,
     /// Whether the previous frame asked for another one (the first frame of a motion
     /// steps one frame's time, not the time since the last motion ended).
     in_motion: bool,
     page: Page,
+    pages: Vec<Page>,
     scroll: f32,
     content_h: f32,
     open_h: f32,
+    /// The width the current page is laid out for.
+    open_w: f32,
     usage: Option<UsageReport>,
     usage_key: Option<(usize, usize, usize, Option<chrono::DateTime<Utc>>)>,
     range: usize,
@@ -437,11 +598,39 @@ struct App {
     /// Frames drawn in the current animation: count, total and worst draw time (ms).
     frame_stats: (u32, f32, f32),
     /// The open page drawn once while the notch animates, keyed by page, height and scroll.
-    content_cache: Option<(ID2D1Bitmap1, (Page, i32, i32))>,
+    content_cache: Option<(ID2D1Bitmap1, (Page, i32, i32, i32))>,
     /// Index of the click target under the pointer; hover redraws only when it changes.
     hover: Option<usize>,
     /// Consecutive full-screen checks that found nothing in the way.
     clear_checks: u32,
+    media: Media,
+    audio: Audio,
+    playing: Option<NowPlaying>,
+    /// Bitmaps for the cover and the app's icon, with the picture they were made from.
+    art: Option<(u64, ID2D1Bitmap)>,
+    app_icon: Option<(u64, ID2D1Bitmap)>,
+    /// When the player was last seen playing; a paused one lingers by the notch a while.
+    played_at: Option<Instant>,
+    /// The visualizer's bars as drawn.
+    bars: [f32; BARS],
+    /// The scrubber while it is held: where (0–1), and its rectangle in window DIPs.
+    scrub: Option<(f32, Rect)>,
+    queue_open: bool,
+    /// Each account's rings, gliding to new values.
+    ring_springs: HashMap<String, [Spring; 2]>,
+    rings: HashMap<String, [f32; 2]>,
+    /// Frames drawn in full since the notch last moved; once both buffers hold the same
+    /// picture, the bars redraw only the notch itself.
+    settled_frames: u32,
+}
+
+/// A page sliding out: its picture, its size, the way the pages went, and the progress.
+struct Switch {
+    bmp: ID2D1Bitmap1,
+    w: f32,
+    h: f32,
+    dir: f32,
+    t: Spring,
 }
 
 impl App {
@@ -453,37 +642,113 @@ impl App {
         (self.mon.h_dip() * 0.86).min(820.0)
     }
 
-    /// Window size and position for the current monitor: wide enough for the open notch
-    /// and its shadow, centred at the top edge.
+    /// Window size and position for every connected monitor: wide enough for the open notch
+    /// and its shadow, centred at each display's top edge.
     fn place(&mut self) {
-        self.mon = Monitor::primary();
-        let s = self.scale();
-        let w = (OPEN_W + 2.0 * MARGIN).min(self.mon.w_dip());
-        let h = self.max_open_h() + MARGIN;
-        self.win_dip = (w, h);
-        let px = ((w * s).ceil() as i32, (h * s).ceil() as i32);
-        let x = self.mon.rect.left + ((self.mon.rect.right - self.mon.rect.left) - px.0) / 2;
-        let y = self.mon.rect.top;
-        unsafe {
-            let _ = SetWindowPos(
-                self.hwnd,
-                Some(HWND_TOPMOST),
-                x,
-                y,
-                px.0,
-                px.1,
-                SWP_NOACTIVATE,
-            );
+        let mons = Monitor::all();
+        while self.peers.len() + 1 < mons.len() {
+            let Ok(hwnd) = create_notch_hwnd() else {
+                break;
+            };
+            let Ok(surface) = Surface::new(&self.dev, hwnd, (1, 1), mons[0].dpi as f32) else {
+                unsafe {
+                    let _ = DestroyWindow(hwnd);
+                }
+                break;
+            };
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+            self.peers.push(Peer {
+                hwnd,
+                mon: mons[0],
+                win_dip: (MAX_W + 2.0 * MARGIN, 400.0),
+                surface,
+                region: None,
+                hidden: false,
+                clear_checks: 0,
+            });
         }
-        if let Err(e) = self
-            .surface
-            .resize((px.0 as u32, px.1 as u32), self.mon.dpi as f32)
-        {
-            self.core.log(&format!("resize: {e}"));
+        while self.peers.len() + 1 > mons.len() {
+            if let Some(peer) = self.peers.pop() {
+                unsafe {
+                    let _ = DestroyWindow(peer.hwnd);
+                }
+            }
+        }
+        let active_idx = mons
+            .iter()
+            .position(|m| m.rect == self.mon.rect)
+            .unwrap_or(0);
+        self.mon = mons[active_idx];
+        let mut rest = mons
+            .into_iter()
+            .enumerate()
+            .filter(|(i, _)| *i != active_idx)
+            .map(|(_, m)| m);
+        for peer in &mut self.peers {
+            if let Some(m) = rest.next() {
+                peer.mon = m;
+            }
+        }
+
+        let place_one = |hwnd: HWND, mon: &Monitor, surface: &mut Surface| -> Option<(f32, f32)> {
+            let s = mon.scale();
+            let w = (MAX_W + 2.0 * MARGIN).min(mon.w_dip());
+            let h = (mon.h_dip() * 0.86).min(820.0) + MARGIN;
+            let px = ((w * s).ceil() as i32, (h * s).ceil() as i32);
+            let x = mon.rect.left + ((mon.rect.right - mon.rect.left) - px.0) / 2;
+            let y = mon.rect.top;
+            unsafe {
+                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, px.0, px.1, SWP_NOACTIVATE);
+            }
+            if let Err(e) = surface.resize((px.0 as u32, px.1 as u32), mon.dpi as f32) {
+                self.core.log(&format!("resize: {e}"));
+                return None;
+            }
+            Some((w, h))
+        };
+
+        if let Some(dip) = place_one(self.hwnd, &self.mon, &mut self.surface) {
+            self.win_dip = dip;
+        } else {
             self.recover();
+            return;
+        }
+        for peer in &mut self.peers {
+            if let Some(dip) = place_one(peer.hwnd, &peer.mon, &mut peer.surface) {
+                peer.win_dip = dip;
+                peer.region = None;
+            }
         }
         self.region = None;
         self.shadow = None;
+        self.settled_frames = 0;
+        self.retarget(true);
+    }
+
+    fn activate_hwnd(&mut self, target: HWND) {
+        let Some(idx) = self.peers.iter().position(|p| p.hwnd == target) else {
+            return;
+        };
+        let peer = &mut self.peers[idx];
+        std::mem::swap(&mut self.hwnd, &mut peer.hwnd);
+        std::mem::swap(&mut self.mon, &mut peer.mon);
+        std::mem::swap(&mut self.win_dip, &mut peer.win_dip);
+        std::mem::swap(&mut self.surface, &mut peer.surface);
+        std::mem::swap(&mut self.region, &mut peer.region);
+        std::mem::swap(&mut self.hidden, &mut peer.hidden);
+        std::mem::swap(&mut self.clear_checks, &mut peer.clear_checks);
+        self.tracking = false;
+        self.mouse = None;
+        self.hover = None;
+        self.pressed = None;
+        self.content_cache = None;
+        self.shadow = None;
+        self.region = None;
+        peer.region = None;
+        self.settled_frames = 0;
+        self.tray.update(&self.f, &self.state, self.mon.dpi);
         self.retarget(true);
     }
 
@@ -495,18 +760,41 @@ impl App {
         }
     }
 
+    /// What is playing, ready to draw, while Now Playing is on.
+    fn media_view(&self) -> Option<MediaView<'_>> {
+        if !self.prefs.now_playing {
+            return None;
+        }
+        let np = self.playing.as_ref()?;
+        Some(MediaView {
+            np,
+            art: self.art.as_ref().map(|a| &a.1),
+            icon: self.app_icon.as_ref().map(|a| &a.1),
+            accent: np
+                .accent
+                .map(|[r, g, b]| Color(r, g, b, 1.0))
+                .unwrap_or(Color::white(0.85)),
+            bars: self.bars,
+            scrub: self.scrub.map(|s| s.0),
+        })
+    }
+
+    /// The view with the pointer in window DIPs (`compose` maps it into each part).
     fn view(&self) -> View<'_> {
-        let ox = self.win_dip.0 / 2.0 - OPEN_W / 2.0;
         View {
             state: &self.state,
             page: self.page,
+            pages: &self.pages,
             usage: self.usage.as_ref(),
             range: self.range,
             group: self.group,
             prefs: &self.prefs,
             autostart: self.autostart,
             logos: &self.logos,
-            mouse: self.mouse.map(|(x, y)| (x - ox, y)),
+            media: self.media_view(),
+            queue_open: self.queue_open,
+            rings: &self.rings,
+            mouse: self.mouse,
             pressed: self.pressed.as_ref(),
             time: self.start.elapsed().as_secs_f32(),
             now: Utc::now(),
@@ -514,41 +802,47 @@ impl App {
         }
     }
 
-    /// Natural height of the open notch, measured with the same painter.
-    fn measure_open(&mut self) -> f32 {
-        let natural = {
-            let v = View {
-                state: &self.state,
-                page: self.page,
-                usage: self.usage.as_ref(),
-                range: self.range,
-                group: self.group,
-                prefs: &self.prefs,
-                autostart: self.autostart,
-                logos: &self.logos,
-                mouse: None,
-                pressed: None,
-                time: 0.0,
-                now: Utc::now(),
-                scroll: 0.0,
-            };
+    /// The page as a still picture, for the frames where the shape moves.
+    fn still(&self) -> View<'_> {
+        View {
+            mouse: None,
+            pressed: None,
+            ..self.view()
+        }
+    }
+
+    /// Natural width and height of the open notch, measured with the same painter.
+    fn measure_open(&mut self) -> (f32, f32) {
+        let (w, natural) = {
             let mut text = std::mem::take(&mut self.text);
-            let h = match Canvas::new(&self.surface.dc, &self.f, &mut text, true) {
-                Ok(mut c) => paint::expanded_height(&mut c, &v, OPEN_W),
-                Err(_) => 300.0,
+            let v = View {
+                scroll: 0.0,
+                ..self.still()
+            };
+            let wh = match Canvas::new(&self.surface.dc, &self.f, &mut text, true) {
+                Ok(mut c) => {
+                    let w = paint::page_width(&mut c, &v);
+                    (w, paint::expanded_height(&mut c, &v, w))
+                }
+                Err(_) => (MAX_W, 300.0),
             };
             self.text = text;
-            h
+            wh
         };
         self.content_h = natural - paint::HEADER_H - paint::FOOTER_H - 6.0;
-        natural.clamp(180.0, self.max_open_h())
+        let cap = if self.page == Page::Music {
+            430.0
+        } else {
+            self.max_open_h()
+        };
+        (w, natural.clamp(180.0, cap))
     }
 
     /// Point the springs at the current mode.
     fn retarget(&mut self, jump: bool) {
         let open = matches!(self.mode, Mode::Open { .. });
         if open {
-            self.open_h = self.measure_open();
+            (self.open_w, self.open_h) = self.measure_open();
             let area = self.open_h - paint::HEADER_H - paint::FOOTER_H;
             self.scroll = self.scroll.clamp(0.0, (self.content_h - area).max(0.0));
         }
@@ -558,32 +852,79 @@ impl App {
             self.reveal.jump(rv);
             self.peek_reveal.jump(pv);
             self.height.jump(self.open_h);
-            self.outgoing = None;
+            self.width.jump(self.open_w);
+            self.wing.jump(self.wing_target());
+            self.switching = None;
         } else {
             let feel = |s: &Spring, t: f32| if t > s.value { Feel::OPEN } else { Feel::CLOSE };
             self.reveal.set(rv, feel(&self.reveal, rv));
             self.peek_reveal.set(pv, feel(&self.peek_reveal, pv));
             if open {
-                // Opening grows straight to the right height; once open, height eases.
+                // Opening grows straight to the right size; once open, the size eases.
                 if self.reveal.value < 0.05 {
                     self.height.jump(self.open_h);
+                    self.width.jump(self.open_w);
                 } else {
                     self.height.set(self.open_h, Feel::RESIZE);
+                    self.width.set(self.open_w, Feel::TAB);
                 }
+            }
+            let wt = self.wing_target();
+            if wt != self.wing.target {
+                let feel = if wt > self.wing.value {
+                    Feel::GROW
+                } else {
+                    Feel::SHRINK
+                };
+                self.wing.set(wt, feel);
             }
         }
         self.request_frame();
     }
 
+    /// Whether the music wings show beside the closed notch: while something plays, and
+    /// a little while after it pauses.
+    fn media_live(&self) -> bool {
+        let Some(np) = &self.playing else {
+            return false;
+        };
+        self.prefs.now_playing
+            && !self.prefs.minimal
+            && (np.playing
+                || self
+                    .played_at
+                    .is_some_and(|t| t.elapsed().as_millis() < PAUSED_LINGER as u128))
+    }
+
+    fn wing_target(&self) -> f32 {
+        if self.media_live() {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
+    /// Whether the visualizer's bars are on screen right now.
+    fn bars_visible(&self) -> bool {
+        let any_visible = !self.hidden || self.peers.iter().any(|p| !p.hidden);
+        if !any_visible || !self.playing.as_ref().is_some_and(|n| n.playing) {
+            return false;
+        }
+        let open = matches!(self.mode, Mode::Open { .. });
+        (open && matches!(self.page, Page::Music | Page::Home))
+            || (!open && self.mode != Mode::Peek && self.wing.value > 0.01)
+    }
+
     fn geo(&self) -> Geo {
         geo_for(
             self.closed_size(),
+            self.wing.value,
             self.reveal.value,
             self.peek_reveal.value,
-            self.height.value,
-            self.open_h,
+            (self.width.value, self.height.value),
+            (self.open_w, self.open_h),
             self.win_dip.0,
-            self.prefs.minimal,
+            (self.prefs.minimal, self.prefs.glass),
         )
     }
 
@@ -595,9 +936,22 @@ impl App {
             .unwrap_or(Color::white(0.5))
     }
 
+    /// Whether the shape itself is moving (the page is then drawn as a still picture).
+    fn moving(&self) -> bool {
+        !(self.reveal.settled()
+            && self.peek_reveal.settled()
+            && self.height.settled()
+            && self.width.settled()
+            && self.wing.settled())
+            || self.switching.is_some()
+    }
+
     fn animating(&self) -> bool {
-        !(self.reveal.settled() && self.peek_reveal.settled() && self.height.settled())
-            || self.outgoing.is_some()
+        self.moving()
+            || self
+                .ring_springs
+                .values()
+                .any(|[a, b]| !a.settled() || !b.settled())
             || self.state.refreshing
             || (matches!(self.mode, Mode::Open { .. })
                 && self.state.accounts.iter().any(|a| a.syncing))
@@ -619,40 +973,60 @@ impl App {
             1.0 / 60.0
         };
         self.last_frame = now;
-        for s in [&mut self.reveal, &mut self.peek_reveal, &mut self.height] {
+        for s in [
+            &mut self.reveal,
+            &mut self.peek_reveal,
+            &mut self.height,
+            &mut self.width,
+            &mut self.wing,
+        ] {
             s.step(dt);
         }
-        if let Some((_, fade, _)) = &mut self.outgoing {
-            fade.step(dt);
-            if fade.settled() {
-                self.outgoing = None;
+        if let Some(sw) = &mut self.switching {
+            sw.t.step(dt);
+            if sw.t.settled() {
+                self.switching = None;
             }
         }
+        for (k, [a, b]) in &mut self.ring_springs {
+            a.step(dt);
+            b.step(dt);
+            self.rings.insert(k.clone(), [a.value, b.value]);
+        }
+        self.update_bars();
         if self.mode == Mode::Closed && self.reveal.value == 0.0 {
             // Back to the first page only once the close has finished, so nothing on
             // screen changes while it shrinks.
-            self.page = Page::Overview;
+            self.page = Page::Home;
             self.scroll = 0.0;
         }
         if self.mode == Mode::Closed && self.peek_reveal.value == 0.0 {
             self.peek = None;
         }
         let t0 = Instant::now();
-        self.render();
+        let partial = self.partial_rect();
+        self.render(partial);
+        self.render_peers();
         let ms = t0.elapsed().as_secs_f32() * 1000.0;
         self.update_region();
         let st = &mut self.frame_stats;
         *st = (st.0 + 1, st.1 + ms, st.2.max(ms));
-        self.in_motion = self.animating() && !self.hidden;
+        let any_visible = !self.hidden || self.peers.iter().any(|p| !p.hidden);
+        self.in_motion = self.animating() && any_visible;
+        let vis = self.bars_visible();
+        self.audio
+            .set_active(vis && self.prefs.live_visualizer && self.prefs.now_playing);
         if self.in_motion {
+            self.settled_frames = 0;
             // Pace to the compositor: a composition swap chain does not block on vsync.
             unsafe {
                 let _ = DwmFlush();
             }
             self.request_frame();
         } else {
+            self.settled_frames = self.settled_frames.saturating_add(1);
             let (n, total, worst) = std::mem::take(&mut self.frame_stats);
-            if n > 1 {
+            if n > 1 && !vis {
                 trace(
                     &self.core,
                     &format!(
@@ -662,9 +1036,62 @@ impl App {
                 );
             }
         }
+        // The bars (and the scrubber's clock) move at 30 frames a second while nothing
+        // else does; while the shape moves, its own frames carry them.
+        unsafe {
+            if vis && !self.in_motion {
+                SetTimer(Some(self.tray_hwnd), T_VIS, 33, None);
+            } else {
+                let _ = KillTimer(Some(self.tray_hwnd), T_VIS);
+            }
+        }
     }
 
-    fn render(&mut self) {
+    /// The visualizer's bars for this frame: the sound's own levels when the capture has
+    /// them, otherwise four bars bouncing on unequal periods (macOS's visualizer).
+    fn update_bars(&mut self) {
+        let playing = self.playing.as_ref().is_some_and(|n| n.playing);
+        self.bars = if !playing {
+            [0.0; BARS]
+        } else if let Some(l) = self
+            .prefs
+            .live_visualizer
+            .then(|| self.audio.levels())
+            .flatten()
+        {
+            l
+        } else {
+            let t = self.start.elapsed().as_secs_f32();
+            let periods = [0.95f32, 1.46, 0.82, 1.24];
+            let mut out = [0.0; BARS];
+            for (o, p) in out.iter_mut().zip(periods) {
+                *o = 0.5 - 0.5 * (std::f32::consts::TAU * t / p).cos();
+            }
+            out
+        };
+    }
+
+    /// The part of the window a frame has to redraw, in physical pixels, when only the
+    /// closed notch changes (the bars). `None` redraws everything.
+    fn partial_rect(&self) -> Option<(i32, i32, i32, i32)> {
+        if self.mode != Mode::Closed || self.peek.is_some() || self.moving() {
+            return None;
+        }
+        // Both swap chain buffers must already hold this same closed notch.
+        if self.settled_frames < 3 {
+            return None;
+        }
+        let g = self.geo();
+        let s = self.scale();
+        Some((
+            ((g.x() - g.ear() - 2.0) * s).floor() as i32,
+            0,
+            ((g.x() + g.w + g.ear() + 2.0) * s).ceil() as i32,
+            ((g.h + 2.0) * s).ceil() as i32,
+        ))
+    }
+
+    fn render(&mut self, partial: Option<(i32, i32, i32, i32)>) {
         if self.hidden {
             return;
         }
@@ -677,34 +1104,26 @@ impl App {
         }
         // While the shape moves, the open page is a still image: draw it once and blit it,
         // so an animation frame costs the same however much the page shows.
-        let moving = !(self.reveal.settled() && self.height.settled()) || self.outgoing.is_some();
+        let moving = self.moving();
         if !(moving && g.open_a > 0.01) {
             self.content_cache = None;
         }
         let mut cache = self.content_cache.take();
         let result: Result<Vec<Hit>> = (|| {
-            let v = View {
-                mouse: self.mouse.map(|(x, y)| {
-                    let (ox, dy, sc) = g.content();
-                    ((x - ox) / sc, (y - dy) / sc)
-                }),
-                ..self.view()
-            };
+            let v = self.view();
             let dc = self.surface.dc.clone();
             if moving && g.open_a > 0.01 {
                 let key = (
                     self.page,
+                    g.page_w.round() as i32,
                     g.open_h.round() as i32,
                     self.scroll.round() as i32,
                 );
                 if cache.as_ref().map(|c| c.1) != Some(key) {
-                    let still = View {
-                        mouse: None,
-                        ..self.view()
-                    };
-                    let bmp = self.surface.render_to_bitmap((OPEN_W, g.open_h), |dc| {
+                    let still = self.still();
+                    let bmp = self.surface.render_to_bitmap((g.page_w, g.open_h), |dc| {
                         let mut c = Canvas::new(dc, &self.f, &mut text, false)?;
-                        paint::expanded(&mut c, &still, &mut Vec::new(), OPEN_W, g.open_h);
+                        paint::expanded(&mut c, &still, &mut Vec::new(), g.page_w, g.open_h);
                         Ok(())
                     })?;
                     cache = Some((bmp, key));
@@ -714,12 +1133,30 @@ impl App {
                 Some((b, _)) => Some(b.cast()?),
                 None => None,
             };
-            let out: Option<(ID2D1Bitmap, f32, f32)> = match &self.outgoing {
-                Some((b, fade, h)) => Some((b.cast()?, smoothstep(0.0, 1.0, fade.value), *h)),
+            let out: Option<(ID2D1Bitmap, f32, f32, f32, f32)> = match &self.switching {
+                Some(sw) => Some((
+                    sw.bmp.cast()?,
+                    sw.w,
+                    sw.h,
+                    sw.t.value.clamp(0.0, 1.0),
+                    sw.dir,
+                )),
                 None => None,
             };
             let mut c = Canvas::new(&dc, &self.f, &mut text, false)?;
             unsafe { dc.BeginDraw() };
+            let s = self.scale();
+            let clip = partial.map(|(l, t, r, b)| {
+                Rect::new(
+                    l as f32 / s,
+                    t as f32 / s,
+                    (r - l) as f32 / s,
+                    (b - t) as f32 / s,
+                )
+            });
+            if let Some(r) = clip {
+                c.clip(r);
+            }
             c.clear(Color(0.0, 0.0, 0.0, 0.0));
             let hits = compose(
                 &mut c,
@@ -730,14 +1167,30 @@ impl App {
                 Layers {
                     shadow: self.shadow.as_ref(),
                     cached: cached.as_ref(),
-                    outgoing: out.as_ref().map(|(b, a, h)| (b, *a, *h)),
+                    outgoing: out.as_ref().map(|(bmp, w, h, t, dir)| Outgoing {
+                        bmp,
+                        w: *w,
+                        h: *h,
+                        t: *t,
+                        dir: *dir,
+                    }),
                 },
             );
+            if clip.is_some() {
+                c.unclip();
+            }
             unsafe { dc.EndDraw(None, None)? };
             Ok(hits)
         })();
         self.content_cache = cache;
-        match result.and_then(|h| self.surface.present().map(|_| h)) {
+        let presented = result.and_then(|h| {
+            match partial {
+                Some(r) => self.surface.present_dirty(r),
+                None => self.surface.present(),
+            }
+            .map(|_| h)
+        });
+        match presented {
             Ok(hits) => self.hits = hits,
             Err(e) => {
                 self.core.log(&format!("render: {e}"));
@@ -745,6 +1198,52 @@ impl App {
             }
         }
         self.text = text;
+    }
+
+    fn render_peers(&mut self) {
+        if self.peers.is_empty() {
+            return;
+        }
+        let tone = self.tone();
+        let closed = self.closed_size();
+        let wing = self.wing.value;
+        let peek_reveal = self.peek_reveal.value;
+        let minimal = self.prefs.minimal;
+        let glass = self.prefs.glass;
+        let mut peers = std::mem::take(&mut self.peers);
+        let mut text = std::mem::take(&mut self.text);
+        {
+            let v = self.still();
+            for peer in &mut peers {
+                if peer.hidden {
+                    continue;
+                }
+                let g = geo_for(
+                    closed,
+                    wing,
+                    0.0,
+                    peek_reveal,
+                    (closed.0, closed.1),
+                    (MAX_W, 180.0),
+                    peer.win_dip.0,
+                    (minimal, glass),
+                );
+                let dc = peer.surface.dc.clone();
+                let drawn = (|| -> Result<()> {
+                    let mut c = Canvas::new(&dc, &self.f, &mut text, false)?;
+                    unsafe { dc.BeginDraw() };
+                    c.clear(Color(0.0, 0.0, 0.0, 0.0));
+                    compose(&mut c, &g, &v, self.peek.as_ref(), tone, Layers::default());
+                    unsafe { dc.EndDraw(None, None)? };
+                    Ok(())
+                })();
+                if drawn.is_ok() && peer.surface.present().is_ok() {
+                    update_window_region(peer.hwnd, &mut peer.region, &g, peer.mon.scale(), false);
+                }
+            }
+        }
+        self.text = text;
+        self.peers = peers;
     }
 
     /// Rebuild GPU resources after a driver reset or device removal.
@@ -760,7 +1259,19 @@ impl App {
                 self.surface = s;
                 self.shadow = None;
                 self.content_cache = None;
+                self.switching = None;
                 self.logos = crate::logos::bitmaps(&self.surface.dc, &self.logo_src);
+                self.art = None;
+                self.app_icon = None;
+                self.sync_media_bitmaps();
+                for peer in &mut self.peers {
+                    if let Ok(ps) =
+                        Surface::new(&self.dev, peer.hwnd, peer.surface.px, peer.mon.dpi as f32)
+                    {
+                        peer.surface = ps;
+                        peer.region = None;
+                    }
+                }
             }
             Err(e) => self.core.log(&format!("recreate device: {e}")),
         }
@@ -771,30 +1282,7 @@ impl App {
     fn update_region(&mut self) {
         let g = self.geo();
         let s = self.scale();
-        let m = MARGIN * g.lift;
-        let x0 = ((g.x() - g.ear() - m) * s).floor() as i32;
-        let x1 = ((g.x() + g.w + g.ear() + m) * s).ceil() as i32;
-        let y1 = ((g.h + m) * s).ceil() as i32;
-        let rr = ((g.r * 2.0 + m) * s) as i32;
-        let key = (x0, x1, y1, rr);
-        if self.region == Some(key) {
-            return;
-        }
-        self.region = Some(key);
-        let mut origin = POINT::default();
-        unsafe {
-            let _ = ClientToScreen(self.hwnd, &mut origin);
-        }
-        *SHAPE_PX.lock().unwrap_or_else(|e| e.into_inner()) = (
-            origin.x + x0,
-            origin.y,
-            origin.x + x1,
-            origin.y + ((g.h * s).ceil() as i32).max(1),
-        );
-        unsafe {
-            let rgn = CreateRoundRectRgn(x0, -rr, x1 + 1, y1 + 1, rr, rr);
-            SetWindowRgn(self.hwnd, Some(rgn), false);
-        }
+        update_window_region(self.hwnd, &mut self.region, &g, s, true);
     }
 
     fn shape_rect(&self) -> Rect {
@@ -829,13 +1317,18 @@ impl App {
             pinned: pinned || keep_pin,
         };
         unsafe {
-            let _ = KillTimer(Some(self.hwnd), T_CLOSE);
-            let _ = KillTimer(Some(self.hwnd), T_PEEK);
+            let _ = KillTimer(Some(self.tray_hwnd), T_CLOSE);
+            let _ = KillTimer(Some(self.tray_hwnd), T_PEEK);
         }
         if pinned && !keep_pin {
             // Activate after this handler returns, so `WM_ACTIVATE` is not re-entrant.
             unsafe {
-                let _ = PostMessageW(Some(self.hwnd), WM_ACTIVATE_LATER, WPARAM(0), LPARAM(0));
+                let _ = PostMessageW(
+                    Some(self.tray_hwnd),
+                    WM_ACTIVATE_LATER,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
             }
             if self.hook.is_none() {
                 let hinst: Option<HINSTANCE> =
@@ -865,13 +1358,13 @@ impl App {
         self.closed_at = Instant::now();
         self.pressed = None;
         unsafe {
-            let _ = KillTimer(Some(self.hwnd), T_CLOSE);
-            let _ = KillTimer(Some(self.hwnd), T_PEEK);
+            let _ = KillTimer(Some(self.tray_hwnd), T_CLOSE);
+            let _ = KillTimer(Some(self.tray_hwnd), T_PEEK);
         }
         self.retarget(false);
         // A queued alert shows once the notch is closed.
         unsafe {
-            let _ = PostMessageW(Some(self.hwnd), WM_PEEK, WPARAM(0), LPARAM(0));
+            let _ = PostMessageW(Some(self.tray_hwnd), WM_PEEK, WPARAM(0), LPARAM(0));
         }
     }
 
@@ -886,42 +1379,54 @@ impl App {
     }
 
     fn set_page(&mut self, p: Page) {
-        if self.page != p && matches!(self.mode, Mode::Open { .. }) && self.reveal.value > 0.5 {
-            // Keep a picture of the page being left, to fade it out over the new one.
+        if self.page == p {
+            return;
+        }
+        if matches!(self.mode, Mode::Open { .. }) && self.reveal.value > 0.5 {
+            // Keep a picture of the page being left, to slide it out as the new one
+            // slides in from the side the pages went.
             let mut text = std::mem::take(&mut self.text);
-            let still = View {
-                mouse: None,
-                ..self.view()
-            };
-            let h = self.open_h;
-            let shot = self.surface.render_to_bitmap((OPEN_W, h), |dc| {
+            let still = self.still();
+            let (w, h) = (self.open_w, self.open_h);
+            let shot = self.surface.render_to_bitmap((w, h), |dc| {
                 let mut c = Canvas::new(dc, &self.f, &mut text, false)?;
-                paint::expanded(&mut c, &still, &mut Vec::new(), OPEN_W, h);
+                paint::expanded(&mut c, &still, &mut Vec::new(), w, h);
                 Ok(())
             });
             self.text = text;
             if let Ok(bmp) = shot {
-                let mut fade = Fade::new(1.0, 1.0 / 0.18);
-                fade.target = 0.0;
-                self.outgoing = Some((bmp, fade, h));
+                let index = |q: Page| self.pages.iter().position(|x| *x == q).unwrap_or(0);
+                let dir = if index(p) >= index(self.page) {
+                    1.0
+                } else {
+                    -1.0
+                };
+                let mut t = Spring::unit(0.0);
+                t.set(1.0, Feel::TAB);
+                if self.reduced_motion {
+                    t.jump(1.0);
+                }
+                self.switching = Some(Switch { bmp, w, h, dir, t });
             }
         }
-        if self.page != p {
-            self.page = p;
-            self.scroll = 0.0;
-            self.ensure_usage();
-            self.retarget(false);
+        self.page = p;
+        self.scroll = 0.0;
+        if p == Page::Music && self.queue_open {
+            self.media.send(Cmd::RefreshQueue);
         }
+        self.ensure_usage();
+        self.retarget(false);
     }
 
     fn step_page(&mut self, d: i32) {
-        let i = (self.page.index() as i32 + d).clamp(0, Page::ALL.len() as i32 - 1);
-        self.set_page(Page::ALL[i as usize]);
+        let i = self.pages.iter().position(|x| *x == self.page).unwrap_or(0) as i32;
+        let i = (i + d).clamp(0, self.pages.len() as i32 - 1);
+        self.set_page(self.pages[i as usize]);
     }
 
     /// The usage report is a database query; run it only when its inputs change.
     fn ensure_usage(&mut self) {
-        if self.page != Page::Usage {
+        if self.page != Page::Report {
             return;
         }
         let mode = MODES
@@ -949,6 +1454,7 @@ impl App {
             || s.settings != self.state.settings;
         let tray_changed = s.lowest != self.state.lowest || s.refreshing != self.state.refreshing;
         self.state = s;
+        self.sync_rings();
         if tray_changed {
             self.tray.update(&self.f, &self.state, self.mon.dpi);
         }
@@ -958,6 +1464,92 @@ impl App {
         } else {
             self.request_frame();
         }
+    }
+
+    /// Point each account's rings at its current values; a new account starts there.
+    fn sync_rings(&mut self) {
+        let targets = paint::ring_targets(&self.state.accounts);
+        let keep: std::collections::HashSet<&String> = targets.iter().map(|t| &t.0).collect();
+        self.ring_springs.retain(|k, _| keep.contains(k));
+        self.rings.retain(|k, _| keep.contains(k));
+        let mut moved = false;
+        for (k, [inner, outer]) in &targets {
+            match self.ring_springs.get_mut(k) {
+                Some([a, b]) if !self.reduced_motion => {
+                    moved |= a.target != *inner || b.target != *outer;
+                    a.set(*inner, Feel::VALUE);
+                    b.set(*outer, Feel::VALUE);
+                }
+                _ => {
+                    let (mut a, mut b) = (Spring::dips(*inner), Spring::dips(*outer));
+                    a.jump(*inner);
+                    b.jump(*outer);
+                    self.ring_springs.insert(k.clone(), [a, b]);
+                    self.rings.insert(k.clone(), [*inner, *outer]);
+                }
+            }
+        }
+        if moved {
+            self.request_frame();
+        }
+    }
+
+    /// What is playing has changed: new bitmaps, the wings, and the Home/Music page's size.
+    fn on_media(&mut self) {
+        let was_live = self.media_live();
+        let had = self.playing.is_some();
+        let prev_queue = self.playing.as_ref().map(|n| n.queue.len()).unwrap_or(0);
+        let prev_ytm = self.playing.as_ref().is_some_and(|n| n.is_youtube_music);
+        self.playing = self.media.now();
+        if self.playing.as_ref().is_some_and(|n| n.playing) {
+            self.played_at = Some(Instant::now());
+        } else if self.played_at.is_some() {
+            unsafe {
+                SetTimer(
+                    Some(self.tray_hwnd),
+                    T_MEDIA_IDLE,
+                    PAUSED_LINGER + 100,
+                    None,
+                );
+            }
+        }
+        self.sync_media_bitmaps();
+        let open = matches!(self.mode, Mode::Open { .. });
+        let now_queue = self.playing.as_ref().map(|n| n.queue.len()).unwrap_or(0);
+        let now_ytm = self.playing.as_ref().is_some_and(|n| n.is_youtube_music);
+        let page_resize = open
+            && ((self.page == Page::Home && had != self.playing.is_some())
+                || (self.page == Page::Music
+                    && (had != self.playing.is_some()
+                        || (self.queue_open && (prev_queue != now_queue || prev_ytm != now_ytm)))));
+        if page_resize || was_live != self.media_live() {
+            self.retarget(false);
+        } else {
+            self.request_frame();
+        }
+    }
+
+    fn sync_media_bitmaps(&mut self) {
+        fn sync(surface: &Surface, slot: &mut Option<(u64, ID2D1Bitmap)>, px: Option<&Pixels>) {
+            match px {
+                None => *slot = None,
+                Some(p) if slot.as_ref().map(|s| s.0) != Some(p.key) => {
+                    *slot = surface.bitmap(p.size, &p.data).ok().map(|b| (p.key, b));
+                }
+                Some(_) => {}
+            }
+        }
+        let np = self.playing.as_ref();
+        sync(
+            &self.surface,
+            &mut self.art,
+            np.and_then(|n| n.art.as_ref()),
+        );
+        sync(
+            &self.surface,
+            &mut self.app_icon,
+            np.and_then(|n| n.icon.as_ref()),
+        );
     }
 
     fn show_peek(&mut self) {
@@ -977,7 +1569,7 @@ impl App {
         self.mode = Mode::Peek;
         self.retarget(false);
         unsafe {
-            SetTimer(Some(self.hwnd), T_PEEK, 6000, None);
+            SetTimer(Some(self.tray_hwnd), T_PEEK, 6000, None);
         }
     }
 
@@ -1043,6 +1635,56 @@ impl App {
                 self.prefs.save(self.core.data_dir());
                 self.retarget(false);
             }
+            Action::Glass => {
+                self.prefs.glass = !self.prefs.glass;
+                self.prefs.save(self.core.data_dir());
+                self.request_frame();
+            }
+            Action::NowPlaying => {
+                self.prefs.now_playing = !self.prefs.now_playing;
+                self.prefs.save(self.core.data_dir());
+                self.pages = paint::pages(self.prefs.now_playing);
+                self.retarget(false);
+            }
+            Action::LiveVisualizer => {
+                self.prefs.live_visualizer = !self.prefs.live_visualizer;
+                self.prefs.save(self.core.data_dir());
+                self.request_frame();
+            }
+            Action::PlayPause => {
+                self.media.send(Cmd::Toggle);
+                // Show it at once; the player confirms a moment later.
+                if let Some(np) = &mut self.playing {
+                    np.position = np.position_now();
+                    np.at = Instant::now();
+                    np.playing = !np.playing;
+                    if np.playing {
+                        self.played_at = Some(Instant::now());
+                    }
+                }
+                self.request_frame();
+            }
+            Action::Next => self.media.send(Cmd::Next),
+            Action::Prev => self.media.send(Cmd::Prev),
+            Action::Shuffle => self.media.send(Cmd::Shuffle),
+            Action::Repeat => self.media.send(Cmd::Repeat),
+            Action::ToggleQueue => {
+                self.queue_open = !self.queue_open;
+                if self.queue_open {
+                    self.media.send(Cmd::RefreshQueue);
+                }
+                self.retarget(false);
+            }
+            Action::PlayQueue(index) => self.media.send(Cmd::PlayQueue(index)),
+            Action::Seek | Action::Tooltip(_) => {}
+            Action::OpenPlayer => {
+                if let Some(np) = &self.playing {
+                    let target = HSTRING::from(format!(r"shell:AppsFolder\{}", np.app_id));
+                    unsafe {
+                        ShellExecuteW(None, w!("open"), &target, None, None, SW_SHOWNORMAL);
+                    }
+                }
+            }
             Action::OpenDataDir => unsafe {
                 ShellExecuteW(
                     None,
@@ -1067,35 +1709,60 @@ impl App {
 
     /// Full-screen apps (games, video, slides) get the top edge to themselves.
     fn check_fullscreen(&mut self) {
-        let why = self
-            .prefs
-            .hide_in_fullscreen
-            .then(|| fullscreen_in_front(self.hwnd, &self.mon))
-            .flatten();
+        let mut own = vec![self.hwnd];
+        own.extend(self.peers.iter().map(|p| p.hwnd));
+
+        let enabled = self.prefs.hide_in_fullscreen;
         let pinned = matches!(self.mode, Mode::Open { pinned: true });
-        // Step aside at once, come back only after two clear checks in a row, so a moment
-        // when the game is not detected does not flash the notch over it.
-        self.clear_checks = if why.is_some() {
-            0
-        } else {
-            self.clear_checks + 1
-        };
-        let hide = !pinned && (why.is_some() || (self.hidden && self.clear_checks < 2));
-        if hide == self.hidden {
-            return;
+        let mut show = sync_fullscreen_window(
+            self.hwnd,
+            &self.mon,
+            &own,
+            enabled,
+            pinned,
+            &mut self.clear_checks,
+            &mut self.hidden,
+            &self.core,
+            true,
+        );
+        for peer in &mut self.peers {
+            show |= sync_fullscreen_window(
+                peer.hwnd,
+                &peer.mon,
+                &own,
+                enabled,
+                false,
+                &mut peer.clear_checks,
+                &mut peer.hidden,
+                &self.core,
+                false,
+            );
         }
-        self.hidden = hide;
-        trace(&self.core, &format!("hidden={hide} {}", why.unwrap_or("")));
-        unsafe {
-            let _ = ShowWindow(self.hwnd, if hide { SW_HIDE } else { SW_SHOWNOACTIVATE });
-        }
-        if !hide {
-            let _ = SetWindowPos_topmost(self.hwnd);
+        if show {
             self.request_frame();
         }
     }
 
-    fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+    fn handle(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        if hwnd != self.hwnd {
+            match msg {
+                WM_MOUSEMOVE => {
+                    if matches!(self.mode, Mode::Closed | Mode::Peek) {
+                        self.activate_hwnd(hwnd);
+                    } else {
+                        return Some(LRESULT(0));
+                    }
+                }
+                WM_LBUTTONDOWN => {
+                    if self.mode != Mode::Closed {
+                        self.close();
+                    }
+                    self.activate_hwnd(hwnd);
+                }
+                WM_MOUSELEAVE | WM_TIMER => return Some(LRESULT(0)),
+                _ => {}
+            }
+        }
         let s = self.scale();
         let dip = |lp: LPARAM| {
             let x = (lp.0 & 0xffff) as i16 as f32 / s;
@@ -1104,6 +1771,7 @@ impl App {
         };
         match msg {
             WM_STATE => self.on_state(),
+            WM_MEDIA => self.on_media(),
             WM_PEEK => self.show_peek(),
             WM_SHOW => self.open(true),
             WM_ACTIVATE_LATER => {
@@ -1122,6 +1790,11 @@ impl App {
             }
             WM_MOUSEMOVE => {
                 self.mouse = Some(dip(lp));
+                if let Some((_, r)) = self.scrub {
+                    let x = self.mouse.map(|m| m.0).unwrap_or(r.x);
+                    self.scrub = Some((((x - r.x) / r.w).clamp(0.0, 1.0), r));
+                    self.request_frame();
+                }
                 if !self.tracking {
                     let mut t = TRACKMOUSEEVENT {
                         cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
@@ -1137,14 +1810,14 @@ impl App {
                 let inside = self.mouse_inside();
                 match self.mode {
                     Mode::Closed if inside => unsafe {
-                        SetTimer(Some(self.hwnd), T_OPEN, 90, None);
+                        SetTimer(Some(self.tray_hwnd), T_OPEN, 90, None);
                     },
                     Mode::Peek if inside => self.open(false),
                     Mode::Open { pinned: false } => unsafe {
                         if inside {
-                            let _ = KillTimer(Some(self.hwnd), T_CLOSE);
+                            let _ = KillTimer(Some(self.tray_hwnd), T_CLOSE);
                         } else if self.pressed.is_none() {
-                            SetTimer(Some(self.hwnd), T_CLOSE, 320, None);
+                            SetTimer(Some(self.tray_hwnd), T_CLOSE, 320, None);
                         }
                     },
                     _ => {}
@@ -1166,29 +1839,29 @@ impl App {
                 }
                 self.mouse = None;
                 unsafe {
-                    let _ = KillTimer(Some(self.hwnd), T_OPEN);
+                    let _ = KillTimer(Some(self.tray_hwnd), T_OPEN);
                     if self.mode == (Mode::Open { pinned: false }) && self.pressed.is_none() {
-                        SetTimer(Some(self.hwnd), T_CLOSE, 320, None);
+                        SetTimer(Some(self.tray_hwnd), T_CLOSE, 320, None);
                     }
                 }
                 self.request_frame();
             }
             WM_TIMER => match wp.0 {
                 T_OPEN => unsafe {
-                    let _ = KillTimer(Some(self.hwnd), T_OPEN);
+                    let _ = KillTimer(Some(self.tray_hwnd), T_OPEN);
                     if self.mouse_inside() && matches!(self.mode, Mode::Closed | Mode::Peek) {
                         self.open(false);
                     }
                 },
                 T_CLOSE => unsafe {
-                    let _ = KillTimer(Some(self.hwnd), T_CLOSE);
+                    let _ = KillTimer(Some(self.tray_hwnd), T_CLOSE);
                     if self.mode == (Mode::Open { pinned: false }) && !self.mouse_inside() {
                         self.close();
                     }
                 },
                 T_PEEK => {
                     unsafe {
-                        let _ = KillTimer(Some(self.hwnd), T_PEEK);
+                        let _ = KillTimer(Some(self.tray_hwnd), T_PEEK);
                     }
                     if self.mode == Mode::Peek {
                         self.mode = Mode::Open { pinned: false };
@@ -1196,6 +1869,13 @@ impl App {
                     }
                 }
                 T_FULLSCREEN => self.check_fullscreen(),
+                T_VIS => self.request_frame(),
+                T_MEDIA_IDLE => {
+                    unsafe {
+                        let _ = KillTimer(Some(self.tray_hwnd), T_MEDIA_IDLE);
+                    }
+                    self.retarget(false);
+                }
                 _ => {}
             },
             WM_LBUTTONDOWN => {
@@ -1216,6 +1896,18 @@ impl App {
                             self.open(true);
                         }
                         self.pressed = self.hit_at(x, y);
+                        if self.pressed == Some(Action::Seek) {
+                            // The scrubber follows the pointer until it is let go.
+                            if let Some(h) = self
+                                .hits
+                                .iter()
+                                .rev()
+                                .find(|h| h.action == Action::Seek && h.r.contains(x, y))
+                            {
+                                let r = h.r;
+                                self.scrub = Some((((x - r.x) / r.w).clamp(0.0, 1.0), r));
+                            }
+                        }
                         self.request_frame();
                     }
                 }
@@ -1225,6 +1917,15 @@ impl App {
                     let _ = ReleaseCapture();
                 }
                 let (x, y) = dip(lp);
+                if let Some((frac, _)) = self.scrub.take() {
+                    self.pressed = None;
+                    if let Some(np) = &mut self.playing {
+                        let secs = frac as f64 * np.duration;
+                        self.media.send(Cmd::Seek(secs));
+                        np.position = secs;
+                        np.at = Instant::now();
+                    }
+                }
                 if let Some(a) = self.pressed.take() {
                     if self.hit_at(x, y).as_ref() == Some(&a) {
                         self.perform(a);
@@ -1254,8 +1955,13 @@ impl App {
                     VK_LEFT => self.step_page(-1),
                     VK_RIGHT | VK_TAB => self.step_page(1),
                     VK_R => self.perform(Action::Refresh),
-                    VK_1 | VK_2 | VK_3 | VK_4 => {
-                        self.set_page(Page::ALL[(vk.0 - VK_1.0) as usize]);
+                    VK_SPACE if self.playing.is_some() && self.prefs.now_playing => {
+                        self.perform(Action::PlayPause)
+                    }
+                    VK_1 | VK_2 | VK_3 | VK_4 | VK_5 => {
+                        if let Some(p) = self.pages.get((vk.0 - VK_1.0) as usize) {
+                            self.set_page(*p);
+                        }
                     }
                     _ => {}
                 }
@@ -1310,18 +2016,82 @@ impl App {
                     _ => {}
                 }
             }
-            WM_DPICHANGED | WM_DISPLAYCHANGE => self.place(),
-            WM_SETTINGCHANGE => {
+            WM_DPICHANGED => self.place(),
+            WM_DISPLAYCHANGE if hwnd == self.tray_hwnd => self.place(),
+            WM_SETTINGCHANGE if hwnd == self.tray_hwnd => {
                 self.reduced_motion = !client_animations();
                 self.tray.add(&self.f, &self.state, self.mon.dpi);
                 self.place();
             }
-            m if m == self.taskbar_created && m != 0 => {
+            m if m == self.taskbar_created && m != 0 && hwnd == self.tray_hwnd => {
                 self.tray.add(&self.f, &self.state, self.mon.dpi);
             }
             _ => return None,
         }
         Some(LRESULT(0))
+    }
+}
+
+fn update_window_region(
+    hwnd: HWND,
+    region: &mut Option<(i32, i32, i32, i32)>,
+    g: &Geo,
+    s: f32,
+    save_shape: bool,
+) {
+    let m = MARGIN * g.lift;
+    let x0 = ((g.x() - g.ear() - m) * s).floor() as i32;
+    let x1 = ((g.x() + g.w + g.ear() + m) * s).ceil() as i32;
+    let y1 = ((g.h + m) * s).ceil() as i32;
+    let rr = ((g.r * 2.0 + m) * s) as i32;
+    let key = (x0, x1, y1, rr);
+    if *region == Some(key) {
+        return;
+    }
+    *region = Some(key);
+    if save_shape {
+        let mut origin = POINT::default();
+        unsafe {
+            let _ = ClientToScreen(hwnd, &mut origin);
+        }
+        *SHAPE_PX.lock().unwrap_or_else(|e| e.into_inner()) = (
+            origin.x + x0,
+            origin.y,
+            origin.x + x1,
+            origin.y + ((g.h * s).ceil() as i32).max(1),
+        );
+    }
+    unsafe {
+        let rgn = CreateRoundRectRgn(x0, -rr, x1 + 1, y1 + 1, rr, rr);
+        SetWindowRgn(hwnd, Some(rgn), false);
+    }
+}
+
+fn create_notch_hwnd() -> Result<HWND> {
+    unsafe {
+        let hinst: HINSTANCE = GetModuleHandleW(None)?.into();
+        let hwnd = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
+            CLASS,
+            w!("UsageTray"),
+            WS_POPUP,
+            0,
+            0,
+            1,
+            1,
+            None,
+            None,
+            Some(hinst),
+            None,
+        )?;
+        let off = BOOL(1);
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_TRANSITIONS_FORCEDISABLED,
+            &off as *const BOOL as *const _,
+            std::mem::size_of::<BOOL>() as u32,
+        );
+        Ok(hwnd)
     }
 }
 
@@ -1353,8 +2123,40 @@ fn client_animations() -> bool {
     on.as_bool()
 }
 
+#[allow(clippy::too_many_arguments)]
+fn sync_fullscreen_window(
+    hwnd: HWND,
+    mon: &Monitor,
+    own: &[HWND],
+    enabled: bool,
+    pinned: bool,
+    clear_checks: &mut u32,
+    hidden: &mut bool,
+    core: &Core,
+    log_trace: bool,
+) -> bool {
+    let why = enabled.then(|| fullscreen_in_front(own, mon)).flatten();
+    *clear_checks = if why.is_some() { 0 } else { *clear_checks + 1 };
+    let hide = !pinned && (why.is_some() || (*hidden && *clear_checks < 2));
+    if hide == *hidden {
+        return false;
+    }
+    *hidden = hide;
+    if log_trace {
+        trace(core, &format!("hidden={hide} {}", why.unwrap_or("")));
+    }
+    unsafe {
+        let _ = ShowWindow(hwnd, if hide { SW_HIDE } else { SW_SHOWNOACTIVATE });
+    }
+    if !hide {
+        let _ = SetWindowPos_topmost(hwnd);
+        return true;
+    }
+    false
+}
+
 /// Why the notch should step aside right now, if it should.
-fn fullscreen_in_front(own: HWND, mon: &Monitor) -> Option<&'static str> {
+fn fullscreen_in_front(own: &[HWND], mon: &Monitor) -> Option<&'static str> {
     unsafe {
         if let Ok(st) = SHQueryUserNotificationState() {
             if st == QUNS_BUSY || st == QUNS_RUNNING_D3D_FULL_SCREEN || st == QUNS_PRESENTATION_MODE
@@ -1363,7 +2165,7 @@ fn fullscreen_in_front(own: HWND, mon: &Monitor) -> Option<&'static str> {
             }
         }
         let fg = GetForegroundWindow();
-        if fg.0.is_null() || fg == own {
+        if fg.0.is_null() || own.contains(&fg) {
             return None;
         }
         // A game in a window that locks the pointer (browser pointer lock, ClipCursor) keeps
@@ -1408,9 +2210,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         let Ok(mut slot) = cell.try_borrow_mut() else {
             return None;
         };
-        slot.as_mut().and_then(|app| app.handle(msg, wp, lp))
+        slot.as_mut().and_then(|app| app.handle(hwnd, msg, wp, lp))
     });
-    if msg == WM_DESTROY {
+    if msg == WM_DESTROY && hwnd.0 as isize == HWND_RAW.load(Ordering::SeqCst) {
         unsafe { PostQuitMessage(0) };
     }
     match handled {
@@ -1493,27 +2295,7 @@ fn run(args: Args) -> Result<()> {
             ..Default::default()
         };
         RegisterClassExW(&wc);
-        let hwnd = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
-            CLASS,
-            w!("UsageTray"),
-            WS_POPUP,
-            0,
-            0,
-            1,
-            1,
-            None,
-            None,
-            Some(hinst),
-            None,
-        )?;
-        let off = BOOL(1);
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_TRANSITIONS_FORCEDISABLED,
-            &off as *const BOOL as *const _,
-            std::mem::size_of::<BOOL>() as u32,
-        );
+        let hwnd = create_notch_hwnd()?;
         HWND_RAW.store(hwnd.0 as isize, Ordering::SeqCst);
 
         let rt = tokio::runtime::Builder::new_multi_thread()
@@ -1556,8 +2338,11 @@ fn run(args: Args) -> Result<()> {
         let logos = crate::logos::bitmaps(&surface.dc, &logo_src);
         let state = rx.borrow_and_update().clone();
         let prefs = Prefs::load(core.data_dir());
+        let pages = paint::pages(prefs.now_playing);
         let mut app = App {
             hwnd,
+            tray_hwnd: hwnd,
+            peers: Vec::new(),
             f,
             dev,
             surface,
@@ -1572,17 +2357,21 @@ fn run(args: Args) -> Result<()> {
             autostart: autostart::enabled(),
             tray: Tray::new(hwnd),
             mon,
-            win_dip: (OPEN_W + 2.0 * MARGIN, 400.0),
+            win_dip: (MAX_W + 2.0 * MARGIN, 400.0),
             mode: Mode::Closed,
             reveal: Spring::unit(0.0),
             peek_reveal: Spring::unit(0.0),
             height: Spring::dips(300.0),
-            outgoing: None,
+            width: Spring::dips(MAX_W),
+            wing: Spring::unit(0.0),
+            switching: None,
             in_motion: false,
-            page: Page::Overview,
+            page: Page::Home,
+            pages,
             scroll: 0.0,
             content_h: 0.0,
             open_h: 300.0,
+            open_w: MAX_W,
             usage: None,
             usage_key: None,
             range: 1,
@@ -1606,7 +2395,20 @@ fn run(args: Args) -> Result<()> {
             content_cache: None,
             hover: None,
             clear_checks: 0,
+            media: crate::media::Media::start(hwnd, WM_MEDIA),
+            audio: Audio::start(),
+            playing: None,
+            art: None,
+            app_icon: None,
+            played_at: None,
+            bars: [0.0; BARS],
+            scrub: None,
+            queue_open: true,
+            ring_springs: HashMap::new(),
+            rings: HashMap::new(),
+            settled_frames: 0,
         };
+        app.sync_rings();
         app.place();
         app.tray.add(&app.f, &app.state, app.mon.dpi);
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -1657,7 +2459,7 @@ fn run(args: Args) -> Result<()> {
 }
 
 /// Render every notch state to PNG over a sample wallpaper, then exit. Used for design
-/// review: `UsageTray --snapshot <dir> [--demo]`.
+/// review: `UsageTrayNotch --snapshot <dir> [--demo]`.
 fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
     std::fs::create_dir_all(dir).map_err(werr)?;
     let core = Core::new(CoreOptions {
@@ -1669,7 +2471,60 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
     let f = Factories::new()?;
     let logo_src = crate::logos::load(&f);
     let prefs = Prefs::default();
+    let pages = paint::pages(true);
     let usage = core.usage_report("7d", "model", state.settings.cost_mode);
+    // A made-up track, with a cover drawn as a two-colour gradient.
+    let cover: Vec<u8> = (0..64 * 64)
+        .flat_map(|i| {
+            let (x, y) = ((i % 64) as f32 / 63.0, (i / 64) as f32 / 63.0);
+            let t = (x + y) / 2.0;
+            let (r, g, b) = (0.95 - 0.6 * t, 0.35 + 0.2 * t, 0.45 + 0.45 * t);
+            [(b * 255.0) as u8, (g * 255.0) as u8, (r * 255.0) as u8, 255]
+        })
+        .collect();
+    let np = NowPlaying {
+        title: "Midnight Drive (Extended Mix)".into(),
+        artist: "Nova Lane".into(),
+        app: "Spotify".into(),
+        app_id: "Spotify.exe".into(),
+        playing: true,
+        position: 83.0,
+        duration: 245.0,
+        at: Instant::now(),
+        can_seek: true,
+        can_prev: true,
+        can_next: true,
+        shuffle: Some(true),
+        repeat: Some(crate::media::Repeat::Off),
+        art: None,
+        icon: None,
+        accent: Some([0.95, 0.45, 0.62]),
+        is_youtube_music: true,
+        queue: vec![
+            QueueItem {
+                index: 0,
+                title: "Midnight Drive (Extended Mix)".into(),
+                artist: "Nova Lane".into(),
+                duration: "4:05".into(),
+                is_current: true,
+            },
+            QueueItem {
+                index: 1,
+                title: "Neon Rain".into(),
+                artist: "Kaito".into(),
+                duration: "3:28".into(),
+                is_current: false,
+            },
+            QueueItem {
+                index: 2,
+                title: "Starlight Echoes".into(),
+                artist: "Mina Sato".into(),
+                duration: "3:51".into(),
+                is_current: false,
+            },
+        ],
+    };
+    let rings: HashMap<String, [f32; 2]> = HashMap::new();
     for scale in [1.0f32, 1.5] {
         let mut text = TextCache::new();
         struct Scene {
@@ -1677,60 +2532,78 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
             page: Page,
             reveal: f32,
             peek: f32,
+            wing: f32,
             /// Cap on the open height, to show scrolling.
             max_h: f32,
             scroll: f32,
-            /// Pointer over the page bar.
-            footer_hover: bool,
+            /// A page switch from Home, this far along.
+            switch: Option<f32>,
         }
         let scene = |name, page, reveal, peek| Scene {
             name,
             page,
             reveal,
             peek,
+            wing: 0.0,
             max_h: 900.0,
             scroll: 0.0,
-            footer_hover: false,
+            switch: None,
         };
         let scenes = vec![
-            scene("closed", Page::Overview, 0.0, 0.0),
-            scene("peek", Page::Overview, 0.0, 1.0),
-            // The open motion as a filmstrip.
-            scene("opening-25", Page::Overview, 0.25, 0.0),
-            scene("opening-50", Page::Overview, 0.5, 0.0),
-            scene("opening-75", Page::Overview, 0.75, 0.0),
-            scene("overview", Page::Overview, 1.0, 0.0),
-            scene("accounts", Page::Accounts, 1.0, 0.0),
+            scene("closed", Page::Home, 0.0, 0.0),
+            Scene {
+                wing: 1.0,
+                ..scene("closed-music", Page::Home, 0.0, 0.0)
+            },
+            scene("peek", Page::Home, 0.0, 1.0),
+            scene("opening-50", Page::Home, 0.5, 0.0),
+            scene("home", Page::Home, 1.0, 0.0),
+            Scene {
+                max_h: 430.0,
+                ..scene("music", Page::Music, 1.0, 0.0)
+            },
             scene("usage", Page::Usage, 1.0, 0.0),
+            scene("report", Page::Report, 1.0, 0.0),
             scene("settings", Page::Settings, 1.0, 0.0),
             Scene {
-                max_h: 600.0,
-                scroll: 180.0,
-                footer_hover: true,
-                ..scene("accounts-scrolled", Page::Accounts, 1.0, 0.0)
+                switch: Some(0.4),
+                ..scene("home-to-usage", Page::Usage, 1.0, 0.0)
+            },
+            scene("usage-tooltip", Page::Usage, 1.0, 0.0),
+            Scene {
+                max_h: 420.0,
+                scroll: 160.0,
+                ..scene("usage-scrolled", Page::Usage, 1.0, 0.0)
             },
         ];
         for sc in scenes {
-            let win_w = OPEN_W + 2.0 * MARGIN + 220.0;
-            // Measure the open height first.
+            let win_w = MAX_W + 2.0 * MARGIN + 220.0;
             let probe = Offscreen::new(&f, (8, 8), 96.0)?;
             let logos = crate::logos::bitmaps(&probe.dc, &logo_src);
+            #[allow(clippy::too_many_arguments)]
             fn view<'a>(
                 state: &'a StateDto,
                 page: Page,
+                pages: &'a [Page],
                 usage: &'a UsageReport,
                 prefs: &'a Prefs,
                 logos: &'a HashMap<Provider, ID2D1Bitmap>,
+                media: Option<MediaView<'a>>,
+                rings: &'a HashMap<String, [f32; 2]>,
             ) -> View<'a> {
                 View {
                     state,
                     page,
+                    pages,
                     usage: Some(usage),
                     range: 1,
                     group: 1,
                     prefs,
                     autostart: false,
                     logos,
+                    media,
+                    queue_open: true,
+                    rings,
                     mouse: None,
                     pressed: None,
                     time: 0.4,
@@ -1738,16 +2611,42 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
                     scroll: 0.0,
                 }
             }
-            let open_h = {
-                let mut c = Canvas::new(&probe.dc, &f, &mut text, true)?;
-                paint::expanded_height(
-                    &mut c,
-                    &view(&state, sc.page, &usage, &prefs, &logos),
-                    OPEN_W,
-                )
-                .min(sc.max_h)
+            fn mv<'a>(np: &'a NowPlaying, art: Option<&'a ID2D1Bitmap>) -> MediaView<'a> {
+                MediaView {
+                    np,
+                    art,
+                    icon: None,
+                    accent: Color(0.95, 0.45, 0.62, 1.0),
+                    bars: [0.55, 0.9, 0.4, 0.7],
+                    scrub: None,
+                }
+            }
+            let measure = |page: Page, text: &mut TextCache| -> Result<(f32, f32)> {
+                let mut c = Canvas::new(&probe.dc, &f, text, true)?;
+                let v = view(
+                    &state,
+                    page,
+                    &pages,
+                    &usage,
+                    &prefs,
+                    &logos,
+                    Some(mv(&np, None)),
+                    &rings,
+                );
+                let w = paint::page_width(&mut c, &v);
+                Ok((w, paint::expanded_height(&mut c, &v, w).min(sc.max_h)))
             };
-            let g = geo_for(CLOSED, sc.reveal, sc.peek, open_h, open_h, win_w, false);
+            let (page_w, open_h) = measure(sc.page, &mut text)?;
+            let g = geo_for(
+                CLOSED,
+                sc.wing,
+                sc.reveal,
+                sc.peek,
+                (page_w, open_h),
+                (page_w, open_h),
+                win_w,
+                (false, prefs.glass),
+            );
             let canvas_h = g.h.max(open_h * sc.reveal) + MARGIN + 60.0;
             let px = (
                 (win_w * scale).ceil() as u32,
@@ -1755,9 +2654,45 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
             );
             let off = Offscreen::new(&f, px, 96.0 * scale)?;
             let logos = crate::logos::bitmaps(&off.dc, &logo_src);
-            let (name, page) = (sc.name, sc.page);
+            let art = crate::gfx::bitmap(&off.dc, (64, 64), &cover).ok();
             let peek = Peek::from_notification("Claude work", "5-hour limit 82% used");
             let sp = ShadowSprite::new(&off.dc, &f, &mut text, OPEN_R, 26.0).ok();
+            // The page being left, for the switch scene.
+            let outgoing = match sc.switch {
+                Some(_) => {
+                    let (hw, hh) = measure(Page::Home, &mut text)?;
+                    let o = Offscreen::new(
+                        &f,
+                        ((hw * scale).ceil() as u32, (hh * scale).ceil() as u32),
+                        96.0 * scale,
+                    )?;
+                    {
+                        let ologos = crate::logos::bitmaps(&o.dc, &logo_src);
+                        let mut c = Canvas::new(&o.dc, &f, &mut text, false)?;
+                        unsafe { o.dc.BeginDraw() };
+                        c.clear(Color(0.0, 0.0, 0.0, 0.0));
+                        let v = view(
+                            &state,
+                            Page::Home,
+                            &pages,
+                            &usage,
+                            &prefs,
+                            &ologos,
+                            None,
+                            &rings,
+                        );
+                        paint::expanded(&mut c, &v, &mut Vec::new(), hw, hh);
+                        unsafe { o.dc.EndDraw(None, None)? };
+                    }
+                    let bmp = unsafe { off.dc.CreateBitmapFromWicBitmap(&o.bitmap, None)? };
+                    Some((bmp, hw, hh))
+                }
+                None => None,
+            };
+            let out_bmp: Option<ID2D1Bitmap> = match &outgoing {
+                Some((b, _, _)) => Some(b.cast()?),
+                None => None,
+            };
             {
                 let mut c = Canvas::new(&off.dc, &f, &mut text, false)?;
                 unsafe { off.dc.BeginDraw() };
@@ -1767,26 +2702,48 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
                     .as_ref()
                     .map(|l| paint::tone(l.percent_left))
                     .unwrap_or(Color::white(0.5));
-                compose(
-                    &mut c,
-                    &g,
-                    &View {
-                        scroll: sc.scroll,
-                        mouse: sc
-                            .footer_hover
-                            .then_some((OPEN_W / 2.0 - 20.0, g.h - paint::FOOTER_H / 2.0 - 2.0)),
-                        ..view(&state, page, &usage, &prefs, &logos)
+                let v = View {
+                    scroll: sc.scroll,
+                    ..view(
+                        &state,
+                        sc.page,
+                        &pages,
+                        &usage,
+                        &prefs,
+                        &logos,
+                        Some(mv(&np, art.as_ref())),
+                        &rings,
+                    )
+                };
+                let layers = || Layers {
+                    shadow: sp.as_ref(),
+                    outgoing: match (&out_bmp, &outgoing, sc.switch) {
+                        (Some(b), Some((_, w, h)), Some(t)) => Some(Outgoing {
+                            bmp: b,
+                            w: *w,
+                            h: *h,
+                            t,
+                            dir: 1.0,
+                        }),
+                        _ => None,
                     },
-                    Some(&peek),
-                    tone,
-                    Layers {
-                        shadow: sp.as_ref(),
-                        ..Default::default()
-                    },
-                );
+                    ..Default::default()
+                };
+                let hits = compose(&mut c, &g, &v, Some(&peek), tone, layers());
+                // The tooltip scene: draw again with the pointer on the first badge.
+                if sc.name.ends_with("tooltip") {
+                    if let Some(h) = hits.iter().find(|h| matches!(h.action, Action::Tooltip(_))) {
+                        wallpaper(&mut c, win_w, canvas_h);
+                        let v = View {
+                            mouse: Some((h.r.cx(), h.r.cy())),
+                            ..v.clone()
+                        };
+                        compose(&mut c, &g, &v, Some(&peek), tone, layers());
+                    }
+                }
                 unsafe { off.dc.EndDraw(None, None)? };
             }
-            off.save_png(&f, &dir.join(format!("{name}@{scale}x.png")))?;
+            off.save_png(&f, &dir.join(format!("{}@{scale}x.png", sc.name)))?;
         }
     }
     Ok(())

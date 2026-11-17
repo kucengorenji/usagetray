@@ -8,6 +8,7 @@ pub const SPARK: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '
 /// One kind of reset grant an account holds (Codex's banked resets,
 /// Claude's full or Fable resets), counted, with every grant's own
 /// deadline.
+#[derive(Clone, Debug, PartialEq)]
 pub struct ResetBadge {
     /// "Banked", "Full", "Fable", "5-hour", "Weekly".
     pub kind: String,
@@ -16,6 +17,12 @@ pub struct ResetBadge {
     pub next_expiry: Option<DateTime<Utc>>,
     /// One line per grant: count, state, deadline.
     pub tooltip: String,
+}
+
+impl ResetBadge {
+    pub fn text(&self) -> String {
+        format!("{} {}", self.kind, self.count)
+    }
 }
 
 /// The reset grants still standing at `now`, one badge per kind. Spent and

@@ -391,7 +391,10 @@ final class NotchModel {
     /// open so brushing past a corner isn't leaving.
     private var liveRegion: [NSRect] {
         let slack: CGFloat = state.phase == .open ? 6 : 0
-        return [shapeFrame.insetBy(dx: -slack, dy: -slack)]
+        var frame = shapeFrame.insetBy(dx: -slack, dy: -slack)
+        // CGRect.contains excludes maxY; the pointer can land exactly on it.
+        frame.size.height += 1
+        return [frame]
     }
 
     /// The open notch's top band, level with the hardware notch: nothing is

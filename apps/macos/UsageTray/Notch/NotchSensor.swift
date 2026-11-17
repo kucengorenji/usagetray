@@ -97,3 +97,35 @@ final class NotchSensorView: NSView {
         return true
     }
 }
+
+/// Raw mouse travel still carries intent when the pointer is clamped to the
+/// screen edge. Sideways motion and ordinary hover never arm the notch.
+nonisolated struct NotchEdgePush {
+    private var travel: CGFloat = 0
+    private var isArmed = false
+    static let threshold: CGFloat = 10
+
+    mutating func update(at point: NSPoint, delta: NSPoint, target: NSRect) -> Bool {
+        let inside = point.x >= target.minX && point.x <= target.maxX
+            && point.y >= target.minY && point.y <= target.maxY + 1
+        guard inside else {
+            reset()
+            return false
+        }
+        guard !isArmed else { return false }
+        // NSEvent's mouse delta is positive down, unlike screen coordinates.
+        guard delta.y < 0, -delta.y > abs(delta.x) else {
+            travel = 0
+            return false
+        }
+        travel += -delta.y
+        guard point.y >= target.maxY - 1, travel >= Self.threshold else { return false }
+        isArmed = true
+        return true
+    }
+
+    mutating func reset() {
+        travel = 0
+        isArmed = false
+    }
+}

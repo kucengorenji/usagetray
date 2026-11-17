@@ -116,6 +116,7 @@ final class NotchWindowController {
     private let hostingView: DragReportingHostingView<NotchRootView>
     /// The last place a drag from outside was seen over the panel.
     private var lastDragPoint: CGPoint?
+    private var edgePush = NotchEdgePush()
     private lazy var scrollRouter = NotchScrollRouter(model: model, panel: panel, sensorWindow: sensorWindow)
     /// Called when this notch opens fully.
     var onOpen: (() -> Void)?
@@ -186,6 +187,7 @@ final class NotchWindowController {
         guard hidden != isHidden else { return }
         isHidden = hidden
         if hidden {
+            edgePush.reset()
             if model.phase != .closed {
                 model.send(.clickedOutside)
             }
@@ -262,6 +264,7 @@ final class NotchWindowController {
         if to == .open { onOpen?() }
         switch to {
         case .closed:
+            edgePush.reset()
             panel.ignoresMouseEvents = true
             model.pointer(.panel, isInside: false)
             model.tray.selectedIDs.removeAll()
@@ -342,31 +345,34 @@ final class NotchWindowController {
 
     /// The open notch lets the pointer through outside its shape, so a click
     /// beside it reaches the menu bar or the app underneath.
-    func updatePointer(at location: NSPoint) {
-        guard model.phase != .closed else { return }
-        // Moving to a Quick Look preview of the Tray isn't leaving it.
+    func updatePointer(at location: NSPoint, delta: NSPoint = .zero) {
+        guard !isHidden else { return }
         let inside = model.pointerIsInside(location) || NotchPanel.isPreviewing
-        panel.ignoresMouseEvents = !inside && !model.isDragInside
-        model.pointer(.panel, isInside: inside)
+        if model.phase == .closed {
+            model.pointer(.sensor, isInside: inside)
+            if edgePush.update(at: location, delta: delta, target: model.shapeFrame) {
+                model.send(.edgePushed)
+            }
+        } else {
+            panel.ignoresMouseEvents = !inside && !model.isDragInside
+            model.pointer(.panel, isInside: inside)
+        }
     }
 
     func mouseDown(at location: NSPoint, isLeft: Bool) {
-        guard model.phase != .closed else { return }
+        guard !isHidden else { return }
         let inside = model.contains(location)
         if !inside, !NotchPanel.isPreviewing {
             model.send(.clickedOutside)
         } else if model.phase == .peek, isLeft, !model.isOverOwnControl(location) {
-            // The peeking panel covers the sensor, so the click that opens
-            // it lands here.
             model.send(.pressed)
         }
     }
 
-    /// The other half of a click on the peeking notch. A press that began
-    /// on the closed notch is released by the sensor, which keeps the
-    /// mouse; this one then finds nothing pressed.
+    /// Also receives global mouse-up: macOS may own the menu bar's topmost
+    /// pixel, even though the notch sensor owns the rest of the target.
     func mouseUp(at location: NSPoint) {
-        guard model.state.isPressed else { return }
+        guard !isHidden, model.state.isPressed else { return }
         model.send(.released(inside: model.contains(location)))
     }
 

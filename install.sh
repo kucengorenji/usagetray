@@ -40,6 +40,7 @@ if [ "$OS" = Darwin ]; then
 else
     DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/usagetray"
 fi
+DATA_DIR="${USAGETRAY_DATA_DIR:-$DATA_DIR}"
 APP_DIR=/Applications
 [ -w "$APP_DIR" ] || APP_DIR="$HOME/Applications"
 
@@ -83,6 +84,8 @@ cp target/release/usagetray "$BIN_DIR/.usagetray.new"
 chmod 755 "$BIN_DIR/.usagetray.new"
 mv -f "$BIN_DIR/.usagetray.new" "$BIN_DIR/usagetray"
 say "Installed $("$BIN_DIR/usagetray" --version) to $BIN_DIR/usagetray"
+mkdir -p "$DATA_DIR"
+pwd -P > "$DATA_DIR/usage-repo.txt"
 
 install_bundle() {
     mkdir -p "$APP_DIR"

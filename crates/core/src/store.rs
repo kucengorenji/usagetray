@@ -94,9 +94,74 @@ impl Store {
                  key TEXT PRIMARY KEY, provider TEXT NOT NULL, model TEXT NOT NULL,
                  agent TEXT NOT NULL, ts INTEGER NOT NULL, uncached INTEGER NOT NULL,
                  cached INTEGER NOT NULL, creation INTEGER NOT NULL, output INTEGER NOT NULL,
-                 reasoning INTEGER NOT NULL, file TEXT NOT NULL);
+                 reasoning INTEGER NOT NULL, file TEXT NOT NULL,
+                 device TEXT NOT NULL DEFAULT 'Unknown');
              CREATE INDEX IF NOT EXISTS usage_ts ON usage_record (ts);
              CREATE INDEX IF NOT EXISTS usage_file ON usage_record (file);",
+        )?;
+        let has_device = conn
+            .prepare("PRAGMA table_info(usage_record)")?
+            .query_map([], |r| r.get::<_, String>(1))?
+            .collect::<Result<Vec<_>, _>>()?
+            .iter()
+            .any(|c| c == "device");
+        if !has_device {
+            conn.execute_batch(
+                "ALTER TABLE usage_record ADD COLUMN device TEXT NOT NULL DEFAULT 'Unknown';",
+            )?;
+        }
+        conn.execute(
+            "UPDATE usage_record SET device = CASE
+                WHEN file LIKE '/Users/%' THEN 'Mac'
+                WHEN file LIKE '/mnt/%' OR file LIKE '%wsl%' OR substr(file, 2, 1) = ':' THEN 'Windows'
+                ELSE ?1
+             END
+             WHERE device = 'Unknown'",
+            [crate::usage::sync::local_device()],
+        )?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS shared_usage_hourly (
+                 device TEXT NOT NULL,
+                 hour_ms INTEGER NOT NULL,
+                 provider TEXT NOT NULL,
+                 model TEXT NOT NULL,
+                 agent TEXT NOT NULL,
+                 uncached INTEGER NOT NULL,
+                 cached INTEGER NOT NULL,
+                 creation INTEGER NOT NULL,
+                 output INTEGER NOT NULL,
+                 reasoning INTEGER NOT NULL,
+                 PRIMARY KEY (device, hour_ms, provider, model)
+             );
+             CREATE INDEX IF NOT EXISTS shared_usage_hourly_ts ON shared_usage_hourly (hour_ms);
+             DROP VIEW IF EXISTS effective_usage;
+             CREATE VIEW effective_usage AS
+             WITH local_hourly AS (
+                 SELECT device, (ts / 3600000) * 3600000 AS hour_ms, provider, model,
+                        SUM(uncached + cached + creation + output) AS total_tokens
+                 FROM usage_record
+                 GROUP BY device, (ts / 3600000) * 3600000, provider, model
+             )
+             SELECT device, provider, model, agent, ts, uncached, cached, creation, output, reasoning
+             FROM usage_record r
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM shared_usage_hourly s
+                 JOIN local_hourly l
+                   ON l.device = s.device AND l.hour_ms = s.hour_ms AND l.provider = s.provider AND l.model = s.model
+                 WHERE s.device = r.device
+                   AND s.hour_ms = (r.ts / 3600000) * 3600000
+                   AND s.provider = r.provider
+                   AND s.model = r.model
+                   AND (s.uncached + s.cached + s.creation + s.output) > l.total_tokens
+             )
+             UNION ALL
+             SELECT s.device, s.provider, s.model, s.agent, s.hour_ms AS ts,
+                    s.uncached, s.cached, s.creation, s.output, s.reasoning
+             FROM shared_usage_hourly s
+             LEFT JOIN local_hourly l
+               ON l.device = s.device AND l.hour_ms = s.hour_ms AND l.provider = s.provider AND l.model = s.model
+             WHERE l.total_tokens IS NULL
+                OR (s.uncached + s.cached + s.creation + s.output) > l.total_tokens;",
         )?;
         Ok(Store {
             conn: Mutex::new(conn),
@@ -211,6 +276,14 @@ impl Store {
             "DELETE FROM latest WHERE account_key = ?1 AND instance_id = ?2",
             [account_key, instance_id],
         )?;
+        Ok(())
+    }
+
+    /// Drop every instance's latest reading for an account, so it leaves the list. Its
+    /// snapshots (history) stay.
+    pub fn forget_account(&self, account_key: &str) -> anyhow::Result<()> {
+        self.c()
+            .execute("DELETE FROM latest WHERE account_key = ?1", [account_key])?;
         Ok(())
     }
 
@@ -356,13 +429,15 @@ impl Store {
         }
         {
             let mut st = tx.prepare_cached(
-                "INSERT INTO usage_record (key, provider, model, agent, ts, uncached, cached, creation, output, reasoning, file)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                "INSERT INTO usage_record (key, provider, model, agent, ts, uncached, cached, creation, output, reasoning, file, device)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
                  ON CONFLICT(key) DO UPDATE SET
+                   device = excluded.device,
                    uncached = MAX(uncached, excluded.uncached), cached = MAX(cached, excluded.cached),
                    creation = MAX(creation, excluded.creation), output = MAX(output, excluded.output),
                    reasoning = MAX(reasoning, excluded.reasoning)",
             )?;
+            let device = crate::usage::sync::local_device();
             for r in records {
                 st.execute(params![
                     r.key,
@@ -375,7 +450,8 @@ impl Store {
                     r.creation,
                     r.output,
                     r.reasoning,
-                    path
+                    path,
+                    device
                 ])?;
             }
         }
@@ -389,17 +465,111 @@ impl Store {
         Ok(())
     }
 
-    /// Token totals since `since`, grouped by `group` (`provider`, `model` or `agent`).
+    pub fn merge_shared_hourly(
+        &self,
+        rows: &[crate::usage::sync::HourlyRow],
+    ) -> anyhow::Result<usize> {
+        if rows.is_empty() {
+            return Ok(0);
+        }
+        let mut c = self.c();
+        let tx = c.transaction()?;
+        let mut changed = 0usize;
+        {
+            let mut st = tx.prepare_cached(
+                "INSERT INTO shared_usage_hourly
+                 (device, hour_ms, provider, model, agent, uncached, cached, creation, output, reasoning)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                 ON CONFLICT(device, hour_ms, provider, model) DO UPDATE SET
+                   agent = excluded.agent,
+                   uncached = excluded.uncached,
+                   cached = excluded.cached,
+                   creation = excluded.creation,
+                   output = excluded.output,
+                   reasoning = excluded.reasoning
+                 WHERE (excluded.uncached + excluded.cached + excluded.creation + excluded.output)
+                     > (shared_usage_hourly.uncached + shared_usage_hourly.cached + shared_usage_hourly.creation + shared_usage_hourly.output)",
+            )?;
+            for r in rows {
+                changed += st.execute(params![
+                    r.device,
+                    r.hour_ms,
+                    r.provider,
+                    r.model,
+                    r.agent,
+                    r.uncached,
+                    r.cached,
+                    r.creation,
+                    r.output,
+                    r.reasoning,
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(changed)
+    }
+
+    pub fn export_shared_hourly(&self) -> anyhow::Result<Vec<crate::usage::sync::HourlyRow>> {
+        let mut c = self.c();
+        let tx = c.transaction()?;
+        tx.execute_batch(
+            "INSERT INTO shared_usage_hourly
+             (device, hour_ms, provider, model, agent, uncached, cached, creation, output, reasoning)
+             SELECT device, (ts / 3600000) * 3600000 AS hour_ms, provider, model, MAX(agent),
+                    SUM(uncached), SUM(cached), SUM(creation), SUM(output), SUM(reasoning)
+             FROM usage_record
+             GROUP BY device, (ts / 3600000) * 3600000, provider, model
+             ON CONFLICT(device, hour_ms, provider, model) DO UPDATE SET
+               agent = excluded.agent,
+               uncached = excluded.uncached,
+               cached = excluded.cached,
+               creation = excluded.creation,
+               output = excluded.output,
+               reasoning = excluded.reasoning
+             WHERE (excluded.uncached + excluded.cached + excluded.creation + excluded.output)
+                 >= (shared_usage_hourly.uncached + shared_usage_hourly.cached + shared_usage_hourly.creation + shared_usage_hourly.output);",
+        )?;
+        let mut rows = Vec::new();
+        {
+            let mut st = tx.prepare(
+                "SELECT device, hour_ms, provider, model, agent, uncached, cached, creation, output, reasoning
+                 FROM shared_usage_hourly
+                 ORDER BY device, hour_ms, provider, model",
+            )?;
+            let mapped = st.query_map([], |r| {
+                Ok(crate::usage::sync::HourlyRow {
+                    device: r.get(0)?,
+                    hour_ms: r.get(1)?,
+                    provider: r.get(2)?,
+                    model: r.get(3)?,
+                    agent: r.get(4)?,
+                    uncached: r.get(5)?,
+                    cached: r.get(6)?,
+                    creation: r.get(7)?,
+                    output: r.get(8)?,
+                    reasoning: r.get(9)?,
+                })
+            })?;
+            for r in mapped.flatten() {
+                rows.push(r);
+            }
+        }
+        tx.commit()?;
+        Ok(rows)
+    }
+
+    /// Token totals since `since`, grouped by `group` (`provider`, `model`, `agent`, or `device`).
     pub fn usage(&self, since: DateTime<Utc>, group: &str) -> anyhow::Result<Vec<UsageAgg>> {
         let col = match group {
             "provider" => "provider",
             "agent" => "agent",
+            "device" => "device",
             _ => "model",
         };
         let c = self.c();
         let mut st = c.prepare(&format!(
             "SELECT {col}, provider, model, SUM(uncached), SUM(cached), SUM(creation), SUM(output), SUM(reasoning)
-             FROM usage_record WHERE ts >= ?1 GROUP BY {col}, provider, model"
+             FROM effective_usage WHERE ts >= ?1 GROUP BY {col}, provider, model"
         ))?;
         let rows = st.query_map([ms(since)], |r| {
             Ok(UsageAgg {
@@ -426,7 +596,7 @@ impl Store {
         let mut st = c.prepare(
             "SELECT date((ts / 1000) + ?2, 'unixepoch') AS day, provider, model,
                     SUM(uncached), SUM(cached), SUM(creation), SUM(output), SUM(reasoning)
-             FROM usage_record WHERE ts >= ?1 GROUP BY day, provider, model ORDER BY day",
+             FROM effective_usage WHERE ts >= ?1 GROUP BY day, provider, model ORDER BY day",
         )?;
         let rows = st.query_map(params![ms(since), tz_offset_secs], |r| {
             Ok((
@@ -504,6 +674,29 @@ mod tests {
             2
         );
         assert_eq!(s.account_for_instance("i1").as_deref(), Some("codex:a"));
+    }
+
+    #[test]
+    fn forgetting_an_account_drops_every_instance_but_keeps_history() {
+        let s = Store::memory().unwrap();
+        let t0 = Utc::now() - chrono::Duration::hours(1);
+        s.put_reading(&reading("grok:shared", "i1", 10.0, t0, 2))
+            .unwrap();
+        s.put_reading(&reading("grok:shared", "i2", 10.0, t0, 2))
+            .unwrap();
+        s.put_reading(&reading("codex:a", "i3", 10.0, t0, 2))
+            .unwrap();
+        s.forget_account("grok:shared").unwrap();
+        let keys: Vec<String> = s
+            .latest()
+            .unwrap()
+            .into_iter()
+            .map(|r| r.identity.key)
+            .collect();
+        assert_eq!(keys, vec!["codex:a"]);
+        assert!(!s
+            .snapshots("grok:shared", t0 - chrono::Duration::hours(1))
+            .is_empty());
     }
 
     #[test]

@@ -869,3 +869,14 @@ A display without a notch gets one drawn the way the hardware is: as tall as tha
 It is black and flush with the top edge, so the only thing telling it apart from a real one is that a screenshot shows it.
 It is the same `NotchPlacement` as a hardware notch with `isHardware == false`: peek, open, drops and live activities go through exactly the same code.
 The default display mode shows the notch on every display with one *and* on the main display (the one with the menu bar), so a Mac docked to an external display, lid open or closed, has a notch where the work is.
+
+### 13.5 Deliberate edge push before clicking
+
+Pointer activation now requires upward travel into the top edge, then a separate click while the notch is peeking.
+Ordinary hover and sideways menu-bar travel leave it closed, preventing accidental activation.
+`NotchEdgePush` accumulates upward travel within the target and arms only at the edge, so a slow approach works without requiring mouse events after the pointer is clamped.
+The existing peek scale and shadow provide spring feedback, using `Motion.notchHover` with a 0.25 s response and 0.78 damping fraction; Reduce Motion keeps the state change without movement.
+A click squashes the ready notch and opens it on release.
+The hit region includes the exact top coordinate: `CGRect.contains` excludes `maxY`, which previously made that position fail the window controller's hit test.
+Global mouse-up joins the existing local monitor so a click delivered to the system menu bar still completes an armed press.
+Unarmed clicks remain inert; accessibility, links, gestures and file drops keep their explicit entry points.
