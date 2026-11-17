@@ -68,7 +68,7 @@ pub fn desktop_reading(
     instance_id: &str,
     now: DateTime<Utc>,
 ) -> Option<Reading> {
-    if cache.get("schemaVersion")?.as_u64()? != 2 {
+    if !matches!(cache.get("schemaVersion")?.as_u64()?, 2 | 3) {
         return None;
     }
     let value = cache.get("value")?;
@@ -122,16 +122,29 @@ pub fn desktop_reading(
 
 /// The Grok Bot account a Grok CLI reading belongs to. Both read one xAI subscription's
 /// weekly quota (the CLI's log says `isUnifiedBillingUser`); the same period ending at the
-/// same instant is that subscription. The CLI then joins the Bot's card instead of showing
-/// the same pool again, usually from an older reading.
+/// same instant is that subscription. When the CLI log has no active period (for example,
+/// after its last logged period ended), it stays attached to the matching Grok Bot account
+/// or a sole Grok Bot account instead of creating a duplicate empty card.
 pub fn shared_pool<'a>(cli: &Reading, latest: &'a [Reading]) -> Option<&'a Identity> {
-    let ends: Vec<_> = cli.windows.iter().filter_map(|w| w.resets_at).collect();
-    if ends.is_empty() {
-        return None;
-    }
-    latest
+    let bots: Vec<&Reading> = latest
         .iter()
         .filter(|r| r.identity.key.starts_with("grok:bot:"))
+        .collect();
+    if bots.is_empty() {
+        return None;
+    }
+    let ends: Vec<_> = cli.windows.iter().filter_map(|w| w.resets_at).collect();
+    if ends.is_empty() {
+        if let Some(owned) = bots.iter().find(|r| r.instance_id == cli.instance_id) {
+            return Some(&owned.identity);
+        }
+        let first_key = &bots[0].identity.key;
+        if bots.iter().all(|r| &r.identity.key == first_key) {
+            return Some(&bots[0].identity);
+        }
+        return None;
+    }
+    bots.into_iter()
         .find(|r| {
             r.windows
                 .iter()
@@ -434,5 +447,24 @@ mod tests {
         let personal = reading(None, "grok-cli:/home/u/.grok", now);
         let work = reading(None, "grok-cli:/home/u/.grok-work", now);
         assert_ne!(personal.identity.key, work.identity.key);
+    }
+
+    #[test]
+    fn bot_schema_v3_and_expired_cli_joins_sole_bot() {
+        let now: DateTime<Utc> = "2026-11-08T00:00:00Z".parse().unwrap();
+        let mut v3 = bot_cache();
+        v3["schemaVersion"] = json!(3);
+        let bot = desktop_reading(&v3, "user-a", "bot:a", now).unwrap();
+        assert_eq!(bot.windows[0].used_percent, 51.310942578548214);
+
+        let expired_cli = reading(None, "grok-cli:/h/.grok", now);
+        assert!(expired_cli.windows.is_empty());
+        assert_eq!(
+            shared_pool(&expired_cli, &[bot.clone()]).map(|i| i.key.as_str()),
+            Some(bot.identity.key.as_str())
+        );
+
+        let bot2 = desktop_reading(&v3, "user-b", "bot:b", now).unwrap();
+        assert!(shared_pool(&expired_cli, &[bot, bot2]).is_none());
     }
 }

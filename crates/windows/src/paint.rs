@@ -130,6 +130,8 @@ pub enum Action {
     Seek,
     Shuffle,
     Repeat,
+    ToggleQueue,
+    PlayQueue(usize),
     /// Bring the app that plays to the front.
     OpenPlayer,
     /// Shows its text in a tooltip under the pointer; a click does nothing.
@@ -196,6 +198,7 @@ pub struct View<'a> {
     pub autostart: bool,
     pub logos: &'a HashMap<Provider, ID2D1Bitmap>,
     pub media: Option<MediaView<'a>>,
+    pub queue_open: bool,
     /// Each account's rings as drawn right now (percent left, inner and outer), so they
     /// glide to a new value instead of jumping.
     pub rings: &'a HashMap<String, [f32; 2]>,
@@ -395,22 +398,31 @@ fn switch(c: &mut Canvas, x: f32, cy: f32, on: bool) {
 pub fn collapsed(c: &mut Canvas, v: &View, w: f32, h: f32) {
     let s = v.state;
     let cy = h / 2.0;
-    let left = s.lowest.as_ref().map(|l| l.percent_left);
-    gauge(c, 22.0, cy, 7.0, left, 2.4);
-    let label = match left {
-        Some(l) => format!("{l:.0}%"),
-        None if s.refreshing || s.last_refresh.is_none() => "…".into(),
-        None => "—".into(),
-    };
-    c.text(
-        &label,
-        Font::display(14.0, 600),
-        36.0,
-        cy,
-        60.0,
-        TEXT,
-        Align::Left,
-    );
+    let alerts = alerting_accounts(&s.accounts);
+    if !alerts.is_empty() {
+        let mut x = 16.0;
+        for (acc, _, alert) in alerts.iter().take(2) {
+            logo(c, v, acc.provider, x + 7.0, cy, 14.0);
+            draw_alert_badge(c, x + 14.5, cy + 4.0, 5.5, *alert);
+            x += 24.0;
+        }
+        if alerts.len() > 2 {
+            c.text(
+                &format!("+{}", alerts.len() - 2),
+                Font::display(11.0, 600),
+                x,
+                cy,
+                24.0,
+                TEXT2,
+                Align::Left,
+            );
+        }
+    } else if s.refreshing || s.last_refresh.is_none() {
+        spinner(c, v, 22.0, cy, 6.5, TEXT2);
+    } else {
+        let left = s.lowest.as_ref().map(|l| l.percent_left);
+        gauge(c, 22.0, cy, 7.0, left, 2.4);
+    }
     // One bar per account, height = percent left; they ripple while a refresh runs.
     let accounts: Vec<&AccountDto> = s.accounts.iter().take(7).collect();
     let n = accounts.len().max(if s.refreshing { 5 } else { 0 });
@@ -641,53 +653,120 @@ pub fn header(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32) {
     let cy = 25.0;
     let mut x = PAD;
     let narrow = w < 600.0;
-    match &s.lowest {
-        Some(l) => {
-            gauge(c, x + 10.0, cy, 9.0, Some(l.percent_left), 2.8);
-            x += 28.0;
-            x += c.text(
-                &format!("{:.0}%", l.percent_left),
-                Font::display(19.0, 600),
-                x,
-                cy,
-                80.0,
-                tone(l.percent_left),
-                Align::Left,
-            );
-            x += 5.0;
-            let detail = if narrow {
-                format!("left · {}", short_title(&l.account))
+    let alerts = alerting_accounts(&s.accounts);
+    if !alerts.is_empty() {
+        let max_x = w * 0.58;
+        let show_name = w >= 500.0 && alerts.len() == 1;
+        for (acc, win, alert) in &alerts {
+            let name = short_title(&acc.title);
+            let name_w = if show_name {
+                c.measure(&name, Font::semibold(11.5)).0.min(92.0)
             } else {
-                format!("left · {} {} · {}", l.provider.name(), l.account, l.window)
+                0.0
             };
-            x += c.text(
-                &detail,
-                Font::text(13.5),
-                x,
-                cy + 1.0,
-                w * 0.55 - x,
-                TEXT2,
-                Align::Left,
-            );
-        }
-        None => {
-            gauge(c, x + 10.0, cy, 9.0, None, 2.8);
-            x += 28.0;
-            let msg = if s.refreshing || s.last_refresh.is_none() {
-                "Reading your accounts…"
+            let pill_w = if show_name {
+                40.0 + name_w + 10.0
             } else {
-                "No limits read yet"
+                42.0
             };
-            x += c.text(
-                msg,
-                Font::semibold(13.0),
-                x,
-                cy,
-                w * 0.5 - x,
-                TEXT,
-                Align::Left,
+            if x + pill_w > max_x && x > PAD {
+                let rem = alerts.len()
+                    - alerts
+                        .iter()
+                        .position(|(a, _, _)| a.key == acc.key)
+                        .unwrap_or(0);
+                let more = format!("+{rem}");
+                let mw = c.measure(&more, Font::semibold(11.0)).0 + 12.0;
+                if x + mw <= max_x + 28.0 {
+                    let r = Rect::new(x, cy - 11.0, mw, 22.0);
+                    c.fill_rrect(r, 11.0, Color::white(0.08));
+                    c.text(
+                        &more,
+                        Font::semibold(11.0),
+                        r.x,
+                        cy,
+                        r.w,
+                        TEXT2,
+                        Align::Center,
+                    );
+                }
+                x += mw;
+                break;
+            }
+            let pill = Rect::new(x, cy - 12.0, pill_w, 24.0);
+            let hot = v.over(pill);
+            c.fill_rrect(
+                pill,
+                12.0,
+                alert.color().alpha(if hot { 0.22 } else { 0.14 }),
             );
+            c.stroke_rrect(pill, 12.0, alert.color().alpha(0.36), 0.75);
+            logo(c, v, acc.provider, pill.x + 13.0, cy, 14.0);
+            c.text(
+                alert.glyph(),
+                Font::icons(12.0),
+                pill.x + 22.0,
+                cy,
+                14.0,
+                alert.color(),
+                Align::Center,
+            );
+            if show_name {
+                c.text(
+                    &name,
+                    Font::semibold(11.5),
+                    pill.x + 38.0,
+                    cy,
+                    name_w + 2.0,
+                    TEXT,
+                    Align::Left,
+                );
+            }
+            hits.push(Hit {
+                r: pill,
+                action: Action::Tooltip(format!(
+                    "{} {} · {}: {:.0}% left ({})",
+                    acc.provider.name(),
+                    name,
+                    win.label,
+                    win.left_percent,
+                    alert.label()
+                )),
+            });
+            x += pill.w + 6.0;
         }
+    } else if s.accounts.is_empty() && (s.refreshing || s.last_refresh.is_none()) {
+        spinner(c, v, x + 8.0, cy, 7.0, ACCENT);
+        x += 24.0;
+        x += c.text(
+            "Reading your accounts…",
+            Font::semibold(13.0),
+            x,
+            cy,
+            w * 0.5 - x,
+            TEXT,
+            Align::Left,
+        );
+    } else {
+        c.text(
+            v.page.icon(),
+            Font::icons(13.0),
+            x,
+            cy,
+            18.0,
+            TEXT2,
+            Align::Left,
+        );
+        x += 22.0;
+        x += c.text(
+            v.page.name(),
+            Font::semibold(13.5),
+            x,
+            cy,
+            w * 0.45 - x,
+            TEXT,
+            Align::Left,
+        );
     }
     let left_end = x + 12.0;
 
@@ -780,89 +859,43 @@ pub fn footer(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32, h: f32) {
     let band = Rect::new(PAD, top, w - 2.0 * PAD, FOOTER_H);
     let idx = v.pages.iter().position(|p| *p == v.page).unwrap_or(0);
     let n = v.pages.len();
-    // Hovering the dots turns them into page icons; the one under the pointer (or the
-    // current one) widens to show its name, inside the bar.
-    let icon_font = Font::icons(12.0);
-    let name_font = Font::text(11.5);
-    let base = Rect::new(w / 2.0 - 90.0, cy - 13.0, 180.0, 26.0);
-    let showing = v
-        .mouse
-        .is_some_and(|(x, y)| y >= base.y - 2.0 && y < h && (x - w / 2.0).abs() < 130.0);
-    if showing {
-        // The bar's hover region goes first: later hits win, and the pills sit on top.
-        hits.push(Hit {
-            r: Rect::new(w / 2.0 - 130.0, base.y - 2.0, 260.0, h - base.y + 2.0),
-            action: Action::Hover,
-        });
-        // Which pill is named depends on the layout it changes, so settle it in two passes.
-        let label_of = |c: &mut Canvas, i: usize| c.measure(v.pages[i].name(), name_font).0;
-        let mut widths: Vec<f32> = vec![30.0; n];
-        let pointer_x = v.mouse.map(|m| m.0).unwrap_or(-1.0);
-        let mut named = idx;
-        let total = |ws: &[f32]| ws.iter().sum::<f32>() + (n - 1) as f32 * 4.0;
-        for _ in 0..2 {
-            widths = (0..n)
-                .map(|i| {
-                    if i == named {
-                        30.0 + label_of(c, i) + 8.0
-                    } else {
-                        30.0
-                    }
-                })
-                .collect();
-            let mut x = w / 2.0 - total(&widths) / 2.0;
-            for (i, wd) in widths.iter().enumerate() {
-                if pointer_x >= x && pointer_x < x + wd {
-                    named = i;
-                }
-                x += wd + 4.0;
-            }
-        }
-        let mut x = w / 2.0 - total(&widths) / 2.0;
-        for (i, p) in v.pages.iter().enumerate() {
-            let r = Rect::new(x, cy - 11.0, widths[i], 22.0);
-            let hot = v.over(r);
-            if i == idx {
-                c.fill_rrect(r, 8.0, Color::white(0.18));
-            } else if hot {
-                c.fill_rrect(r, 8.0, Color::white(0.09));
-            }
-            let col = if i == idx || hot { TEXT } else { TEXT2 };
-            c.text(p.icon(), icon_font, r.x, r.cy(), 30.0, col, Align::Center);
-            if i == named {
-                c.text(
-                    p.name(),
-                    name_font,
-                    r.x + 28.0,
-                    r.cy(),
-                    r.w - 32.0,
-                    col,
-                    Align::Left,
-                );
-            }
-            hits.push(Hit {
-                r,
-                action: Action::Page(*p),
-            });
-            x += widths[i] + 4.0;
-        }
-    } else {
-        let icons = base;
-        hits.push(Hit {
-            r: icons,
-            action: Action::Hover,
-        });
-        let dots_w = 18.0 + (n - 1) as f32 * 6.0 + (n - 1) as f32 * 6.0;
-        let mut x = w / 2.0 - dots_w / 2.0;
-        for i in 0..n {
-            let dw = if i == idx { 18.0 } else { 6.0 };
+    let icon_font = Font::icons(13.0);
+    let (btn_w, btn_h, gap, pad) = (34.0, 24.0, 3.0, 3.0);
+    let track_w = n as f32 * btn_w + n.saturating_sub(1) as f32 * gap + 2.0 * pad;
+    let track = Rect::new(
+        w / 2.0 - track_w / 2.0,
+        cy - (btn_h + 2.0 * pad) / 2.0,
+        track_w,
+        btn_h + 2.0 * pad,
+    );
+    c.fill_rrect(track, track.h / 2.0, Color::white(0.06));
+    for (i, p) in v.pages.iter().enumerate() {
+        let r = Rect::new(
+            track.x + pad + i as f32 * (btn_w + gap),
+            cy - btn_h / 2.0,
+            btn_w,
+            btn_h,
+        );
+        let hot = v.over(r);
+        let action = Action::Page(*p);
+        let pressed = hot && v.pressed == Some(&action);
+        if i == idx {
             c.fill_rrect(
-                Rect::new(x, cy - 3.0, dw, 6.0),
-                3.0,
-                Color::white(if i == idx { 0.9 } else { 0.32 }),
+                r,
+                r.h / 2.0,
+                Color::white(if pressed { 0.24 } else { 0.20 }),
             );
-            x += dw + 6.0;
+            c.stroke_rrect(r, r.h / 2.0, Color::white(0.14), 0.75);
+        } else if hot {
+            c.fill_rrect(
+                r,
+                r.h / 2.0,
+                Color::white(if pressed { 0.14 } else { 0.10 }),
+            );
         }
+        let col = if i == idx || hot { TEXT } else { TEXT2 };
+        c.text(p.icon(), icon_font, r.x, r.cy(), r.w, col, Align::Center);
+        hits.push(Hit { r, action });
     }
     for (dir, glyph, x) in [
         (-1i32, "\u{E76B}", band.x),
@@ -915,7 +948,7 @@ fn card_bg(c: &mut Canvas, r: Rect, radius: f32) {
 // ---------------------------------------------------------------------------------------
 // Home: a ring per account.
 
-/// A weekly limit nearly gone (5% or less left) or used up.
+/// A limit nearly gone (20% or less left) or used up.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Alert {
     Low,
@@ -926,7 +959,7 @@ impl Alert {
     fn of(left: f64) -> Option<Alert> {
         if left < 0.5 {
             Some(Alert::Exhausted)
-        } else if left <= 5.0 {
+        } else if left <= 20.0 {
             Some(Alert::Low)
         } else {
             None
@@ -939,6 +972,55 @@ impl Alert {
             Alert::Exhausted => RED,
         }
     }
+
+    fn glyph(self) -> &'static str {
+        match self {
+            Alert::Low => "\u{E7BA}",
+            Alert::Exhausted => "\u{EA39}",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Alert::Low => "warning",
+            Alert::Exhausted => "exhausted",
+        }
+    }
+}
+
+fn draw_alert_badge(c: &mut Canvas, cx: f32, cy: f32, radius: f32, alert: Alert) {
+    c.circle(cx, cy, radius, BG);
+    c.text(
+        alert.glyph(),
+        Font::icons(radius * 1.5),
+        cx - radius,
+        cy,
+        radius * 2.0,
+        alert.color(),
+        Align::Center,
+    );
+}
+
+pub fn alerting_accounts(accounts: &[AccountDto]) -> Vec<(&AccountDto, &WindowDto, Alert)> {
+    let mut out: Vec<_> = accounts
+        .iter()
+        .filter_map(|a| {
+            let win = tightest(
+                a.windows
+                    .iter()
+                    .filter(|w| w.kind.is_primary() || is_weekly(w.kind)),
+            )
+            .or_else(|| tightest(a.windows.iter()))?;
+            let alert = Alert::of(win.left_percent)?;
+            Some((a, win, alert))
+        })
+        .collect();
+    out.sort_by(|x, y| {
+        (x.2 != Alert::Exhausted)
+            .cmp(&(y.2 != Alert::Exhausted))
+            .then(x.1.left_percent.total_cmp(&y.1.left_percent))
+    });
+    out
 }
 
 /// One account on Home: its 5-hour limit as the inner ring (the tightest limit when it
@@ -966,11 +1048,14 @@ pub fn gauges(accounts: &[AccountDto]) -> Vec<Gauge<'_>> {
             let inner = tightest(a.windows.iter().filter(|w| w.kind == WindowKind::FiveHour))
                 .or_else(|| tightest(a.windows.iter()))?;
             let weekly = tightest(a.windows.iter().filter(|w| is_weekly(w.kind)));
+            let tightest_left = weekly
+                .map(|w| w.left_percent.min(inner.left_percent))
+                .unwrap_or(inner.left_percent);
             Some(Gauge {
                 account: a,
                 inner,
                 outer: weekly.filter(|w| !std::ptr::eq(*w, inner)),
-                alert: weekly.and_then(|w| Alert::of(w.left_percent)),
+                alert: Alert::of(tightest_left),
             })
         })
         .collect()
@@ -1010,29 +1095,123 @@ fn home_width(n: usize) -> f32 {
 
 fn home(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
     let gs = gauges(&v.state.accounts);
-    if gs.is_empty() {
-        return empty_state(c, v, area);
-    }
-    let per = rings_per_row(gs.len());
-    let rows = gs.len().div_ceil(per);
-    let card = Rect::new(
-        area.x,
-        area.y + 4.0,
-        area.w,
-        rows as f32 * CELL_H + 2.0 * HOME_PAD - 8.0,
-    );
-    card_bg(c, card, 18.0);
-    for (row, chunk) in gs.chunks(per).enumerate() {
-        let n = chunk.len() as f32;
-        let total = n * CELL_W + (n - 1.0) * CELL_GAP;
-        let mut x = card.x + (card.w - total) / 2.0;
-        let y = card.y + HOME_PAD - 4.0 + row as f32 * CELL_H;
-        for g in chunk {
-            ring_cell(c, v, hits, g, Rect::new(x, y, CELL_W, CELL_H));
-            x += CELL_W + CELL_GAP;
+    let mut h = if gs.is_empty() {
+        empty_state(c, v, area)
+    } else {
+        let per = rings_per_row(gs.len());
+        let rows = gs.len().div_ceil(per);
+        let card = Rect::new(
+            area.x,
+            area.y + 4.0,
+            area.w,
+            rows as f32 * CELL_H + 2.0 * HOME_PAD - 8.0,
+        );
+        card_bg(c, card, 18.0);
+        for (row, chunk) in gs.chunks(per).enumerate() {
+            let n = chunk.len() as f32;
+            let total = n * CELL_W + (n - 1.0) * CELL_GAP;
+            let mut x = card.x + (card.w - total) / 2.0;
+            let y = card.y + HOME_PAD - 4.0 + row as f32 * CELL_H;
+            for g in chunk {
+                ring_cell(c, v, hits, g, Rect::new(x, y, CELL_W, CELL_H));
+                x += CELL_W + CELL_GAP;
+            }
+        }
+        card.bottom() - area.y + 4.0
+    };
+    if v.prefs.now_playing {
+        if let Some(m) = v.media.as_ref() {
+            let bar = Rect::new(area.x, area.y + h + 4.0, area.w, 48.0);
+            home_media_bar(c, v, hits, m, bar);
+            h = bar.bottom() - area.y + 4.0;
         }
     }
-    card.bottom() - area.y + 4.0
+    h
+}
+
+fn home_media_bar(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, m: &MediaView, bar: Rect) {
+    card_bg(c, bar, 14.0);
+    let np = m.np;
+    let art = Rect::new(bar.x + 8.0, bar.y + 8.0, 32.0, 32.0);
+    match m.art {
+        Some(b) => c.image_rrect(b, art, 7.0),
+        None => {
+            c.fill_rrect(art, 7.0, Color::white(0.10));
+            c.text(
+                "\u{EC4F}",
+                Font::icons(14.0),
+                art.x,
+                art.cy(),
+                art.w,
+                TEXT3,
+                Align::Center,
+            );
+        }
+    }
+    let next_cx = bar.right() - 22.0;
+    let play_cx = next_cx - 32.0;
+    let prev_cx = play_cx - 32.0;
+    let cy = bar.cy();
+    let vis_w = bars_w(2.0, 2.0);
+    let vis_x = prev_cx - 18.0 - vis_w - 8.0;
+    let info_r = Rect::new(bar.x, bar.y, prev_cx - 16.0 - bar.x, bar.h);
+    if v.over(info_r) {
+        c.fill_rrect(info_r.inset(2.0, 2.0), 12.0, Color::white(0.04));
+    }
+    hits.push(Hit {
+        r: info_r,
+        action: Action::Page(Page::Music),
+    });
+    let tx = art.right() + 10.0;
+    let tw = (vis_x - tx - 10.0).max(40.0);
+    c.text(
+        &np.title,
+        Font::semibold(12.5),
+        tx,
+        bar.y + 16.0,
+        tw,
+        TEXT,
+        Align::Left,
+    );
+    let sub = if !np.artist.is_empty() {
+        np.artist.as_str()
+    } else {
+        np.app.as_str()
+    };
+    c.text(
+        sub,
+        Font::text(11.0),
+        tx,
+        bar.y + 33.0,
+        tw,
+        TEXT2,
+        Align::Left,
+    );
+    bars(c, m, vis_x, cy, 2.0, 2.0, 14.0);
+    media_button(
+        c,
+        v,
+        hits,
+        prev_cx,
+        cy,
+        14.0,
+        "\u{E892}",
+        Action::Prev,
+        np.can_prev,
+    );
+    let play = if np.playing { "\u{E769}" } else { "\u{E768}" };
+    media_button(c, v, hits, play_cx, cy, 16.0, play, Action::PlayPause, true);
+    media_button(
+        c,
+        v,
+        hits,
+        next_cx,
+        cy,
+        14.0,
+        "\u{E893}",
+        Action::Next,
+        np.can_next,
+    );
 }
 
 fn ring_cell(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, g: &Gauge, r: Rect) {
@@ -1067,20 +1246,7 @@ fn ring_cell(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, g: &Gauge, r: Rect) 
     logo(c, v, g.account.provider, cx, cy, logo_size);
     if let Some(alert) = g.alert {
         let (ax, ay) = (cx + RING_D / 2.0 - 2.0, cy - RING_D / 2.0 + 3.0);
-        c.circle(ax, ay, 8.0, BG);
-        let glyph = match alert {
-            Alert::Low => "\u{E7BA}",
-            Alert::Exhausted => "\u{EA39}",
-        };
-        c.text(
-            glyph,
-            Font::icons(12.0),
-            ax - 8.0,
-            ay,
-            16.0,
-            alert.color(),
-            Align::Center,
-        );
+        draw_alert_badge(c, ax, ay, 8.0, alert);
     }
     let ty = cy + RING_D / 2.0 + 13.0;
     c.text(
@@ -1324,7 +1490,148 @@ fn music(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
             rep != Repeat::Off,
         );
     }
-    cy + 24.0 - area.y
+    let has_queue = np.is_youtube_music || !np.queue.is_empty();
+    if has_queue {
+        toggle_button(
+            c,
+            v,
+            hits,
+            area.right() - 16.0,
+            cy,
+            "\u{E8FD}",
+            Action::ToggleQueue,
+            v.queue_open,
+        );
+    }
+    let mut y = cy + 24.0;
+    if has_queue && v.queue_open {
+        c.fill_rect(Rect::new(area.x, y + 2.0, area.w, 1.0), SEP);
+        y += 12.0;
+        c.text(
+            "Up Next",
+            Font::semibold(11.5),
+            area.x + 6.0,
+            y + 7.0,
+            120.0,
+            TEXT2,
+            Align::Left,
+        );
+        if !np.queue.is_empty() {
+            c.text(
+                &format!("{} tracks", np.queue.len()),
+                Font::text(10.5).num(),
+                area.right() - 106.0,
+                y + 7.0,
+                100.0,
+                TEXT3,
+                Align::Right,
+            );
+        }
+        y += 18.0;
+        if np.queue.is_empty() {
+            c.text(
+                "Open the queue or a playlist in YouTube Music to see tracks here.",
+                Font::text(11.5),
+                area.x + 6.0,
+                y + 14.0,
+                area.w - 12.0,
+                TEXT3,
+                Align::Left,
+            );
+            y += 28.0;
+        } else {
+            for (pos, item) in np.queue.iter().enumerate() {
+                let row = Rect::new(area.x, y, area.w, 34.0);
+                let hot = !item.is_current && v.over(row);
+                if item.is_current {
+                    c.fill_rrect(row, 8.0, m.accent.alpha(0.16));
+                } else if hot {
+                    c.fill_rrect(row, 8.0, Color::white(0.07));
+                }
+                if item.is_current {
+                    c.text(
+                        "\u{EC4F}",
+                        Font::icons(12.0),
+                        row.x + 6.0,
+                        row.cy(),
+                        22.0,
+                        m.accent,
+                        Align::Center,
+                    );
+                } else if hot {
+                    c.text(
+                        "\u{E768}",
+                        Font::icons(10.0),
+                        row.x + 6.0,
+                        row.cy(),
+                        22.0,
+                        TEXT,
+                        Align::Center,
+                    );
+                } else {
+                    c.text(
+                        &format!("{}", pos + 1),
+                        Font::text(11.0).num(),
+                        row.x + 6.0,
+                        row.cy(),
+                        22.0,
+                        TEXT3,
+                        Align::Center,
+                    );
+                }
+                let tx = row.x + 34.0;
+                let dur_w = 46.0;
+                let tw = (row.right() - dur_w - 8.0 - tx).max(40.0);
+                c.text(
+                    &item.title,
+                    if item.is_current {
+                        Font::semibold(12.0)
+                    } else {
+                        Font::text(12.0)
+                    },
+                    tx,
+                    row.y + 11.0,
+                    tw,
+                    if item.is_current {
+                        TEXT
+                    } else {
+                        Color::white(0.88)
+                    },
+                    Align::Left,
+                );
+                if !item.artist.is_empty() {
+                    c.text(
+                        &item.artist,
+                        Font::text(10.5),
+                        tx,
+                        row.y + 24.5,
+                        tw,
+                        TEXT2,
+                        Align::Left,
+                    );
+                }
+                if !item.duration.is_empty() {
+                    c.text(
+                        &item.duration,
+                        Font::text(10.5).num(),
+                        row.right() - dur_w - 6.0,
+                        row.cy(),
+                        dur_w,
+                        TEXT3,
+                        Align::Right,
+                    );
+                }
+                if !item.is_current {
+                    hits.push(Hit {
+                        r: row,
+                        action: Action::PlayQueue(item.index),
+                    });
+                }
+                y += 36.0;
+            }
+        }
+    }
+    y - area.y
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2517,5 +2824,25 @@ mod tests {
         assert_eq!(tone(80.0), GREEN);
         assert_eq!(tone(30.0), ORANGE);
         assert_eq!(tone(5.0), RED);
+    }
+
+    #[test]
+    fn alerts_distinguish_warning_and_exhausted_and_prioritize_exhausted() {
+        assert_eq!(Alert::of(21.0), None);
+        assert_eq!(Alert::of(20.0), Some(Alert::Low));
+        assert_eq!(Alert::of(0.2), Some(Alert::Exhausted));
+        assert_ne!(Alert::Low.glyph(), Alert::Exhausted.glyph());
+        assert_ne!(Alert::Low.color(), Alert::Exhausted.color());
+
+        let warn = account("warn", vec![window(WindowKind::FiveHour, 12.0)]);
+        let dead = account("dead", vec![window(WindowKind::FiveHour, 0.0)]);
+        let ok = account("ok", vec![window(WindowKind::FiveHour, 85.0)]);
+        let accounts = [warn, ok, dead];
+        let list = alerting_accounts(&accounts);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].0.key, "dead");
+        assert_eq!(list[0].2, Alert::Exhausted);
+        assert_eq!(list[1].0.key, "warn");
+        assert_eq!(list[1].2, Alert::Low);
     }
 }

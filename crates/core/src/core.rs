@@ -103,6 +103,28 @@ pub fn range_duration(range: &str) -> Duration {
     }
 }
 
+fn merge_grok_cli_into_bot(store: &Store) {
+    let Ok(latest) = store.latest() else {
+        return;
+    };
+    for cli in latest
+        .iter()
+        .filter(|r| r.identity.key.starts_with("grok:cli:"))
+    {
+        if let Some(bot) = crate::limits::grok::shared_pool(cli, &latest) {
+            let _ = store.forget(&cli.identity.key, &cli.instance_id);
+            let merged = crate::model::Reading {
+                identity: Identity {
+                    rank: 0,
+                    ..bot.clone()
+                },
+                ..cli.clone()
+            };
+            let _ = store.put_reading(&merged);
+        }
+    }
+}
+
 impl Core {
     pub fn new(opts: CoreOptions) -> anyhow::Result<Arc<Self>> {
         std::fs::create_dir_all(&opts.data_dir)?;
@@ -115,6 +137,7 @@ impl Core {
         // into it any more, so its last readings would stay on screen for good, without
         // numbers; the Grok Bot and Grok CLI cards carry the quota now. History stays.
         let _ = store.forget_account(crate::limits::grok::LEGACY_SHARED_KEY);
+        merge_grok_cli_into_bot(&store);
         let mut settings: Settings = store
             .kv_get("settings")
             .and_then(|s| serde_json::from_str(&s).ok())
@@ -357,6 +380,9 @@ impl Core {
                         }
                         if let Err(e) = self.store.put_reading(&r) {
                             self.log(&format!("store {}: {e}", inst.id));
+                        }
+                        if r.identity.key.starts_with("grok:bot:") {
+                            merge_grok_cli_into_bot(&self.store);
                         }
                     }
                 }
