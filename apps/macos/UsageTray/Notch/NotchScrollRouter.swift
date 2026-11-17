@@ -67,12 +67,12 @@ final class NotchScrollRouter {
         }
         // The glide after the fingers lift isn't more scrolling.
         guard event.momentumPhase.isEmpty else { return true }
-        // As the hand moved, whatever natural scrolling says: the wheel
-        // turning down, or fingers moving down, is the next tab.
+        // Keep AppKit's Shift-scroll axis handling, then reverse the old
+        // tab mapping: down goes right and up goes left.
         let sign: Double = event.isDirectionInvertedFromDevice ? -1 : 1
         let (dx, dy) = (sign * event.scrollingDeltaX, sign * event.scrollingDeltaY)
         if let step = tabScroll.add(dx: dx, dy: dy, isPrecise: event.hasPreciseScrollingDeltas) {
-            stepTab(by: step)
+            stepTab(by: -step)
         }
         return true
     }

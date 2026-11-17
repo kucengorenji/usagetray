@@ -180,22 +180,45 @@ final class NotchWindowController {
     // MARK: - Visibility
 
     private(set) var isHidden = false
+    private var visibilityTransition = UUID()
 
     /// Off screen while a fullscreen app owns the display, or the Mac is
     /// locked. An open notch closes first, so it comes back closed.
-    func setHidden(_ hidden: Bool) {
+    func setHidden(_ hidden: Bool, animated: Bool = true) {
         guard hidden != isHidden else { return }
         isHidden = hidden
+        let transition = UUID()
+        visibilityTransition = transition
+        let duration: TimeInterval = animated && !Motion.isReduced ? 0.18 : 0
         if hidden {
             edgePush.reset()
             if model.phase != .closed {
                 model.send(.clickedOutside)
             }
             sensorWindow.orderOut(nil)
-            panel.orderOut(nil)
+            panel.ignoresMouseEvents = true
+            if duration == 0 {
+                panel.alphaValue = 0
+                panel.orderOut(nil)
+            } else {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = duration
+                    context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                    panel.animator().alphaValue = 0
+                } completionHandler: { [weak self] in
+                    guard let self, isHidden, visibilityTransition == transition else { return }
+                    panel.orderOut(nil)
+                }
+            }
         } else {
-            sensorWindow.orderFrontRegardless()
+            if !panel.isVisible { panel.alphaValue = 0 }
             panel.orderFrontRegardless()
+            sensorWindow.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = duration
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                panel.animator().alphaValue = 1
+            }
         }
     }
 

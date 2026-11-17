@@ -1,4 +1,5 @@
 import SwiftUI
+@preconcurrency import UsageTrayCore
 
 /// One account on the Home tab: its 5-hour limit as the inner ring and its
 /// weekly limit as the outer one, around the provider's logo. Under them, how much of the
@@ -6,6 +7,9 @@ import SwiftUI
 /// the weekly limit is nearly gone.
 struct UsageRingCell: View {
     let gauge: UsageGauge
+    let resets: [ResetGrant]
+    let now: Date
+    @State private var isHovered = false
 
     var body: some View {
         let colour = gauge.level.colour
@@ -16,6 +20,13 @@ struct UsageRingCell: View {
                     if let alert = gauge.alert {
                         UsageAlertSign(level: alert, size: 13)
                             .offset(x: 3, y: -3)
+                    }
+                }
+                .overlay(alignment: .topLeading) {
+                    let groups = UsageResetGroup.groups(resets, now: now)
+                    if let first = groups.first {
+                        UsageResetBadge(group: first, accent: .mint, now: now, relatedGroups: groups, showsCountOnly: true)
+                            .offset(x: -8, y: -4)
                     }
                 }
                 .frame(width: 50, height: 50)
@@ -32,9 +43,14 @@ struct UsageRingCell: View {
                     .truncationMode(.middle)
             }
         }
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(isHovered ? 0.07 : 0)))
+        .onHover { isHovered = $0 }
+        .animation(Motion.snappy, value: isHovered)
         .animation(Motion.smooth, value: gauge.percentLeft)
         .help(Text(verbatim: helpText))
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("\(gauge.title), \(gauge.window): \(percentText(gauge.percentLeft)) left"))
     }
 

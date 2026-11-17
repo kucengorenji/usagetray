@@ -27,9 +27,15 @@ struct NotchRootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(Motion.notchMove(from: model.previousPhase, to: model.phase, hasActivity: model.state.hasActivity), value: model.phase)
         .animation(Motion.notchTab, value: model.state.tab)
+        .animation(Motion.notchTab, value: model.media.hasHomeControls)
         .animation(model.state.hasActivity ? Motion.notchActivityGrow : Motion.notchActivityShrink, value: model.state.hasActivity)
         .animation(Motion.notchPress, value: model.state.isPressed)
         .animation(Motion.smooth, value: model.appearance)
+        .overlayPreferenceValue(UsageResetHoverKey.self) { hovered in
+            if model.phase == .open {
+                UsageResetHoverCard(hovered: hovered)
+            }
+        }
         .environment(\.colorScheme, .dark)
     }
 
@@ -45,7 +51,7 @@ struct NotchRootView: View {
     private var openContent: some View {
         if model.phase == .open {
             let body = model.bodySize
-            NotchOpenView(model: model)
+            NotchOpenView(model: model, tab: model.state.tab)
                 .frame(width: model.panelSize.width, height: body.height, alignment: .top)
                 .mask(alignment: .top) {
                     NotchShape(topRadius: 0, bottomRadius: model.bottomRadius)
@@ -107,30 +113,26 @@ private struct NotchBackground: View {
 
     var body: some View {
         let shape = model.shapeSize
-        let body = model.bodySize
         let radius = model.bottomRadius
         let glass = model.showsGlass
+        // The AppKit glass stays at one size; only its mask changes.
         ZStack(alignment: .top) {
-            NotchShape(topRadius: model.topRadius, bottomRadius: radius)
-                .fill(topBand(height: shape.height))
-                .opacity(glass ? 1 : 0)
-
-            NotchShape(topRadius: model.topRadius, bottomRadius: radius)
-                .fill(Color.black)
-                .shadow(color: .black.opacity(shadowOpacity), radius: model.phase == .open ? 14 : 8, y: model.phase == .open ? 6 : 2)
-                .opacity(glass ? 0 : 1)
-        }
-        .frame(width: shape.width, height: shape.height)
-        .background(alignment: .bottom) {
+            Color.black.opacity(glass ? 0 : 1)
             ZStack {
-                VisualEffectBackground(cornerRadius: radius)
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(Color.black.opacity(0.32))
+                VisualEffectBackground(cornerRadius: 0)
+                Color.black.opacity(0.32)
+                Rectangle().fill(topBand(height: model.panelSize.height))
             }
-            .frame(width: body.width, height: body.height + radius)
             .opacity(glass ? 1 : 0)
-            .allowsHitTesting(false)
         }
+        .frame(width: model.panelSize.width, height: model.panelSize.height)
+        .mask(alignment: .top) {
+            NotchShape(topRadius: model.topRadius, bottomRadius: radius)
+                .frame(width: shape.width, height: shape.height)
+        }
+        .frame(width: shape.width, height: shape.height, alignment: .top)
+        .shadow(color: .black.opacity(shadowOpacity), radius: model.phase == .open ? 14 : 8, y: model.phase == .open ? 6 : 2)
+        .allowsHitTesting(false)
     }
 
     /// Lifted off the screen while it is out: lightly on a hover, more when
@@ -162,16 +164,17 @@ private struct NotchBackground: View {
 
 private struct NotchOpenView: View {
     let model: NotchModel
+    let tab: NotchTab
 
     var body: some View {
-        let content = model.contentSize(for: model.state.tab)
+        let content = model.contentSize(for: tab)
         VStack(spacing: 0) {
             // Level with the hardware notch: the tabs, never under the camera.
-            NotchTabBar(model: model)
+            NotchTabBar(model: model, selection: tab)
                 .frame(height: model.headerHeight)
 
             Group {
-                switch model.state.tab {
+                switch tab {
                 case .home: NotchHomeTab(model: model)
                 case .music: NotchMusicTab(media: model.media)
                 case .usage: NotchUsageTab(usage: model.usage, plan: model.usagePlan)
@@ -182,7 +185,7 @@ private struct NotchOpenView: View {
             .padding(.top, 4)
             .frame(width: content.width, height: content.height)
             // A new tab is a new view, sliding in the way the tabs went.
-            .id(model.state.tab)
+            .id(tab)
             .transition(.notchTab(model: model))
 
             Spacer(minLength: 0)

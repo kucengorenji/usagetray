@@ -36,18 +36,23 @@ These describe the current source, rather than an older installed binary.
 - [x] Home, Music, Usage and file Tray tabs; Settings and Report in separate windows.
 - [x] Icon tabs beside the camera notch, with directional tab transitions and sideways swipe.
 - [x] Home quota rings for each account's short and weekly limits.
+- [x] Home reset-count badges only for remaining grants, with per-kind status and expiry details on hover; empty badges stay hidden.
+- [x] Warning / exhausted icons at the top right of Home rings for short or weekly limits.
 - [x] Push upward against the display edge, spring feedback, then click to open.
 - [x] Ordinary hover and unarmed clicks leave the notch closed.
 - [x] Now Playing artwork, previous / play / next controls and seeking.
 - [x] YouTube Music Up Next queue and track selection.
 - [x] Animated visualizer while playing.
 - [ ] Visualizer driven by actual audio levels.
-- [ ] Mini player on Home.
+- [x] Compact YouTube Music player on Home, including while paused.
 - [ ] Shuffle and repeat controls in Music.
 - [x] Liquid Glass blur or solid black appearance.
+- [x] Critically damped open/close transitions, a fixed glass backdrop, and fades when hiding or showing a display's notch.
 - [x] File Tray, drag-and-drop, shake shelves and rebindable ⌥Space.
 - [x] Quick Look, file actions, watched folders and custom actions.
-- [x] Automatic / main / all-display placement, fullscreen hiding and launch at login.
+- [x] Automatic / main / all-display placement, plus pinning to the Mac built-in or first external display.
+- [x] Fullscreen hiding per display, including VLC and same-app window resizing; other displays stay available.
+- [x] Launch at login and a fallback menu bar icon when the pinned display is disconnected.
 - [x] Optional menu bar icon with the lowest quota remaining.
 - [ ] Discover Windows WSL accounts from macOS.
 

@@ -10,7 +10,16 @@ extension Motion {
     /// The notch opening into its panel, and switching tabs. A little
     /// slower than layout, because it is the biggest thing that moves.
     static var notch: Animation? {
-        isReduced ? nil : .spring(response: 0.46, dampingFraction: 0.86)
+        isReduced ? nil : .spring(response: 0.42, dampingFraction: 1)
+    }
+
+    /// Content settles after the shell starts opening and clears before closing.
+    static var notchContentIn: Animation? {
+        isReduced ? nil : .easeOut(duration: 0.18).delay(0.04)
+    }
+
+    static var notchContentOut: Animation? {
+        isReduced ? nil : .easeOut(duration: 0.16)
     }
 
     /// One tab giving way to another, and the shape following it: a little
@@ -22,7 +31,7 @@ extension Motion {
 
     /// Going back into the hardware: no wobble at the camera.
     static var notchClose: Animation? {
-        isReduced ? nil : .spring(response: 0.4, dampingFraction: 0.92)
+        isReduced ? nil : .spring(response: 0.36, dampingFraction: 1)
     }
 
     /// An empty notch swelling under the pointer.

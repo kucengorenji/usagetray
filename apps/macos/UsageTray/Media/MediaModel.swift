@@ -120,6 +120,11 @@ final class MediaModel {
         }
     }
 
+    /// Paused YouTube Music stays controllable from Home.
+    var hasHomeControls: Bool {
+        source == .youtubeMusic && nowPlaying != nil
+    }
+
     // MARK: - Commands
 
     func togglePlayPause() {

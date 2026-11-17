@@ -207,7 +207,7 @@ nonisolated struct UsageGauge: Equatable, Sendable, Identifiable {
                 title: names.short(account),
                 inner: Ring(shown),
                 outer: weekly.flatMap { $0 == shown ? nil : Ring($0) },
-                alert: UsageAlertLevel.of(account)?.level
+                alert: UsageAlertLevel(left: min(shown.leftPercent, weekly?.leftPercent ?? 100))
             )
         }
         return Array(gauges.prefix(limit))

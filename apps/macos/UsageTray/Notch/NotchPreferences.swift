@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// Settings → Notch, backed by UserDefaults.
 nonisolated enum NotchPreferences {
@@ -65,8 +65,11 @@ nonisolated enum NotchPreferences {
     /// app's home, and its gear and right-click menu reach Settings and
     /// Quit. Always shown while the notch is off — otherwise nothing would
     /// be left to reach Settings from.
-    static var showsMenuBarIcon: Bool {
-        get { !isEnabled || (defaults.object(forKey: Key.showsMenuBarIcon) as? Bool ?? false) }
+    @MainActor static var showsMenuBarIcon: Bool {
+        get {
+            let missingDisplay = NotchGeometry.placements(for: NSScreen.screens.map(NotchGeometry.screen), mode: displayMode).isEmpty
+            return !isEnabled || missingDisplay || (defaults.object(forKey: Key.showsMenuBarIcon) as? Bool ?? false)
+        }
         set { defaults.set(newValue, forKey: Key.showsMenuBarIcon) }
     }
 

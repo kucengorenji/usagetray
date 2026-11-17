@@ -14,7 +14,8 @@ final class NotchPlacementTests: XCTestCase {
             visibleFrame: NSRect(x: 0, y: 0, width: 1728, height: 1080),
             safeAreaTop: menuBarHeight,
             leftArea: NSRect(x: 0, y: 1080, width: 764, height: menuBarHeight),
-            rightArea: NSRect(x: 964, y: 1080, width: 764, height: menuBarHeight)
+            rightArea: NSRect(x: 964, y: 1080, width: 764, height: menuBarHeight),
+            isBuiltIn: true
         )
     }
 
@@ -133,5 +134,17 @@ final class NotchPlacementTests: XCTestCase {
         for mode in NotchDisplayMode.allCases {
             XCTAssertTrue(NotchGeometry.placements(for: [], mode: mode).isEmpty)
         }
+    }
+
+    func testPinnedDisplayRoleDoesNotFollowTheMenuBar() {
+        for screens in [[builtIn, external], [external, builtIn]] {
+            XCTAssertEqual(NotchGeometry.placements(for: screens, mode: .builtInDisplay).map(\.displayID), [1])
+            XCTAssertEqual(NotchGeometry.placements(for: screens, mode: .externalDisplay).map(\.displayID), [2])
+        }
+    }
+
+    func testAnUnavailablePinnedDisplayDoesNotJumpToAnotherScreen() {
+        XCTAssertTrue(NotchGeometry.placements(for: [external], mode: .builtInDisplay).isEmpty)
+        XCTAssertTrue(NotchGeometry.placements(for: [builtIn], mode: .externalDisplay).isEmpty)
     }
 }

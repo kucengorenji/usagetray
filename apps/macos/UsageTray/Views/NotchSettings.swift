@@ -6,6 +6,8 @@ extension NotchDisplayMode {
         case .automatic: String(localized: "The main display and any with a notch")
         case .mainDisplay: String(localized: "The main display")
         case .allDisplays: String(localized: "Every display")
+        case .builtInDisplay: String(localized: "Mac built-in display")
+        case .externalDisplay: String(localized: "External display")
         }
     }
 }
