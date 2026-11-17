@@ -501,10 +501,10 @@ impl Controller {
             ));
         }
         if full {
-            for e in &a.extras {
+            for (name, detail) in usagetray_core::fmt::extra_lines(a, chrono::Utc::now()) {
                 let x = label(
                     mtm,
-                    &format!("{}: {}", e.label, e.detail),
+                    &format!("{name}: {detail}"),
                     10.5,
                     false,
                     Tone::Secondary,

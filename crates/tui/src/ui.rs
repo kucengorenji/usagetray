@@ -375,10 +375,10 @@ fn draw_limits(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
             for w in &a.windows {
                 lines.extend(window_lines(w, width, t));
             }
-            for e in &a.extras {
+            for (label, detail) in usagetray_core::fmt::extra_lines(a, chrono::Utc::now()) {
                 lines.push(Line::from(vec![
-                    Span::styled(format!("    {:<20} ", e.label), t.dim()),
-                    Span::raw(e.detail.clone()),
+                    Span::styled(format!("    {label:<20} "), t.dim()),
+                    Span::raw(detail),
                 ]));
             }
             if let Some(n) = &a.note {

@@ -3,7 +3,7 @@
 use chrono::{DateTime, TimeZone, Utc};
 use serde_json::Value;
 
-use crate::model::{Extra, Identity, LimitWindow, Provider, Reading, WindowKind};
+use crate::model::{Extra, Identity, LimitWindow, Provider, Reading, ResetGrant, WindowKind};
 use crate::util::{num, parse_time, str_of, title_case};
 
 /// Note for a response whose `rate_limits` is missing; transient, so callers may retry.
@@ -218,7 +218,52 @@ pub fn parse_usage(
                 .push(Extra::new("Weekly mix", parts.join(" · ")));
         }
     }
+    if let Some(status) = field("cedar_ember") {
+        reading.extras.extend(parse_resets(status));
+    }
     Some(reading)
+}
+
+/// Reset grants, apart from the windows' own scheduled resets: how many
+/// are left of each, and until when.
+pub fn parse_resets(status: &Value) -> Vec<Extra> {
+    let Some(grants) = status.get("grants").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    grants
+        .iter()
+        .filter_map(|g| {
+            let count = g.get("resets_left")?.as_u64().filter(|n| *n > 0)?;
+            let kind = if g.get("gives_back_weekly").and_then(Value::as_bool) == Some(true) {
+                "Fable"
+            } else {
+                match g.get("type").and_then(Value::as_str) {
+                    Some("full") => "Full",
+                    Some("session") => "5-hour",
+                    Some("weekly") => "Weekly",
+                    _ => return None,
+                }
+            };
+            // A malformed deadline must not read as a grant that never expires.
+            let time = |key| match g.get(key) {
+                None | Some(Value::Null) => Some(None),
+                Some(v) => parse_time(v).map(Some),
+            };
+            let mut e = Extra::new(format!("{kind} resets"), count.to_string());
+            e.reset = Some(ResetGrant {
+                count,
+                starts_at: time("starts_at")?,
+                expires_at: time("ends_at")?,
+                no_expiry: false,
+                paused: g.get("paused").and_then(Value::as_bool).unwrap_or(false),
+                usable_now: g
+                    .get("usable_now")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            });
+            Some(e)
+        })
+        .collect()
 }
 
 /// `{amount_minor, currency, exponent}` → (amount, currency).
@@ -343,6 +388,35 @@ mod tests {
         assert!(r.windows[0].resets_at.is_some());
         assert_eq!(r.extras[0], Extra::new("Extra usage", "2.50 of 10.00 USD"));
         assert_eq!(r.extras[1], Extra::new("Weekly mix", "Claude Code 100%"));
+    }
+
+    #[test]
+    fn reset_grants_keep_kinds_and_deadlines() {
+        let status = json!({"eligible": true, "grants": [
+            {"id":"fable", "type":"weekly", "gives_back_weekly":true, "resets_left":2,
+             "ends_at":"2026-12-01T00:00:00Z", "usable_now":true},
+            {"id":"full", "type":"full", "resets_left":1, "paused":true},
+            {"type":"full", "resets_left":0},
+            {"type":"full", "resets_left":-1},
+            {"type":"full", "resets_left":3, "ends_at":"bad"},
+            {"type":"unknown", "resets_left":1}
+        ]});
+        let extras = parse_resets(&status);
+        assert_eq!(extras.len(), 2);
+        assert_eq!(extras[0].label, "Fable resets");
+        let fable = extras[0].reset.as_ref().unwrap();
+        assert_eq!(fable.count, 2);
+        assert!(fable.expires_at.is_some());
+        assert!(fable.usable_now);
+        assert_eq!(extras[1].label, "Full resets");
+        assert!(extras[1].reset.as_ref().unwrap().paused);
+        let v = json!({"rate_limits_available":true, "rate_limits": {
+            "five_hour":{"utilization":10}, "cedar_ember":status
+        }});
+        let reading = parse_usage(&v, &acct(), "i", Utc::now()).unwrap();
+        assert_eq!(reading.extras, extras);
+        let old: Extra = serde_json::from_value(json!({"label":"old", "detail":"2"})).unwrap();
+        assert!(old.reset.is_none());
     }
 
     #[test]

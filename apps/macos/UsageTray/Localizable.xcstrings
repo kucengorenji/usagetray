@@ -44,6 +44,16 @@
         }
       }
     },
+    "%@ resets": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset %@"
+          }
+        }
+      }
+    },
     "%@ used": {
       "localizations": {
         "id": {
@@ -170,6 +180,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "30 Hari"
+          }
+        }
+      }
+    },
+    "5-hour resets": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset 5 jam"
           }
         }
       }
@@ -504,6 +524,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Otomasi"
+          }
+        }
+      }
+    },
+    "Banked resets": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset tersimpan"
           }
         }
       }
@@ -1406,6 +1436,26 @@
         }
       }
     },
+    "Expires %@ · in %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kedaluwarsa %1$@ · %2$@ lagi"
+          }
+        }
+      }
+    },
+    "Expiry unknown": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kedaluwarsa tidak diketahui"
+          }
+        }
+      }
+    },
     "Extract Text": {
       "localizations": {
         "id": {
@@ -1422,6 +1472,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ambil Teks (OCR)"
+          }
+        }
+      }
+    },
+    "Fable resets": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset Fable"
           }
         }
       }
@@ -1476,6 +1536,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Contoh:  open -a \"Preview\" \"$@\"   atau   imageoptim \"$@\""
+          }
+        }
+      }
+    },
+    "Full resets": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset penuh"
           }
         }
       }
@@ -2154,6 +2224,16 @@
         }
       }
     },
+    "Never expires": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak kedaluwarsa"
+          }
+        }
+      }
+    },
     "New Custom Action": {
       "localizations": {
         "id": {
@@ -2310,6 +2390,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tidak berjalan"
+          }
+        }
+      }
+    },
+    "Not usable yet": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum bisa dipakai"
           }
         }
       }
@@ -2624,6 +2714,16 @@
         }
       }
     },
+    "Paused": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dijeda"
+          }
+        }
+      }
+    },
     "Permissions": {
       "localizations": {
         "id": {
@@ -2764,6 +2864,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dibaca %@"
+          }
+        }
+      }
+    },
+    "Ready to use": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siap dipakai"
           }
         }
       }
@@ -3744,6 +3854,16 @@
         }
       }
     },
+    "Usable from %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bisa dipakai mulai %@"
+          }
+        }
+      }
+    },
     "Usage": {
       "localizations": {
         "id": {
@@ -3820,6 +3940,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Folder yang Dipantau"
+          }
+        }
+      }
+    },
+    "Weekly resets": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset mingguan"
           }
         }
       }

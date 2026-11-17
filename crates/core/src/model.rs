@@ -111,6 +111,23 @@ impl LimitWindow {
 pub struct Extra {
     pub label: String,
     pub detail: String,
+    /// Set when this extra is a grant of limit resets, with its deadline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset: Option<ResetGrant>,
+}
+
+/// Resets an account holds apart from its windows' own resets: Codex's
+/// banked resets, Claude's reset grants. Each keeps its own deadline.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ResetGrant {
+    pub count: u64,
+    pub starts_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<DateTime<Utc>>,
+    /// The source said this grant never expires, as opposed to not saying.
+    #[serde(default)]
+    pub no_expiry: bool,
+    pub paused: bool,
+    pub usable_now: bool,
 }
 
 impl Extra {
@@ -118,6 +135,7 @@ impl Extra {
         Extra {
             label: label.into(),
             detail: detail.into(),
+            reset: None,
         }
     }
 }

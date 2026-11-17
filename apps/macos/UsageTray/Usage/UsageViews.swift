@@ -39,6 +39,10 @@ struct NotchUsageTab: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
             }
+            // A hovered reset badge's details, over every card.
+            .overlayPreferenceValue(UsageResetHoverKey.self) { hovered in
+                UsageResetHoverCard(hovered: hovered)
+            }
         }
     }
 }
@@ -218,6 +222,9 @@ private struct UsageAccountCard: View {
                     .foregroundStyle(.white.opacity(0.5))
             }
             Spacer(minLength: 4)
+            ForEach(UsageResetGroup.groups(account.resets, now: now)) { group in
+                UsageResetBadge(group: group, accent: account.provider.colour, now: now)
+            }
             if account.syncing {
                 ProgressView().controlSize(.mini)
             }
