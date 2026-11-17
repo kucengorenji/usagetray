@@ -36,7 +36,8 @@ struct NotchArtwork: View {
     }
 }
 
-/// Elapsed and remaining, with a bar that seeks on a drag or a click.
+/// Elapsed and remaining either side of a bar that seeks on a drag or a
+/// click.
 /// Redrawn twice a second while playing, and not at all while paused.
 struct NotchScrubber: View {
     let media: MediaModel
@@ -47,7 +48,8 @@ struct NotchScrubber: View {
         TimelineView(.periodic(from: .now, by: nowPlaying.isPlaying ? 0.5 : 3600)) { context in
             let progress = dragProgress ?? nowPlaying.progress(at: context.date) ?? 0
             let duration = nowPlaying.duration ?? 0
-            VStack(spacing: 3) {
+            HStack(spacing: 8) {
+                time(duration > 0 ? Self.format(progress * duration) : "")
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.18))
@@ -73,20 +75,20 @@ struct NotchScrubber: View {
                     )
                     .animation(Motion.snappy, value: dragProgress == nil)
                 }
-                .frame(height: 10)
+                .frame(height: 12)
                 .disabled(duration <= 0 || !media.canSeek)
-
-                if duration > 0 {
-                    HStack {
-                        Text(Self.format(progress * duration))
-                        Spacer()
-                        Text("-" + Self.format(max(0, duration - progress * duration)))
-                    }
-                    .font(.system(size: 10, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.45))
-                }
+                time(duration > 0 ? "-" + Self.format(max(0, duration - progress * duration)) : "")
             }
         }
+    }
+
+    /// Elapsed on the left of the bar, remaining on the right, the way the
+    /// reference player and Alcove's lay them out: one line, not two.
+    private func time(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(.system(size: 10, weight: .medium).monospacedDigit())
+            .foregroundStyle(.white.opacity(0.45))
+            .frame(width: 38, alignment: text.hasPrefix("-") ? .leading : .trailing)
     }
 
     static func format(_ seconds: TimeInterval) -> String {
@@ -131,7 +133,9 @@ private struct NotchPressStyle: ButtonStyle {
 }
 
 /// Bars that move while something plays. Not the audio itself — that would
-/// need a capture permission — but a sign of life in the cover's colour.
+/// need a capture permission — but a sign of life in the cover's colours:
+/// four 2 pt bars bouncing between a quarter and full height on unequal
+/// periods, flat while paused (Alcove's, `design.md` §13.1).
 ///
 /// Core Animation layers, not a SwiftUI animation: a repeating SwiftUI
 /// animation re-evaluates the view every frame in the app's own process
@@ -149,28 +153,26 @@ struct NotchVisualizer: NSViewRepresentable {
     }
 
     final class VisualizerView: NSView {
-        private struct Bar {
-            let low: CGFloat
-            let high: CGFloat
-            let period: CFTimeInterval
-        }
-
-        private static let bars = [
-            Bar(low: 0.3, high: 0.9, period: 0.42), Bar(low: 0.5, high: 1.0, period: 0.31),
-            Bar(low: 0.25, high: 0.75, period: 0.5), Bar(low: 0.4, high: 0.95, period: 0.37)
-        ]
-        private static let barWidth: CGFloat = 2.5
-        private static let spacing: CGFloat = 2
+        /// One full rise and fall, per bar.
+        private static let periods: [CFTimeInterval] = [0.95, 1.46, 0.82, 1.24]
+        private static let barWidth: CGFloat = 2
+        private static let spacing: CGFloat = 1.5
         private static let height: CGFloat = 12
-        private var barLayers: [CALayer] = []
+        /// 3 pt of 12 at the bottom of a bounce; 2 pt flat while paused.
+        private static let low: CGFloat = 0.25
+        private static let paused: CGFloat = 2.0 / 12.0
+        private var barLayers: [CAGradientLayer] = []
         private var isAnimating = false
 
         override init(frame frameRect: NSRect) {
             super.init(frame: frameRect)
             wantsLayer = true
-            for _ in Self.bars {
-                let bar = CALayer()
-                bar.cornerRadius = Self.barWidth / 2
+            for _ in Self.periods {
+                let bar = CAGradientLayer()
+                bar.cornerRadius = 1
+                bar.startPoint = CGPoint(x: 0.5, y: 1)
+                bar.endPoint = CGPoint(x: 0.5, y: 0)
+                bar.transform = CATransform3DMakeScale(1, Self.paused, 1)
                 layer?.addSublayer(bar)
                 barLayers.append(bar)
             }
@@ -183,7 +185,7 @@ struct NotchVisualizer: NSViewRepresentable {
         }
 
         override var intrinsicContentSize: NSSize {
-            let count = CGFloat(Self.bars.count)
+            let count = CGFloat(Self.periods.count)
             return NSSize(width: count * Self.barWidth + (count - 1) * Self.spacing, height: Self.height)
         }
 
@@ -198,30 +200,30 @@ struct NotchVisualizer: NSViewRepresentable {
             }
         }
 
+        /// The cover's colour at the foot of each bar, lightening toward its
+        /// top: the two ends of a gradient, as Alcove fills its bars with
+        /// two colours of the cover.
         func update(isPlaying: Bool, colour: NSColor) {
+            let top = colour.blended(withFraction: 0.45, of: .white) ?? colour
             for bar in barLayers {
-                bar.backgroundColor = colour.cgColor
+                bar.colors = [colour.cgColor, top.cgColor]
             }
             guard isPlaying != isAnimating else { return }
             isAnimating = isPlaying
-            for (bar, spec) in zip(barLayers, Self.bars) {
+            for (bar, period) in zip(barLayers, Self.periods) {
                 bar.removeAllAnimations()
                 if isPlaying {
+                    bar.transform = CATransform3DIdentity
                     let pulse = CABasicAnimation(keyPath: "transform.scale.y")
-                    pulse.fromValue = spec.low
-                    pulse.toValue = spec.high
-                    pulse.duration = spec.period
+                    pulse.fromValue = Self.low
+                    pulse.toValue = 1
+                    pulse.duration = period / 2
                     pulse.autoreverses = true
                     pulse.repeatCount = .infinity
                     pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                     bar.add(pulse, forKey: "pulse")
                 } else {
-                    bar.transform = CATransform3DMakeScale(1, 0.2, 1)
-                }
-            }
-            if isPlaying {
-                for bar in barLayers {
-                    bar.transform = CATransform3DIdentity
+                    bar.transform = CATransform3DMakeScale(1, Self.paused, 1)
                 }
             }
         }

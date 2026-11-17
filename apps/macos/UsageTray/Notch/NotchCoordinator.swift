@@ -15,6 +15,7 @@ final class NotchCoordinator {
     private var trayCount: AnyCancellable?
     private var isRunning = false
     private var isLocked = false
+    private var visibilityTimer: Timer?
     private var visibilityObservers: [(NotificationCenter, NSObjectProtocol)] = []
 
     init(tray: TrayModel, media: MediaModel, usage: UsageModel) {
@@ -64,6 +65,8 @@ final class NotchCoordinator {
             center.removeObserver(observer)
         }
         visibilityObservers.removeAll()
+        visibilityTimer?.invalidate()
+        visibilityTimer = nil
         media.onLiveChange = nil
         media.stop()
         teardownControllers()
@@ -96,13 +99,52 @@ final class NotchCoordinator {
     /// closed notch shows.
     func usageChanged() {
         guard isRunning else { return }
+        for controller in controllers {
+            controller.syncPanelFrame()
+        }
+        activityChanged()
+    }
+
+    /// Opening the notch is seeing its usage warning: the closed notch goes
+    /// back to what else it has (media, the Tray) or to plain, until a new
+    /// warning comes up.
+    private func notchOpened() {
+        guard usage.unseenWarning != nil else { return }
+        usage.markWarningSeen()
         activityChanged()
     }
 
     private func activityChanged() {
         let active = NotchModel.activity(tray: tray, media: media, usage: usage) != nil
+        if active, !wasActive { measureMenuBarIcons() }
+        wasActive = active
         for controller in controllers {
             controller.activityChanged(active)
+        }
+    }
+
+    /// Whether the closed notch showed something last time it was asked.
+    private var wasActive = false
+    /// A measurement of the menu bar's icons is under way.
+    private var isMeasuringIcons = false
+
+    /// Each time the wings come out, where the menu bar's icons are now —
+    /// they come and go with the apps that own them — so the wings stop
+    /// short of them. Takes a moment, off the main actor; until it's back
+    /// the wings keep the width they had.
+    private func measureMenuBarIcons() {
+        guard !isMeasuringIcons else { return }
+        isMeasuringIcons = true
+        let screens = NSScreen.screens.map(\.frame)
+        Task { [weak self] in
+            let distances = await Task.detached(priority: .utility) {
+                MenuBarIcons.distancesFromRightEdge(screens: screens)
+            }.value
+            guard let self else { return }
+            isMeasuringIcons = false
+            for controller in controllers {
+                controller.fitActivityWings(iconDistances: distances)
+            }
         }
     }
 
@@ -145,17 +187,21 @@ final class NotchCoordinator {
         let placements = NotchGeometry.placements(for: screens, mode: NotchPreferences.displayMode)
         let behaviour = NotchPreferences.behaviour
         controllers = placements.map { placement in
-            NotchWindowController(model: NotchModel(placement: placement, tray: tray, media: media, usage: usage, behaviour: behaviour))
+            let controller = NotchWindowController(model: NotchModel(placement: placement, tray: tray, media: media, usage: usage, behaviour: behaviour))
+            controller.onOpen = { [weak self] in self?.notchOpened() }
+            return controller
         }
         Log.app.info("Notch on \(placements.count, privacy: .public) display(s).")
         updateVisibility()
+        AppDelegate.shared?.applyMenuBarIconVisibility()
+        // New notches, maybe on new displays: where are the icons now.
+        measureMenuBarIcons()
     }
 
     // MARK: - Visibility
 
-    /// Fullscreen is checked when the Space or the front app changes — and
-    /// again once the fullscreen animation has had time to finish, since
-    /// the window only fills the display at the end of it.
+    /// Workspace events check immediately, then again after the transition.
+    /// A coalesced window check also catches same-app fullscreen changes.
     private func observeVisibility() {
         let workspace = NSWorkspace.shared.notificationCenter
         let distributed = DistributedNotificationCenter.default()
@@ -169,32 +215,47 @@ final class NotchCoordinator {
                 self?.updateVisibility()
             }
         }
-        let observations: [(NotificationCenter, Notification.Name, @MainActor () -> Void)] = [
-            (workspace, NSWorkspace.activeSpaceDidChangeNotification, recheck),
-            (workspace, NSWorkspace.didActivateApplicationNotification, recheck),
-            (distributed, Notification.Name("com.apple.screenIsLocked"), lock(true)),
-            (distributed, Notification.Name("com.apple.screenIsUnlocked"), lock(false)),
-            (distributed, Notification.Name("com.apple.screensaver.didstart"), lock(true)),
-            (distributed, Notification.Name("com.apple.screensaver.didstop"), lock(false))
-        ]
-        visibilityObservers = observations.map { center, name, handler in
-            (center, center.addObserver(forName: name, object: nil, queue: .main) { _ in
+        func observe(_ center: NotificationCenter, _ name: Notification.Name, _ handler: @escaping @MainActor () -> Void) {
+            let observer = center.addObserver(forName: name, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated { handler() }
-            })
+            }
+            visibilityObservers.append((center, observer))
         }
+        observe(workspace, NSWorkspace.activeSpaceDidChangeNotification, recheck)
+        observe(workspace, NSWorkspace.didActivateApplicationNotification, recheck)
+        observe(distributed, Notification.Name("com.apple.screenIsLocked"), lock(true))
+        observe(distributed, Notification.Name("com.apple.screenIsUnlocked"), lock(false))
+        observe(distributed, Notification.Name("com.apple.screensaver.didstart"), lock(true))
+        observe(distributed, Notification.Name("com.apple.screensaver.didstop"), lock(false))
     }
 
     func updateVisibility() {
         let hides = NotchPreferences.hidesInFullscreen
-        let windows = hides ? NotchVisibility.onScreenWindows() : []
-        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        if hides, !isLocked, isRunning, !Self.isUnderTest {
+            startVisibilityPolling()
+        } else {
+            visibilityTimer?.invalidate()
+            visibilityTimer = nil
+        }
+        let windows = hides && !isLocked ? NotchVisibility.onScreenWindows() : []
         let ownPID = ProcessInfo.processInfo.processIdentifier
         for controller in controllers {
-            let bounds = NotchVisibility.displayBounds(of: controller.model.placement.screenFrame, primaryHeight: primaryHeight)
+            let bounds = CGDisplayBounds(controller.model.placement.displayID)
             let fullscreen = hides && NotchVisibility.isFullscreen(windows: windows, displayBounds: bounds, ownPID: ownPID)
             let visible = NotchVisibility.isVisible(hidesInFullscreen: hides, isFullscreen: fullscreen, isLocked: isLocked)
-            controller.setHidden(!visible)
+            controller.setHidden(!visible, animated: !isLocked)
         }
+    }
+
+    /// VLC can resize into fullscreen without a Space or activation event.
+    private func startVisibilityPolling() {
+        guard visibilityTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateVisibility() }
+        }
+        timer.tolerance = 0.15
+        RunLoop.main.add(timer, forMode: .common)
+        visibilityTimer = timer
     }
 
     private func teardownControllers() {
@@ -213,16 +274,16 @@ final class NotchCoordinator {
         let moved: NSEvent.EventTypeMask = [.mouseMoved]
         let downs: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
 
-        let onMove: (NSEvent) -> Void = { [weak self] _ in
+        let onMove: (NSEvent) -> Void = { [weak self] event in
             let location = NSEvent.mouseLocation
             for controller in self?.controllers ?? [] {
-                controller.updatePointer(at: location)
+                controller.updatePointer(at: location, delta: NSPoint(x: event.deltaX, y: event.deltaY))
             }
         }
-        let onDown: (NSEvent) -> Void = { [weak self] _ in
+        let onDown: (NSEvent) -> Void = { [weak self] event in
             let location = NSEvent.mouseLocation
             for controller in self?.controllers ?? [] {
-                controller.mouseDown(at: location)
+                controller.mouseDown(at: location, isLeft: event.type == .leftMouseDown)
             }
         }
 
@@ -233,15 +294,23 @@ final class NotchCoordinator {
                 return event
             },
             NSEvent.addGlobalMonitorForEvents(matching: downs, handler: onDown),
-            NSEvent.addLocalMonitorForEvents(matching: downs) { event in
-                onDown(event)
+            NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
+                self?.controllers.forEach { $0.mouseUp(at: NSEvent.mouseLocation) }
+            },
+            NSEvent.addLocalMonitorForEvents(matching: downs.union(.leftMouseUp)) { [weak self] event in
+                if event.type == .leftMouseUp {
+                    self?.controllers.forEach { $0.mouseUp(at: NSEvent.mouseLocation) }
+                } else {
+                    onDown(event)
+                }
                 return event
             },
             NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                var used = false
                 for controller in self?.controllers ?? [] {
-                    controller.scrolled(event)
+                    used = controller.scrolled(event) || used
                 }
-                return event
+                return used ? nil : event
             },
             NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard event.keyCode == 53, let self else { return event } // Esc

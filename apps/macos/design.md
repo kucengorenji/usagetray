@@ -740,7 +740,7 @@ A window ignores the mouse entirely or not at all. The closed notch has to
 take hover, clicks and drags from other apps while letting the menu bar
 beside it work, and the open notch has to let clicks beside its shape
 through. So a small sensor window covers exactly the closed notch (opaque
-hardware, or our own pill), and the panel that draws the shape ignores the
+hardware, or our own simulated one), and the panel that draws the shape ignores the
 mouse until the notch opens — and then only outside the shape, toggled by
 mouse-moved monitors, which need no permission.
 
@@ -796,3 +796,110 @@ press toggled YouTube Music and left the YouTube tab alone. Seeking stays
 MediaRemote-only, so the scrubber is read-only while YouTube Music is
 controlled through its buttons. `MediaPriority` holds the rule and its
 tests.
+
+### 12.5 The queue is read with JavaScript, after all
+
+The Music tab can show YouTube Music's queue ("Up next") under the player,
+behind a toggle, off until asked for. Accessibility can't read it: the page
+builds the queue into its accessibility tree only while the full player page
+is open, and under the mini player there is no queue in the tree at all
+(measured: about 3,500 nodes, none of them a queue item). The page always
+has it in its DOM, so `YouTubeMusicQueue` runs a line of JavaScript in the
+web app's window over Apple Events, through `osascript` so it can run off
+the main thread. This brings back the browser's "Allow JavaScript from Apple
+Events" switch that §12.4 got rid of for the controls — but only for this
+one feature, chosen by the user, and the list says how to turn it on when
+it's off. Playing a song from the list clicks it on the page. The list is
+read again every 3 seconds while it is shown and at once when the song
+changes; the panel's window keeps room for it, so showing it is only the
+shape growing.
+
+## 13. Alcove as the style reference
+
+[Alcove](https://tryalcove.com/) is the reference for how the notch *moves and feels*; `docs/merge-plan.md` ("UI direction") still decides what is in it.
+Nothing of Alcove's name, branding or assets is used.
+Its site has no screenshots, but its hero is a working web replica of the notch, and that code carries the real numbers.
+They were read from it in November 2026 (site v1.7), together with the public changelog.
+
+### 13.1 What Alcove does, measured
+
+- **Closed:** 112×40 pt at the replica's scale, every corner a squircle (continuous curve, smoothing 0.65) of radius 12, so the bottom radius is 0.3 of the height.
+  The top is flat and flush with the screen edge.
+- **Hover:** the whole notch scales to 1.075 from its top edge on a bouncy spring (stiffness 250, damping 14: response ≈ 0.40 s, damping fraction ≈ 0.44), the radius goes 12 → 13, and a soft shadow appears (y 2, blur 16, 25%).
+  Leaving uses a calmer spring (200 / 20, fraction ≈ 0.71).
+- **Press:** the notch squashes to 0.94 (160 / 18, fraction ≈ 0.71) and springs back on release.
+- **Live activity:** the closed notch widens 112 → 186 pt, about one notch-height of wing on each side (150 / 20, fraction ≈ 0.82); it shrinks back on a springier 175 / 17.5 (fraction ≈ 0.66).
+  Wing content enters from opacity 0, blur 10 and `scaleX` 0 over 0.3 s, and leaves to blur and `scaleX` 0.25 over 0.25 s.
+- **Music, closed:** a 22 pt cover with 6 pt corners on the left, 9 pt from the edge; while paused it shrinks to 0.85 and fades to 60%.
+  On the right, four 2 pt bars 1.5 pt apart, bouncing between 3 and 12 pt on unequal periods (0.95, 1.46, 0.82, 1.24 s), filled with a vertical gradient between two colours of the cover; paused, they flatten to 2 pt.
+  Hovering the bars blurs them and shows play/pause in their place; a click toggles playback.
+- **QuickPeek:** hovering a live activity drops the notch from 40 to 72 pt (top radius 13, bottom 19; spring 250 / 21, fraction ≈ 0.66) and fades in one line under the wings: a note glyph, the title, `∙`, the artist, in 12 pt semibold at 85% grey, scrolling at 30 pt/s with faded edges.
+  It enters from blur 10 and `scaleX` 0.75, 50 ms after the shape starts moving.
+- **Elsewhere:** content arriving scales from 0.8, rises from a third of its height and un-blurs (150 / 14); the changelog adds a "simulated notch" for displays without one (alongside a pill), with reduced width, and later lowered the shadow's opacity.
+
+### 13.2 Where UsageTray differed
+
+1. **Corners.** `NotchShape` drew its bottom corners as quadratic curves, which are neither circular nor continuous; Alcove's are squircles.
+2. **One spring for everything.** Open, close, peek and live activities all used `Motion.notch` (0.38 / 0.82); Alcove uses a bouncy spring for hover, a near-critical one for growing and a springier one for shrinking.
+3. **Peek.** Ours grew 36×8 pt and showed nothing new; Alcove's hover is a small bouncy scale with a shadow, and hovering a live activity is a QuickPeek that says what the activity is.
+4. **No press feedback** on the closed notch.
+5. **Live activity transitions** were plain fades; Alcove blurs and squeezes content in and out.
+6. **Music wings.** Our cover filled the height minus 10 pt and never showed pause; the bars were 2.5 pt wide, a solid accent, and couldn't be used as a play/pause button.
+7. **Open content** switched tabs with opacity and a 0.96 scale; Alcove un-blurs content as it arrives.
+8. **Player.** Elapsed and remaining time sat under the scrubber; the reference player puts them either side of it, on one line, under the title.
+9. **Shadow** under the open notch was 50% black; Alcove's is lighter.
+10. **Displays without a notch** got a 180 pt pill with fully round ends, and the default display mode didn't show a notch on the external display you work on while the built-in one was open but not main.
+
+### 13.3 What changed, and what didn't
+
+Items 1–9 were adopted; each is its own commit on `feat/alcove-polish`, and the springs live in `NotchMotion.swift`, as `Motion` extensions.
+Two numbers differ on purpose.
+The press spring is quicker than Alcove's (0.3 s instead of about 0.5 s), because the notch opens on release and the squash has to land within a quick click.
+The QuickPeek line is 24 pt rather than Alcove's 32 pt on a 40 pt notch: it holds one line and nothing else.
+A press now opens on release rather than on the way down, which is what lets it squash first; the rule is `NotchState`'s (`pressed`, `released(inside:)`), and a press released off the notch does nothing.
+The simulated notch (item 10) follows the hardware rather than Alcove's pill: same proportions as the built-in notch, flat top, the hardware's bottom radius (§13.4).
+Later the springs were calmed down from Alcove's numbers: on a panel as big as the open notch, the hover's bounce (fraction 0.44) and the springier shrink (0.66) read as wobble, so every size change now damps at 0.68 or more (hover) and 0.85 or more (everything else).
+The blur on content arriving was dropped too: blurring a whole tab every frame dropped frames while the shape grew, so content fades and scales in, and a tab switch slides the way the tabs went.
+Not adopted: Alcove's lock screen widgets, HUDs, notifications and notch outlines are features, not style, and UsageTray has no counterpart for them.
+The Liquid Glass / Classic choice stays; Alcove's own glass option is close to our Liquid Glass.
+
+### 13.4 The simulated notch
+
+A display without a notch gets one drawn the way the hardware is: as tall as that display's menu bar, as wide as the built-in notch is for its height (measured from the built-in display when one is attached, otherwise 185 : 32, a 14" MacBook Pro's), with the hardware's bottom corner radius scaled to the height.
+It is black and flush with the top edge, so the only thing telling it apart from a real one is that a screenshot shows it.
+It is the same `NotchPlacement` as a hardware notch with `isHardware == false`: peek, open, drops and live activities go through exactly the same code.
+The default display mode shows the notch on every display with one *and* on the main display (the one with the menu bar), so a Mac docked to an external display, lid open or closed, has a notch where the work is.
+
+### 13.5 Deliberate edge push before clicking
+
+Pointer activation now requires upward travel into the top edge, then a separate click while the notch is peeking.
+Ordinary hover and sideways menu-bar travel leave it closed, preventing accidental activation.
+`NotchEdgePush` accumulates upward travel within the target and arms only at the edge, so a slow approach works without requiring mouse events after the pointer is clamped.
+The existing peek scale and shadow provide spring feedback, using `Motion.notchHover` with a 0.25 s response and 0.78 damping fraction; Reduce Motion keeps the state change without movement.
+A click squashes the ready notch and opens it on release.
+The hit region includes the exact top coordinate: `CGRect.contains` excludes `maxY`, which previously made that position fail the window controller's hit test.
+Global mouse-up joins the existing local monitor so a click delivered to the system menu bar still completes an armed press.
+Unarmed clicks remain inert; accessibility, links, gestures and file drops keep their explicit entry points.
+
+### 13.6 Home reset badges and compact music controls
+
+Each Home ring reads reset grants from its own account key, with one compact count across the still-standing grants.
+Hovering the count shows each reset kind, status and deadline through the same detail view as Usage.
+The hover overlay lives outside the open content's mask so Home's short height does not cut the details off.
+YouTube Music adds a 44 pt control row under the rings, with previous, play/pause and next; pausing keeps the row available for resuming.
+Other media keeps its full controls in Music.
+The notch's AppKit backdrop now stays at the panel's fixed size, while a mask follows its shape, avoiding asynchronous glass resizing during open and close.
+Opening uses a 0.3 s spring response at 0.9 damping, closing uses 0.25 s at critical damping, and content fades out before the shell finishes closing.
+Shift-scroll tab navigation reverses the previous mapping; sideways trackpad swipes retain their direction.
+
+### 13.7 Fullscreen changes, pinned displays and quiet badges
+
+A Home reset badge appears only when the account has an unspent, unexpired reset grant.
+No reset data or a zero active count leaves that corner empty; a short-window or weekly quota warning gets its own sign at the ring's top right.
+The fullscreen policy stays per display: VLC fullscreen on the external monitor hides that monitor's notch while the Mac's remains available.
+Workspace notifications are supplemented by a coalesced half-second window check while fullscreen hiding is enabled and the session is unlocked, because a player can resize without activating another app or changing Space.
+Detection uses the display's Quartz bounds directly, and accepts regular applications' normal/floating windows while excluding Dock and other system panels.
+Mac built-in and first external display modes stay attached to that display role when the menu bar moves; if the selected role is unavailable, the menu bar icon stays available for Settings.
+The outgoing tab and header keep their selected tab during removal, avoiding a layout jump to Home before the close fade finishes.
+The shell opens and closes with critically damped springs; hiding a display's notch fades its panel while removing its input sensor immediately, with stale completions unable to hide a newer reveal.
+Screen lock still removes the windows immediately.

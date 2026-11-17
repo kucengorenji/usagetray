@@ -1,8 +1,10 @@
 # Dropsini
 
 A native macOS app that puts the notch to work, in the spirit of [NotchNook](https://getnotchnook.com/).
-Hover the notch and it peeks; click and it opens into a black panel that grows out of the hardware, with a **Tray** for files and a **Home** tab showing what's playing.
-On a Mac or display without a notch, a small black pill at the top of the screen stands in for it.
+Push the pointer upward against the notch at the screen edge to make it spring out, then click to open Home.
+Ordinary hover and unarmed clicks leave it closed.
+The current product checklist and cross-device usage workflow are in the [workspace README](../../README.md#product-checklist).
+On a Mac or display without a notch, a notch is drawn at the top of the screen, shaped like the MacBook's, and works the same.
 
 It began as a [Dropover](https://dropoverapp.com/) clone, and that is still in here: a floating shelf you summon by shaking the cursor mid-drag (or with a hotkey), drop things on, and drag back out anywhere.
 
@@ -136,15 +138,15 @@ Neither the **hotkey** (⌥Space by default, rebindable in Settings) nor the **m
 
 | Action | How |
 |---|---|
-| Peek | Hover the notch. It widens a little |
-| Open | Click it, or swipe two fingers down over it. Settings → Notch can make hovering open it fully |
+| Peek | Push the pointer upward into the top edge over the notch; it springs out and shows its live activity details |
+| Open | After the spring feedback, click and release; the exact top edge is clickable. A two-finger downward swipe also opens it |
 | Close | Click anywhere outside it, press **Esc**, swipe two fingers up over its top band, or move away from it |
 | Keep files | Drag anything to the notch. It opens straight to the **Tray**; drop there, or on the closed notch itself. The Tray keeps items until you remove them, across restarts |
 | Use what's in the Tray | **Space** previews, **← →** step through, **⌘A ⌘C ⌘V ⌘⌫** as on a shelf. Every shelf item action is here: drag out, right-click for Rename / Move to Folder / Share / Convert / Resize / Markup / OCR / Move to a New Shelf, hover ✕ to remove, 🗑 in the header to clear |
 | AirDrop | Drop files on the **AirDrop** zone at the end of the Tray. They go to AirDrop and stay out of the Tray |
-| Media | **Home** shows what any app is playing: cover (click it to open the app), title, artist, a scrubber you can click or drag to seek, previous / play-pause / next. Swipe two fingers left or right over it to skip |
+| Media | **Music** has the full player and queue; **Home** adds compact previous / play-pause / next controls while YouTube Music is active, including while paused |
 | YouTube Music first | While the YouTube Music app (installed from Chrome) is open, the notch shows its track, playing or paused, and play/pause/next/previous go to YouTube Music, even when a YouTube video played more recently. Without it, the notch follows whatever the system is playing, as before. The player says where it plays: **YouTube Music**, **YouTube** or the app's name. The buttons are pressed through the Accessibility permission shake already uses. Off: Settings → Notch → Prefer YouTube Music |
-| At a glance | While something plays, the closed notch shows the cover on the left and bars in its colour on the right. Otherwise, if the Tray has items, it shows how many |
+| At a glance | While something plays, the closed notch shows the cover on the left (smaller and dimmed while paused) and bars in its colours on the right; push the notch to peek, then click the bars to play or pause. Otherwise, if the Tray has items, it shows how many |
 | Menu | Right-click the notch: Open Notch, Show Shelf, Settings…, Quit |
 
 The notch hides itself while an app is fullscreen on that display, and on the lock screen.
@@ -175,7 +177,7 @@ The shelf has two states. It opens **collapsed** — a small square card with a 
 | Tell pinned shelves apart | Pinning gives a shelf a colour no other shelf is using — its grab handle and its border carry it. Pick a different one from ⌄ → This Shelf → Colour |
 | Pin a shelf | ⌄ → Pin Shelf — keeps it open and excludes it from the next shake, which opens a *new* shelf instead (this is how multiple shelves exist at once) |
 | Close a shelf | ✕ (also unpins it) |
-| Quit / Settings / manual toggle | Menu bar icon (left-click toggles the default shelf, right-click for the menu) |
+| Quit / Settings / manual toggle | Right-click the notch, or the notch's gear; with the menu bar icon switched on, it too (left-click toggles the default shelf, right-click for the menu) |
 
 Settings (right-click the notch, or the menu bar icon → Settings…) has six tabs: **General** (Launch at Login, Liquid Glass or classic, the hotkey, where items are staged), **Notch** (on/off, which displays, how it opens, gestures, haptics, hide in fullscreen, media, the menu bar icon), **Shelves** (hold-a-key, the menu bar and notch targets, where shelves appear and drops go, copy vs move), **Shake** (on/off, sensitivity, permissions, diagnostics), **Automation** (watched folders, custom actions) and **Excluded Apps**.
 
@@ -184,14 +186,14 @@ Dropsini is in English and Indonesian. It follows the system language, or pick o
 ## What's new in 6.0
 
 **Dropsini lives in the notch now.**
-The notch opens into a Tray for files and a Home tab with a full media player, and shows the cover and a visualizer while closed.
+The notch opens into a Home tab of usage rings, a Music tab with a full media player, Usage and a Tray for files, and shows the cover and a visualizer while closed.
 See [Using it → The notch](#the-notch).
 
 - **Tray**: a permanent place for files, with every shelf action and an AirDrop zone.
 - **Now Playing** from any app (Music, Spotify, a browser, a web app), through MediaRemote. Since macOS 15.4 only Apple-entitled binaries can read it, so it goes through `/usr/bin/perl` and the bundled, built-from-source [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) (BSD 3-Clause).
-- **Every display**: a virtual notch where there is no real one. Settings → Notch picks notched displays, the main display, or all of them.
+- **Every display**: a simulated notch, shaped like the MacBook's, where there is no real one. By default the notch is on every display with one and on the main display, so it follows you to an external monitor. Settings → Notch → Show On also offers the main display only, or every display.
 - **Gestures and haptics**: swipe down to open, up to close, left and right to skip.
-- **Out of the way**: hidden for fullscreen apps and the lock screen. The menu bar icon can be hidden too.
+- **Out of the way**: hidden for fullscreen apps and the lock screen. The menu bar icon is off by default (the notch's gear and right-click menu reach Settings and Quit); Settings → Notch turns it on.
 - Under the hood: macOS 14+, Swift 6 with main-actor default isolation.
 
 The roadmap and every decision behind it are in [`docs/roadmap/`](docs/roadmap/v1-notch.md).
@@ -200,7 +202,7 @@ The roadmap and every decision behind it are in [`docs/roadmap/`](docs/roadmap/v
 
 | NotchNook | Dropsini 6.0 |
 |---|---|
-| Notch that expands on hover / click | ✅ peek on hover, open on click (or hover, in Settings) |
+| Notch that expands on hover / click | ✅ deliberate edge push to peek, then click to open |
 | File tray | ✅ the Tray, plus every shelf action |
 | AirDrop drop zone | ✅ |
 | Now Playing with controls and artwork | ✅ any app, with seek and accent colour from the cover |

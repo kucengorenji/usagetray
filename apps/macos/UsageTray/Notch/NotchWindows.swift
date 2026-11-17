@@ -2,96 +2,6 @@ import AppKit
 import Quartz
 import SwiftUI
 
-/// The closed notch's input: a window exactly over the notch that takes
-/// hover, clicks and drags while the panel above it lets everything through.
-///
-/// Sized to the notch and nothing more — the same reasoning as the old
-/// drop-to-notch target. On a notched Mac that area is opaque hardware where
-/// a click can't land anyway, so covering it costs the menu bar nothing; on
-/// a display without a notch it is the virtual pill, which is ours.
-final class NotchSensorView: NSView {
-    var onHover: ((Bool) -> Void)?
-    var onClick: (() -> Void)?
-    var onRightClick: ((NSEvent) -> Void)?
-    var onDragInside: ((Bool) -> Void)?
-    var onDrop: ((NSPasteboard) -> Void)?
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        registerForDraggedTypes(DropTargetView.acceptedTypes)
-        setAccessibilityElement(true)
-        setAccessibilityRole(.button)
-        setAccessibilityLabel(String(localized: "Open Notch"))
-    }
-
-    override func accessibilityPerformPress() -> Bool {
-        onClick?()
-        return true
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("NotchSensorView is created in code only")
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        for area in trackingAreas {
-            removeTrackingArea(area)
-        }
-        addTrackingArea(NSTrackingArea(
-            rect: .zero,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self
-        ))
-    }
-
-    /// Another app is in front; the first click still has to count.
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
-        true
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        onHover?(true)
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        onHover?(false)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        onClick?()
-    }
-
-    override func rightMouseDown(with event: NSEvent) {
-        onRightClick?(event)
-    }
-
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        onDragInside?(true)
-        return .copy
-    }
-
-    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        .copy
-    }
-
-    override func draggingExited(_ sender: NSDraggingInfo?) {
-        onDragInside?(false)
-    }
-
-    override func draggingEnded(_ sender: NSDraggingInfo) {
-        onDragInside?(false)
-    }
-
-    /// Claims the drop synchronously: promised files can only be received
-    /// from inside this call.
-    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        onDrop?(sender.draggingPasteboard)
-        return true
-    }
-}
-
 /// The notch's own window. A panel so it can take the keyboard (Esc, renaming
 /// an item) without activating the app and pulling focus from whatever the
 /// user is working in.
@@ -126,21 +36,9 @@ final class NotchPanel: NSPanel, QLPreviewPanelDataSource, QLPreviewPanelDelegat
 
         switch (event.keyCode, command) {
         case (space, false):
-            guard !tray.quickLookURLs.isEmpty else { return }
-            if Self.isPreviewing {
-                QLPreviewPanel.shared().orderOut(nil)
-            } else {
-                QLPreviewPanel.shared().makeKeyAndOrderFront(nil)
-            }
+            toggleQuickLook(tray)
         case (left, false), (right, false):
-            let offset = event.keyCode == right ? 1 : -1
-            if Self.isPreviewing, let panel = QLPreviewPanel.shared() {
-                let index = QuickLookNavigation.index(from: panel.currentPreviewItemIndex, offset: offset, count: tray.quickLookURLs.count)
-                panel.currentPreviewItemIndex = index
-                tray.selectPreviewItem(at: index)
-            } else {
-                tray.moveSelection(by: offset)
-            }
+            step(tray, by: event.keyCode == right ? 1 : -1)
         case (delete, true):
             tray.clearContents()
         default:
@@ -150,6 +48,27 @@ final class NotchPanel: NSPanel, QLPreviewPanelDataSource, QLPreviewPanelDelegat
             case "a": tray.selectAll()
             default: super.keyDown(with: event)
             }
+        }
+    }
+
+    /// Space shows or hides the preview of what is selected.
+    private func toggleQuickLook(_ tray: TrayModel) {
+        guard !tray.quickLookURLs.isEmpty else { return }
+        if Self.isPreviewing {
+            QLPreviewPanel.shared().orderOut(nil)
+        } else {
+            QLPreviewPanel.shared().makeKeyAndOrderFront(nil)
+        }
+    }
+
+    /// ← → move through the preview while it is up, the selection otherwise.
+    private func step(_ tray: TrayModel, by offset: Int) {
+        if Self.isPreviewing, let panel = QLPreviewPanel.shared() {
+            let index = QuickLookNavigation.index(from: panel.currentPreviewItemIndex, offset: offset, count: tray.quickLookURLs.count)
+            panel.currentPreviewItemIndex = index
+            tray.selectPreviewItem(at: index)
+        } else {
+            tray.moveSelection(by: offset)
         }
     }
 
@@ -197,9 +116,10 @@ final class NotchWindowController {
     private let hostingView: DragReportingHostingView<NotchRootView>
     /// The last place a drag from outside was seen over the panel.
     private var lastDragPoint: CGPoint?
-    private var swipe = NotchSwipeTracker()
-    /// Left and right over the player, for skipping tracks.
-    private var skipSwipe = NotchSwipeTracker()
+    private var edgePush = NotchEdgePush()
+    private lazy var scrollRouter = NotchScrollRouter(model: model, panel: panel, sensorWindow: sensorWindow)
+    /// Called when this notch opens fully.
+    var onOpen: (() -> Void)?
 
     init(model: NotchModel) {
         self.model = model
@@ -260,21 +180,45 @@ final class NotchWindowController {
     // MARK: - Visibility
 
     private(set) var isHidden = false
+    private var visibilityTransition = UUID()
 
     /// Off screen while a fullscreen app owns the display, or the Mac is
     /// locked. An open notch closes first, so it comes back closed.
-    func setHidden(_ hidden: Bool) {
+    func setHidden(_ hidden: Bool, animated: Bool = true) {
         guard hidden != isHidden else { return }
         isHidden = hidden
+        let transition = UUID()
+        visibilityTransition = transition
+        let duration: TimeInterval = animated && !Motion.isReduced ? 0.18 : 0
         if hidden {
+            edgePush.reset()
             if model.phase != .closed {
                 model.send(.clickedOutside)
             }
             sensorWindow.orderOut(nil)
-            panel.orderOut(nil)
+            panel.ignoresMouseEvents = true
+            if duration == 0 {
+                panel.alphaValue = 0
+                panel.orderOut(nil)
+            } else {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = duration
+                    context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                    panel.animator().alphaValue = 0
+                } completionHandler: { [weak self] in
+                    guard let self, isHidden, visibilityTransition == transition else { return }
+                    panel.orderOut(nil)
+                }
+            }
         } else {
-            sensorWindow.orderFrontRegardless()
+            if !panel.isVisible { panel.alphaValue = 0 }
             panel.orderFrontRegardless()
+            sensorWindow.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = duration
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                panel.animator().alphaValue = 1
+            }
         }
     }
 
@@ -283,6 +227,8 @@ final class NotchWindowController {
     private func wireSensor(_ sensor: NotchSensorView) {
         sensor.onHover = { [weak self] inside in self?.model.pointer(.sensor, isInside: inside) }
         sensor.onClick = { [weak self] in self?.model.send(.clicked) }
+        sensor.onPress = { [weak self] in self?.model.send(.pressed) }
+        sensor.onRelease = { [weak self] inside in self?.model.send(.released(inside: inside)) }
         sensor.onRightClick = { [weak self] event in self?.showMenu(for: event, in: sensor) }
         sensor.onDragInside = { [weak self] inside in self?.model.drag(.sensor, isInside: inside) }
         sensor.onDrop = { [weak self] pasteboard in
@@ -338,8 +284,10 @@ final class NotchWindowController {
     // MARK: - Phases
 
     private func phaseChanged(from: NotchPhase, to: NotchPhase) {
+        if to == .open { onOpen?() }
         switch to {
         case .closed:
+            edgePush.reset()
             panel.ignoresMouseEvents = true
             model.pointer(.panel, isInside: false)
             model.tray.selectedIDs.removeAll()
@@ -362,6 +310,38 @@ final class NotchWindowController {
     func activityChanged(_ active: Bool) {
         model.send(.activityChanged(active))
         syncSensorFrame()
+    }
+
+    /// Narrows the wings so they don't cover the first menu bar icon right
+    /// of the notch — macOS puts the icons as close to the notch as they
+    /// fit, and a full menu bar has one right beside it — or, with no room
+    /// for a wing there at all, puts both wings left of the camera.
+    /// `iconDistances` are from `MenuBarIcons.distancesFromRightEdge`.
+    func fitActivityWings(iconDistances: [CGFloat]) {
+        let screen = model.placement.screenFrame
+        let wing = NotchGeometry.activityWing(
+            notchMaxX: model.placement.notchRect.maxX,
+            iconMinXs: iconDistances.map { screen.maxX - $0 },
+            flare: NotchModel.activityFlare,
+            minimum: NotchModel.minActivityWing,
+            maximum: NotchModel.maxActivityWing
+        )
+        let width = wing ?? NotchModel.maxActivityWing
+        let onLeft = wing == nil
+        guard width != model.activityWing || onLeft != model.wingsOnLeft else { return }
+        withAnimation(Motion.smooth) {
+            model.activityWing = width
+            model.wingsOnLeft = onLeft
+        }
+        syncSensorFrame()
+    }
+
+    /// The panel is as big as the largest tab, and Usage grows with the
+    /// accounts in it: keep the panel big enough, anchored to the top.
+    func syncPanelFrame() {
+        let frame = model.panelFrame
+        guard panel.frame != frame else { return }
+        panel.setFrame(frame, display: true)
     }
 
     private func syncSensorFrame() {
@@ -388,111 +368,47 @@ final class NotchWindowController {
 
     /// The open notch lets the pointer through outside its shape, so a click
     /// beside it reaches the menu bar or the app underneath.
-    func updatePointer(at location: NSPoint) {
-        guard model.phase != .closed else { return }
-        // Moving to a Quick Look preview of the Tray isn't leaving it.
-        let inside = model.contains(location) || NotchPanel.isPreviewing
-        panel.ignoresMouseEvents = !inside && !model.isDragInside
-        model.pointer(.panel, isInside: inside)
+    func updatePointer(at location: NSPoint, delta: NSPoint = .zero) {
+        guard !isHidden else { return }
+        let inside = model.pointerIsInside(location) || NotchPanel.isPreviewing
+        if model.phase == .closed {
+            model.pointer(.sensor, isInside: inside)
+            if edgePush.update(at: location, delta: delta, target: model.shapeFrame) {
+                model.send(.edgePushed)
+            }
+        } else {
+            panel.ignoresMouseEvents = !inside && !model.isDragInside
+            model.pointer(.panel, isInside: inside)
+        }
     }
 
-    func mouseDown(at location: NSPoint) {
-        guard model.phase != .closed else { return }
+    func mouseDown(at location: NSPoint, isLeft: Bool) {
+        guard !isHidden else { return }
         let inside = model.contains(location)
         if !inside, !NotchPanel.isPreviewing {
             model.send(.clickedOutside)
-        } else if model.phase == .peek {
-            // The peeking panel covers the sensor, so the click that opens
-            // it lands here.
-            model.send(.clicked)
+        } else if model.phase == .peek, isLeft, !model.isOverOwnControl(location) {
+            model.send(.pressed)
         }
     }
 
-    /// A two-finger swipe down over the closed notch opens it; up over the
-    /// open notch's top band closes it. Lower down, scrolling is the Tray's.
-    func scrolled(_ event: NSEvent) {
-        guard event.hasPreciseScrollingDeltas else { return }
-        skipIfSwipedSideways(event)
-        let location = NSEvent.mouseLocation
-        let overSensor = event.window === sensorWindow
-        let overHeader = event.window === panel
-            && location.y >= model.placement.screenFrame.maxY - model.headerHeight
-            && model.shapeFrame.contains(location)
-        guard overSensor || overHeader else { return }
-
-        if event.phase == .began {
-            swipe.begin()
-        }
-        let delta = NotchSwipeTracker.fingerDownDelta(
-            scrollingDeltaY: event.scrollingDeltaY,
-            isDirectionInverted: event.isDirectionInvertedFromDevice
-        )
-        switch swipe.add(fingerDownDelta: delta) {
-        case .down: model.send(.swipedDown)
-        case .up: model.send(.swipedUp)
-        case nil: break
-        }
+    /// Also receives global mouse-up: macOS may own the menu bar's topmost
+    /// pixel, even though the notch sensor owns the rest of the target.
+    func mouseUp(at location: NSPoint) {
+        guard !isHidden, model.state.isPressed else { return }
+        model.send(.released(inside: model.contains(location)))
     }
 
-    /// Two fingers left skips to the next track, right goes back (D18).
-    /// Only on the Home and Music tabs, over the open notch's body, and only
-    /// for a gesture that is mostly sideways.
-    private func skipIfSwipedSideways(_ event: NSEvent) {
-        guard model.behaviour.gesturesEnabled, model.phase == .open,
-              model.state.tab == .home || model.state.tab == .music,
-              model.media.nowPlaying != nil, event.window === panel,
-              model.shapeFrame.contains(NSEvent.mouseLocation)
-        else {
-            return
-        }
-        if event.phase == .began {
-            skipSwipe.begin()
-        }
-        guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return }
-        let rightward = NotchSwipeTracker.fingerDownDelta(
-            scrollingDeltaY: event.scrollingDeltaX,
-            isDirectionInverted: event.isDirectionInvertedFromDevice
-        )
-        switch skipSwipe.add(fingerDownDelta: rightward) {
-        case .down: model.media.previous()
-        case .up: model.media.next()
-        case nil: break
-        }
+    /// Every scroll over the panel or the sensor (`NotchScrollRouter`).
+    func scrolled(_ event: NSEvent) -> Bool {
+        scrollRouter.scrolled(event)
     }
 
     // MARK: - Menu
 
     private func showMenu(for event: NSEvent, in view: NSView) {
-        let menu = NSMenu()
-        let delegate = AppDelegate.shared
-        let open = NSMenuItem(title: String(localized: "Open Notch"), action: #selector(NotchMenuTarget.open), keyEquivalent: "")
-        open.target = menuTarget
-        menu.addItem(open)
-        let shelf = NSMenuItem(title: String(localized: "Show Shelf"), action: #selector(AppDelegate.toggleShelf), keyEquivalent: "")
-        shelf.target = delegate
-        menu.addItem(shelf)
-        menu.addItem(.separator())
-        let settings = NSMenuItem(title: String(localized: "Settings…"), action: #selector(AppDelegate.openSettings), keyEquivalent: ",")
-        settings.target = delegate
-        menu.addItem(settings)
-        let quit = NSMenuItem(title: String(localized: "Quit UsageTray"), action: #selector(AppDelegate.quitApp), keyEquivalent: "q")
-        quit.target = delegate
-        menu.addItem(quit)
-        NSMenu.popUpContextMenu(menu, with: event, for: view)
+        NotchContextMenu.show(for: event, in: view, target: menuTarget)
     }
 
     private lazy var menuTarget = NotchMenuTarget { [weak self] in self?.model.send(.clicked) }
-}
-
-/// An Objective-C target for the notch's own menu items.
-final class NotchMenuTarget: NSObject {
-    private let action: () -> Void
-
-    init(action: @escaping () -> Void) {
-        self.action = action
-    }
-
-    @objc func open() {
-        action()
-    }
 }

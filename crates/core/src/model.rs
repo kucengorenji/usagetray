@@ -111,6 +111,26 @@ impl LimitWindow {
 pub struct Extra {
     pub label: String,
     pub detail: String,
+    /// Set for a reset you can spend (Codex banked resets, Claude reset grants): how many,
+    /// and when they can be used. `detail` is the count, for views that show only text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset: Option<ResetGrant>,
+}
+
+/// Resets granted to an account, apart from its limits' own automatic resets. One grant
+/// may hold several; grants with different deadlines stay separate.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ResetGrant {
+    pub count: u64,
+    pub starts_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<DateTime<Utc>>,
+    /// The source said outright that it never expires (not merely that it did not say).
+    #[serde(default)]
+    pub no_expiry: bool,
+    #[serde(default)]
+    pub paused: bool,
+    #[serde(default)]
+    pub usable_now: bool,
 }
 
 impl Extra {
@@ -118,6 +138,7 @@ impl Extra {
         Extra {
             label: label.into(),
             detail: detail.into(),
+            reset: None,
         }
     }
 }

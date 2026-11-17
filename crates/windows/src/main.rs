@@ -1,5 +1,5 @@
 //! UsageTray for Windows: a notch at the top of the screen that opens on hover to show every
-//! AI plan's limits, token usage and cost. Native Win32 with Direct2D and DirectComposition,
+//! AI plan's limits, token usage and cost, and what is playing. Native Win32 with Direct2D and DirectComposition,
 //! no webview.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -9,9 +9,13 @@ mod anim;
 #[cfg(windows)]
 mod app;
 #[cfg(windows)]
+mod audio;
+#[cfg(windows)]
 mod gfx;
 #[cfg(windows)]
 mod logos;
+#[cfg(windows)]
+mod media;
 #[cfg(windows)]
 mod paint;
 #[cfg(windows)]

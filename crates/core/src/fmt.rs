@@ -5,6 +5,94 @@ use chrono::{DateTime, Local, Utc};
 
 pub const SPARK: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
 
+/// One kind of reset grant an account holds (Codex's banked resets,
+/// Claude's full or Fable resets), counted, with every grant's own
+/// deadline.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResetBadge {
+    /// "Banked", "Full", "Fable", "5-hour", "Weekly".
+    pub kind: String,
+    pub count: u64,
+    /// The soonest deadline among them, if any is known.
+    pub next_expiry: Option<DateTime<Utc>>,
+    /// One line per grant: count, state, deadline.
+    pub tooltip: String,
+}
+
+impl ResetBadge {
+    pub fn text(&self) -> String {
+        format!("{} {}", self.kind, self.count)
+    }
+}
+
+/// The reset grants still standing at `now`, one badge per kind. Spent and
+/// expired grants are left out.
+pub fn reset_badges(a: &AccountDto, now: DateTime<Utc>) -> Vec<ResetBadge> {
+    let mut badges: Vec<ResetBadge> = Vec::new();
+    for e in &a.extras {
+        let Some(g) = &e.reset else { continue };
+        if g.count == 0 || g.expires_at.is_some_and(|t| t <= now) {
+            continue;
+        }
+        let kind = e.label.strip_suffix(" resets").unwrap_or(&e.label);
+        let state = if g.paused {
+            "paused"
+        } else if g.starts_at.is_some_and(|t| t > now) {
+            "not started"
+        } else if g.usable_now {
+            "ready"
+        } else {
+            "held"
+        };
+        let deadline = match g.expires_at {
+            Some(t) => format!(
+                "expires {} (in {})",
+                t.with_timezone(&Local).format("%a %d %b %H:%M"),
+                until(t, now)
+            ),
+            None if g.no_expiry => "does not expire".into(),
+            None => "expiry unavailable".into(),
+        };
+        let line = format!("{} {kind} · {state} · {deadline}", g.count);
+        if let Some(b) = badges.iter_mut().find(|b| b.kind == kind) {
+            b.count = b.count.saturating_add(g.count);
+            b.next_expiry = match (b.next_expiry, g.expires_at) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+            b.tooltip.push('\n');
+            b.tooltip.push_str(&line);
+        } else {
+            badges.push(ResetBadge {
+                kind: kind.into(),
+                count: g.count,
+                next_expiry: g.expires_at,
+                tooltip: line,
+            });
+        }
+    }
+    badges
+}
+
+/// An account's extras as label and text: reset grants as one line per
+/// kind with the soonest deadline, everything else as it came.
+pub fn extra_lines(a: &AccountDto, now: DateTime<Utc>) -> Vec<(String, String)> {
+    let mut lines: Vec<(String, String)> = a
+        .extras
+        .iter()
+        .filter(|e| e.reset.is_none())
+        .map(|e| (e.label.clone(), e.detail.clone()))
+        .collect();
+    for b in reset_badges(a, now) {
+        let detail = match b.next_expiry {
+            Some(t) => format!("{} · next expires in {}", b.count, until(t, now)),
+            None => b.count.to_string(),
+        };
+        lines.push((format!("{} resets", b.kind), detail));
+    }
+    lines
+}
+
 pub fn tokens(n: i64) -> String {
     let f = n as f64;
     if n >= 1_000_000_000 {
@@ -133,6 +221,40 @@ pub fn instance_chips(a: &AccountDto) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reset_badges_group_by_kind_and_drop_expired_grants() {
+        use crate::limits::claude::parse_resets;
+        use serde_json::json;
+        let core = crate::Core::new(crate::CoreOptions {
+            demo: true,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut a = core.state().accounts[0].clone();
+        let now = Utc::now();
+        let day = now + chrono::Duration::hours(24);
+        a.extras = parse_resets(&json!({"grants":[
+            {"type":"full", "resets_left":1, "ends_at":day.to_rfc3339(), "usable_now":true},
+            {"type":"full", "resets_left":2, "ends_at":(now + chrono::Duration::hours(48)).to_rfc3339(), "paused":true},
+            {"type":"full", "resets_left":10, "ends_at":now.to_rfc3339()}
+        ]}));
+        let badges = reset_badges(&a, now);
+        assert_eq!(badges.len(), 1);
+        assert_eq!(badges[0].kind, "Full");
+        assert_eq!(badges[0].count, 3);
+        assert_eq!(
+            badges[0].next_expiry.map(|t| t.timestamp()),
+            Some(day.timestamp())
+        );
+        assert_eq!(badges[0].tooltip.lines().count(), 2);
+        assert!(badges[0].tooltip.contains("ready") && badges[0].tooltip.contains("paused"));
+        assert!(reset_badges(&a, now + chrono::Duration::hours(49)).is_empty());
+        let lines = extra_lines(&a, now);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].0, "Full resets");
+        assert!(lines[0].1.starts_with("3 · next expires in"));
+    }
 
     #[test]
     fn formats() {

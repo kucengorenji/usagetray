@@ -2,12 +2,12 @@ import Foundation
 
 /// How far the notch is out.
 nonisolated enum NotchPhase: Equatable, Sendable {
-    /// Exactly the hardware notch (or the virtual pill) — or, while there is
+    /// Exactly the hardware notch (or the simulated one) — or, while there is
     /// live content, a little wider to show it (`NotchState.showsActivity`).
     case closed
-    /// Hovered: a small widen that says "click me".
+    /// Pushed against the top edge: a small spring that says "click me".
     case peek
-    /// Fully open, showing a tab.
+    /// Fully open, showing a tab: Home, unless something asked for another.
     case open
 }
 
@@ -22,9 +22,6 @@ nonisolated enum NotchTab: String, CaseIterable, Sendable {
 
 /// What the user chose in Settings → Notch.
 nonisolated struct NotchBehaviour: Equatable, Sendable {
-    /// True: hovering opens the notch fully. False (the default): hovering
-    /// peeks and a click opens (D7).
-    var opensOnHover = false
     /// Two-finger swipe down to open, up to close (D18).
     var gesturesEnabled = true
     /// A tap on the trackpad when the notch opens or a drag reaches it.
@@ -35,11 +32,19 @@ nonisolated struct NotchBehaviour: Equatable, Sendable {
 nonisolated enum NotchEvent: Equatable, Sendable {
     case pointerEntered
     case pointerExited
+    /// Deliberate upward travel into the display edge above this notch.
+    case edgePushed
     /// The hover delay passed with the pointer still inside.
     case hoverDwellElapsed
     /// The grace period after leaving passed with nothing back inside.
     case collapseGraceElapsed
+    /// The closed or peeking notch was clicked (an accessibility press, the
+    /// menu's Open Notch). A pointer click is `pressed` then `released`.
     case clicked
+    /// The mouse button went down on the closed or peeking notch.
+    case pressed
+    /// It came up again — over the notch, or after sliding off it.
+    case released(inside: Bool)
     case clickedOutside
     case escapePressed
     case dragEntered
@@ -69,10 +74,20 @@ nonisolated struct NotchState: Equatable, Sendable {
     var isPointerInside = false
     var isDragInside = false
     var hasActivity = false
+    /// Held down: the notch squashes a little until the button comes up,
+    /// and opens only then (`design.md` §13.1).
+    var isPressed = false
 
     /// Closed but widened to show live content.
     var showsActivity: Bool {
         phase == .closed && hasActivity
+    }
+
+    /// Hovered with live content: the notch drops a little to say what the
+    /// content is, under the wings (Alcove's QuickPeek). Without live
+    /// content a peek only swells.
+    var showsQuickPeek: Bool {
+        phase == .peek && hasActivity
     }
 
     // swiftlint:disable:next cyclomatic_complexity function_body_length
@@ -81,7 +96,7 @@ nonisolated struct NotchState: Equatable, Sendable {
         case .pointerEntered:
             isPointerInside = true
             switch phase {
-            case .closed: return [.cancelCollapse, .scheduleHoverDwell]
+            case .closed: return [.cancelCollapse]
             case .peek, .open: return [.cancelCollapse]
             }
 
@@ -92,22 +107,37 @@ nonisolated struct NotchState: Equatable, Sendable {
             case .peek, .open: return isDragInside ? [.cancelHoverDwell] : [.cancelHoverDwell, .scheduleCollapse]
             }
 
-        case .hoverDwellElapsed:
+        case .edgePushed:
             guard phase == .closed, isPointerInside else { return [] }
-            return behaviour.opensOnHover ? open(behaviour) : peek()
+            return peek()
+
+        case .hoverDwellElapsed:
+            return []
 
         case .collapseGraceElapsed:
             guard phase != .closed, !isPointerInside, !isDragInside else { return [] }
-            phase = .closed
+            close()
             return []
 
         case .clicked:
             guard phase != .open else { return [] }
             return [.cancelHoverDwell] + open(behaviour)
 
+        case .pressed:
+            guard phase == .peek, isPointerInside else { return [] }
+            isPressed = true
+            return []
+
+        case let .released(inside):
+            let wasPressed = isPressed
+            isPressed = false
+            guard wasPressed, inside, phase != .open else { return [] }
+            return [.cancelHoverDwell] + open(behaviour)
+
         case .clickedOutside, .escapePressed:
+            isPressed = false
             guard phase != .closed else { return [] }
-            phase = .closed
+            close()
             return [.cancelHoverDwell, .cancelCollapse]
 
         case .dragEntered:
@@ -131,7 +161,7 @@ nonisolated struct NotchState: Equatable, Sendable {
 
         case .swipedUp:
             guard behaviour.gesturesEnabled, phase != .closed else { return [] }
-            phase = .closed
+            close()
             return [.cancelCollapse]
 
         case let .activityChanged(active):
@@ -142,6 +172,13 @@ nonisolated struct NotchState: Equatable, Sendable {
             tab = selected
             return []
         }
+    }
+
+    /// Closed, and back on Home for next time: the notch always opens on
+    /// Home, unless a drag (the Tray) or a link asks for another tab.
+    private mutating func close() {
+        phase = .closed
+        tab = .home
     }
 
     private mutating func peek() -> [NotchEffect] {

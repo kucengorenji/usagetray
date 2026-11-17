@@ -14,7 +14,8 @@ final class NotchPlacementTests: XCTestCase {
             visibleFrame: NSRect(x: 0, y: 0, width: 1728, height: 1080),
             safeAreaTop: menuBarHeight,
             leftArea: NSRect(x: 0, y: 1080, width: 764, height: menuBarHeight),
-            rightArea: NSRect(x: 964, y: 1080, width: 764, height: menuBarHeight)
+            rightArea: NSRect(x: 964, y: 1080, width: 764, height: menuBarHeight),
+            isBuiltIn: true
         )
     }
 
@@ -44,7 +45,34 @@ final class NotchPlacementTests: XCTestCase {
         XCTAssertEqual(placement.notchRect.midX, external.frame.midX)
         XCTAssertEqual(placement.notchRect.maxY, external.frame.maxY)
         XCTAssertEqual(placement.notchRect.height, 25)
-        XCTAssertEqual(placement.notchRect.width, NotchGeometry.virtualNotchWidth)
+    }
+
+    func testAVirtualNotchIsShapedLikeTheHardwareNotLikeAPill() {
+        let placement = NotchGeometry.placement(for: external)
+
+        // 185 × 32 on a 14" MacBook Pro, scaled to a 25pt menu bar.
+        XCTAssertEqual(placement.notchRect.width, 144)
+        XCTAssertGreaterThan(placement.notchRect.width / placement.notchRect.height, 5)
+    }
+
+    func testAVirtualNotchMatchesTheBuiltInNotchBesideIt() {
+        // The 16" notch is 200 × 37: the external's 25pt notch keeps that shape.
+        let placements = NotchGeometry.placements(for: [builtIn, external], mode: .allDisplays)
+        let virtual = placements.last
+
+        XCTAssertEqual(virtual?.isHardware, false)
+        XCTAssertEqual(virtual?.notchRect.width, 136)
+    }
+
+    func testTheHardwareAspectComesFromTheFirstNotchedDisplay() {
+        XCTAssertEqual(NotchGeometry.hardwareAspect(of: [external, builtIn]), 200 / menuBarHeight)
+        XCTAssertNil(NotchGeometry.hardwareAspect(of: [external]))
+    }
+
+    func testTheBottomRadiusScalesWithTheHeightLikeTheHardware() {
+        XCTAssertEqual(NotchGeometry.bottomRadius(forHeight: 32), 9)
+        XCTAssertEqual(NotchGeometry.bottomRadius(forHeight: 25), 7)
+        XCTAssertLessThan(NotchGeometry.bottomRadius(forHeight: 30), 15, "a notch, not a pill")
     }
 
     func testAVirtualNotchFallsBackToAStandardHeightWhenTheMenuBarAutoHides() {
@@ -54,13 +82,23 @@ final class NotchPlacementTests: XCTestCase {
         XCTAssertEqual(rect.maxY, external.frame.maxY)
     }
 
-    func testNotchedModeUsesOnlyDisplaysWithANotch() {
-        let placements = NotchGeometry.placements(for: [external, builtIn], mode: .notchedDisplays)
+    func testAutomaticModeUsesTheNotchAloneWhenTheBuiltInDisplayIsMain() {
+        let placements = NotchGeometry.placements(for: [builtIn, external], mode: .automatic)
 
         XCTAssertEqual(placements.map(\.displayID), [1])
     }
 
-    func testNotchedModeFallsBackToTheMainDisplayWhenNoneHasANotch() {
+    func testAutomaticModeAddsTheMainDisplayWhenItIsAnExternalOne() {
+        // Docked, lid open: the external display has the menu bar, and that
+        // is where the work is; the built-in notch stays too.
+        let placements = NotchGeometry.placements(for: [external, builtIn], mode: .automatic)
+
+        XCTAssertEqual(placements.map(\.displayID), [2, 1])
+        XCTAssertEqual(placements.map(\.isHardware), [false, true])
+    }
+
+    func testAutomaticModeUsesTheMainDisplayWhenNoneHasANotch() {
+        // Lid closed, or a Mac without a notch.
         let other = NotchScreen(
             displayID: 3,
             frame: NSRect(x: -1920, y: 0, width: 1920, height: 1080),
@@ -69,10 +107,15 @@ final class NotchPlacementTests: XCTestCase {
             leftArea: nil,
             rightArea: nil
         )
-        let placements = NotchGeometry.placements(for: [external, other], mode: .notchedDisplays)
+        let placements = NotchGeometry.placements(for: [external, other], mode: .automatic)
 
         XCTAssertEqual(placements.map(\.displayID), [2], "the first screen is the one with the menu bar")
         XCTAssertEqual(placements.first?.isHardware, false)
+    }
+
+    func testAutomaticModeKeepsItsStoredName() {
+        // Saved by earlier versions as "notchedDisplays"; the setting carries over.
+        XCTAssertEqual(NotchDisplayMode(rawValue: "notchedDisplays"), .automatic)
     }
 
     func testMainModeUsesOnlyTheDisplayWithTheMenuBar() {
@@ -91,5 +134,17 @@ final class NotchPlacementTests: XCTestCase {
         for mode in NotchDisplayMode.allCases {
             XCTAssertTrue(NotchGeometry.placements(for: [], mode: mode).isEmpty)
         }
+    }
+
+    func testPinnedDisplayRoleDoesNotFollowTheMenuBar() {
+        for screens in [[builtIn, external], [external, builtIn]] {
+            XCTAssertEqual(NotchGeometry.placements(for: screens, mode: .builtInDisplay).map(\.displayID), [1])
+            XCTAssertEqual(NotchGeometry.placements(for: screens, mode: .externalDisplay).map(\.displayID), [2])
+        }
+    }
+
+    func testAnUnavailablePinnedDisplayDoesNotJumpToAnotherScreen() {
+        XCTAssertTrue(NotchGeometry.placements(for: [external], mode: .builtInDisplay).isEmpty)
+        XCTAssertTrue(NotchGeometry.placements(for: [builtIn], mode: .externalDisplay).isEmpty)
     }
 }

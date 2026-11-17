@@ -44,6 +44,26 @@
         }
       }
     },
+    "%@ resets": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset %@"
+          }
+        }
+      }
+    },
+    "%@ used": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ terpakai"
+          }
+        }
+      }
+    },
     "%@, %@: %@ left": {
       "localizations": {
         "id": {
@@ -60,6 +80,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@, tampilkan semua item"
+          }
+        }
+      }
+    },
+    "%@: %@ limit almost used up": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: limit %2$@ hampir habis"
+          }
+        }
+      }
+    },
+    "%@: %@ limit used up": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: limit %2$@ sudah habis"
           }
         }
       }
@@ -140,6 +180,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "30 Hari"
+          }
+        }
+      }
+    },
+    "5-hour resets": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset 5 jam"
           }
         }
       }
@@ -468,22 +518,22 @@
         }
       }
     },
-    "At this pace, runs out in %@": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dengan laju ini, habis dalam %@"
-          }
-        }
-      }
-    },
     "Automation": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
             "value": "Otomasi"
+          }
+        }
+      }
+    },
+    "Banked resets": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset tersimpan"
           }
         }
       }
@@ -1036,16 +1086,6 @@
         }
       }
     },
-    "Displays with a notch": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Layar dengan notch"
-          }
-        }
-      }
-    },
     "Document": {
       "localizations": {
         "id": {
@@ -1246,6 +1286,76 @@
         }
       }
     },
+    "No limits reported": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak ada limit yang dilaporkan"
+          }
+        }
+      }
+    },
+    "Reset since last check": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sudah reset sejak dicek terakhir"
+          }
+        }
+      }
+    },
+    "Resets %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset %@"
+          }
+        }
+      }
+    },
+    "Runs out %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Habis %@"
+          }
+        }
+      }
+    },
+    "Swipe sideways or Shift-scroll to switch tabs": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geser ke samping atau Shift + scroll untuk ganti tab"
+          }
+        }
+      }
+    },
+    "The main display and any with a notch": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Layar utama dan semua yang punya notch"
+          }
+        }
+      }
+    },
+    "The Tray and what's playing live in the notch. On a display without one, a notch shaped like the MacBook's is drawn at the top and works the same. Off, dropping on the notch opens a shelf, as before.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tray dan yang sedang diputar ada di notch. Di layar tanpa notch, notch berbentuk seperti milik MacBook digambar di atas dan bekerja sama persis. Jika dimatikan, melepas file di notch membuka shelf seperti sebelumnya."
+          }
+        }
+      }
+    },
     "UsageTray listens for the shake gesture in the background, which macOS only allows once Accessibility access is granted.": {
       "localizations": {
         "id": {
@@ -1326,6 +1436,26 @@
         }
       }
     },
+    "Expires %@ · in %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kedaluwarsa %1$@ · %2$@ lagi"
+          }
+        }
+      }
+    },
+    "Expiry unknown": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kedaluwarsa tidak diketahui"
+          }
+        }
+      }
+    },
     "Extract Text": {
       "localizations": {
         "id": {
@@ -1342,6 +1472,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ambil Teks (OCR)"
+          }
+        }
+      }
+    },
+    "Fable resets": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset Fable"
           }
         }
       }
@@ -1396,6 +1536,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Contoh:  open -a \"Preview\" \"$@\"   atau   imageoptim \"$@\""
+          }
+        }
+      }
+    },
+    "Full resets": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset penuh"
           }
         }
       }
@@ -1516,6 +1666,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Umpan Balik Haptik"
+          }
+        }
+      }
+    },
+    "Hide Up Next": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sembunyikan Berikutnya"
           }
         }
       }
@@ -2064,6 +2224,16 @@
         }
       }
     },
+    "Never expires": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak kedaluwarsa"
+          }
+        }
+      }
+    },
     "New Custom Action": {
       "localizations": {
         "id": {
@@ -2224,6 +2394,16 @@
         }
       }
     },
+    "Not usable yet": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum bisa dipakai"
+          }
+        }
+      }
+    },
     "Notch": {
       "localizations": {
         "id": {
@@ -2260,6 +2440,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tidak ada yang diputar"
+          }
+        }
+      }
+    },
+    "Nothing up next": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak ada lagu berikutnya"
           }
         }
       }
@@ -2524,6 +2714,16 @@
         }
       }
     },
+    "Paused": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dijeda"
+          }
+        }
+      }
+    },
     "Permissions": {
       "localizations": {
         "id": {
@@ -2664,6 +2864,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dibaca %@"
+          }
+        }
+      }
+    },
+    "Ready to use": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siap dipakai"
           }
         }
       }
@@ -2869,16 +3079,6 @@
     "Reset counters": {
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
-    },
-    "Resets in %@": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reset dalam %@"
-          }
-        }
-      }
     },
     "Resize Image": {
       "localizations": {
@@ -3228,6 +3428,16 @@
         }
       }
     },
+    "Show Up Next": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilkan Berikutnya"
+          }
+        }
+      }
+    },
     "Show What's Playing": {
       "localizations": {
         "id": {
@@ -3416,16 +3626,6 @@
         }
       }
     },
-    "The Tray and what's playing live in the notch. On a display without one, a small black pill at the top stands in for it. Off, dropping on the notch opens a shelf, as before.": {
-      "localizations": {
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tray dan yang sedang diputar ada di notch. Di layar tanpa notch, pil hitam kecil di atas menggantikannya. Jika dimatikan, melepas file di notch membuka shelf seperti sebelumnya."
-          }
-        }
-      }
-    },
     "The file keeps its extension.": {
       "localizations": {
         "id": {
@@ -3499,6 +3699,16 @@
     "Thresholds a sample is measured against": {
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
+    },
+    "To see the queue, turn on View → Developer → Allow JavaScript from Apple Events in Chrome.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untuk melihat antrean, nyalakan View → Developer → Allow JavaScript from Apple Events di Chrome."
+          }
+        }
+      }
     },
     "Tokens": {
       "localizations": {
@@ -3574,12 +3784,12 @@
         }
       }
     },
-    "Two fingers down on the notch opens it, up closes it; left and right over the player skip tracks. Dragging a file to the notch always opens the Tray.": {
+    "Two fingers down on the notch opens it, up closes it; left and right switch tabs. Dragging a file to the notch always opens the Tray.": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dua jari ke bawah di notch membukanya, ke atas menutupnya; ke kiri dan kanan di atas pemutar melompati lagu. Menyeret file ke notch selalu membuka Tray."
+            "value": "Dua jari ke bawah di notch membukanya, ke atas menutupnya; ke kiri dan kanan berpindah tab. Menyeret file ke notch selalu membuka Tray."
           }
         }
       }
@@ -3590,6 +3800,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lepas Sematan Shelf"
+          }
+        }
+      }
+    },
+    "Up Next": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berikutnya"
           }
         }
       }
@@ -3630,6 +3850,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dolar AS (harga API)"
+          }
+        }
+      }
+    },
+    "Usable from %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bisa dipakai mulai %@"
           }
         }
       }
@@ -3710,6 +3940,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Folder yang Dipantau"
+          }
+        }
+      }
+    },
+    "Weekly resets": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset mingguan"
           }
         }
       }
@@ -3828,6 +4068,16 @@
         }
       }
     },
+    "↻ reset": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "↻ reset"
+          }
+        }
+      }
+    },
     "⚠️ Shake needs %@…": {
       "localizations": {
         "id": {
@@ -3848,12 +4098,32 @@
         }
       }
     },
+    "YouTube Music's queue isn't available right now.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antrean YouTube Music sedang tidak tersedia."
+          }
+        }
+      }
+    },
     "Your notch, put to work: a Tray for files, what's playing, and a shelf for whatever you're dragging.": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
             "value": "Notch kamu kini bekerja: Tray untuk file, yang sedang diputar, dan shelf untuk apa pun yang kamu seret."
+          }
+        }
+      }
+    },
+    "Allow UsageTray to control Chrome in System Settings → Privacy & Security → Automation.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izinkan UsageTray mengontrol Chrome di Pengaturan Sistem → Privasi & Keamanan → Otomatisasi."
           }
         }
       }
@@ -3964,6 +4234,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "Musik dan video dari app apa pun, dengan kontrolnya di tab Beranda dan sampulnya di notch yang tertutup. Selama app YouTube Music (dipasang dari Chrome) terbuka, notch menampilkannya, sedang diputar atau dijeda, dan kontrolnya diarahkan ke YouTube Music, meskipun video YouTube diputar lebih baru."
+          }
+        }
+      }
+    },
+    "Push the pointer upward against the top edge of the notch to make it spring out, then click to open. Passing over it does nothing. Two fingers down opens it, up closes it; left and right switch tabs. Dragging a file always opens the Tray.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dorong pointer ke tepi atas notch hingga mengembang, lalu klik untuk membuka. Melewati notch saja tidak akan membukanya. Usap dua jari ke bawah untuk membuka, ke atas untuk menutup; ke kiri dan kanan untuk berpindah tab. Menyeret file selalu membuka Tray."
+          }
+        }
+      }
+    },
+    "All": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semua"
+          }
+        }
+      }
+    },
+    "Device": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perangkat"
+          }
+        }
+      }
+    },
+    "Available resets": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset tersedia"
+          }
+        }
+      }
+    },
+    "No reset grants reported": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak ada data reset yang dilaporkan"
+          }
+        }
+      }
+    },
+    "No available resets": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak ada reset tersedia"
+          }
+        }
+      }
+    },
+    "Mac built-in display": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Layar bawaan Mac"
+          }
+        }
+      }
+    },
+    "External display": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Layar external"
           }
         }
       }

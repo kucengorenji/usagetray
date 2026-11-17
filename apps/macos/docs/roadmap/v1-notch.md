@@ -22,7 +22,7 @@ D6, D10 and D19 are superseded by "UI direction" in the UsageTray workspace's `d
 | D4 | Direct distribution (DMG) only, never the App Store. Private APIs are allowed where they earn it. |
 | D5 | macOS 14+, Swift 6 language mode with main-actor default isolation. New models use `@Observable`; `ShelfStore` / `ManagedShelf` stay `ObservableObject` (see Chunk 0). Liquid Glass stays on macOS 26 where it fits. |
 | D6 | Notch body is pure black, blends into the hardware, inward-curving top corners, continuous bottom corners, spring from the notch. Accent colour comes from content (album art). Glass only on the shake shelf and Settings. |
-| D7 | Hover = peek (slight widen), click = open fully. A drag nearing the notch opens the Tray. Haptics on. All configurable. |
+| D7 | Push upward into the top edge = spring peek, then click/release = open fully. Ordinary hover is inert. A drag nearing the notch opens the Tray. Gestures and haptics remain configurable. |
 | D8 | Name, bundle ID and icon stay Dropsini. |
 | D9 | Incremental: upgrade the toolchain first, then build `Notch/` as a new module on top of the existing shelf code. No greenfield rewrite. |
 | D10 | Open layout: tab bar top-left, Home and Tray tabs, built on a module protocol so v2 tabs plug in. |
@@ -32,7 +32,7 @@ D6, D10 and D19 are superseded by "UI direction" in the UsageTray workspace's `d
 | D14 | Notch hides while an app is fullscreen on that display (configurable), and never shows on the login or lock screen. |
 | D15 | Unit tests for pure logic only (geometry, state machine, parsers, display rules). UI is tested by hand. Existing tests stay green. |
 | D16 | Docs: this file and `v2.md`. `PRD.md`, `design.md`, `README.md` are rewritten in the last chunk. |
-| D17 | Menu bar icon stays (Settings, Quit, shake shelf), with an option to hide it; the notch's right-click menu then reaches Settings. |
+| D17 | Menu bar icon (Settings, Quit, shake shelf) is off by default and can be switched on; the notch's gear and right-click menu reach Settings and Quit. |
 | D18 | Gestures: two-finger swipe down on the notch opens, swipe up or click outside closes, swipe left/right on the player skips tracks. All can be switched off. |
 | D19 | Open size is fixed at about 640×190 pt. No user resizing and no size slider in v1. |
 | D20 | Settings gets **Notch** and **Media** panes, the existing shelf panes merge into **Shake Shelf**. Onboarding introduces the notch first and asks for a permission only when the feature that needs it is turned on. |
@@ -63,7 +63,7 @@ Nothing visible changes; the app has to behave exactly as 5.0 does.
 Pure logic, no UI yet. Code: `Dropsini/Notch/NotchGeometry.swift`.
 
 - [x] Virtual notch rect for screens without one: top centre, as tall as the menu bar (24pt when it auto-hides), 180pt wide.
-- [x] Display policy as a pure function, `NotchGeometry.placements(for:mode:)`. `notchedDisplays` (the default) falls back to the main display when no display has a notch, so a Mac without one still gets the app.
+- [x] Display policy as a pure function, `NotchGeometry.placements(for:mode:)`. `automatic` (the default, stored as `notchedDisplays`) is every notched display plus the main display, so a Mac docked to an external display has a notch where the work is (`design.md` §13.4).
 - [x] Re-evaluated on `NSApplication.didChangeScreenParametersNotification` (`NotchCoordinator`).
 - [x] Unit tests: `NotchPlacementTests`, plus the existing `NotchGeometryTests`.
 
@@ -91,7 +91,7 @@ Code: `NotchState.swift` (pure reducer), `NotchModel.swift`, `NotchSwipe.swift`.
 - [x] Right-click menu on the notch: Open Notch, Show Shelf, Settings…, Quit.
 - [x] Esc closes (but cancels a rename instead, if one is in progress); the panel takes the keyboard on open and gives it back on close.
 
-**Check by hand:** hover peeks, click opens, click outside and Esc close, swipes work and normal scrolling doesn't trigger them, nothing flickers when the mouse grazes the edge.
+**Check by hand:** push upward to peek, then click to open at the exact top edge; ordinary hover and unarmed clicks stay closed; outside click, Esc and swipes work; slow mouse and trackpad approaches feel responsive.
 
 ## Chunk 4 — Open layout and module system (partly)
 
@@ -151,7 +151,7 @@ Code: `NotchVisibility.swift`, `NotchCoordinator.observeVisibility()`.
 
 ## Chunk 9 — Settings and onboarding ✅ (one item changed)
 
-- [x] **Notch** pane: on/off, Show On (D3), Hide in Full Screen, Open With (click, hover peeks / hover), Swipe gestures, Haptics. Every change applies live.
+- [x] **Notch** pane: on/off, Show On (D3), Hide in Full Screen, edge-push instructions, Swipe gestures, Haptics. Every change applies live.
 - [x] Media section: Show What's Playing. Off stops the perl helper.
 - [x] Show Icon in Menu Bar (D17). The icon can only be hidden while the notch is on, so Settings always stays reachable.
 - [x] Shelves pane: the old "drop on notch" toggle is hidden while the notch app owns the notch.

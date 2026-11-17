@@ -5,8 +5,10 @@
 // then resample into UsageTray/Assets.xcassets/AppIcon.appiconset with sips
 // (every size is a straight downscale of this one). Drawn in code rather
 // than kept as a design file so it can be changed and re-rendered in review:
-// a white drop falling onto a frosted shelf card with photos tucked in it,
-// on a warm squircle, following the macOS icon grid (824pt body in 1024).
+// a warm squircle (amber to rose to violet), the open notch hanging black
+// from its top edge, and in it a usage gauge lit most of the way round, its
+// needle at the end — few, bold shapes, so it still reads at 16 pt. Follows
+// the macOS icon grid (824pt body in 1024).
 import AppKit
 import CoreGraphics
 
@@ -21,10 +23,9 @@ func c(_ hex: UInt32, _ a: CGFloat = 1) -> CGColor {
 // Flip to top-left origin for easier reasoning.
 ctx.translateBy(x: 0, y: side); ctx.scaleBy(x: 1, y: -1)
 
-/// Squircle-ish body: Apple grid 824 in 1024, continuous-looking corners.
-func squircle(_ r: CGRect, _ unused: CGFloat) -> CGPath {
-    // Superellipse |x|^n + |y|^n = 1, n = 5 — the continuous curve macOS
-    // icons use, rather than a rounded rect's abrupt arc joins.
+/// Superellipse |x|^n + |y|^n = 1, n = 5 — the continuous curve macOS icons
+/// use, rather than a rounded rect's abrupt arc joins.
+func squircle(_ r: CGRect) -> CGPath {
     let p = CGMutablePath()
     let n: CGFloat = 5
     let (cx, cy, a, b) = (r.midX, r.midY, r.width / 2, r.height / 2)
@@ -33,117 +34,130 @@ func squircle(_ r: CGRect, _ unused: CGFloat) -> CGPath {
         let ct = cos(t), st = sin(t)
         let x = cx + a * (ct < 0 ? -1 : 1) * pow(abs(ct), 2 / n)
         let y = cy + b * (st < 0 ? -1 : 1) * pow(abs(st), 2 / n)
-        if i == 0 {
-            p.move(to: CGPoint(x: x, y: y))
-        } else {
-            p.addLine(to: CGPoint(x: x, y: y))
-        }
+        if i == 0 { p.move(to: CGPoint(x: x, y: y)) } else { p.addLine(to: CGPoint(x: x, y: y)) }
     }
     p.closeSubpath()
     return p
 }
 
 let body = CGRect(x: 100, y: 100, width: 824, height: 824)
-let bodyPath = squircle(body, 185)
+let bodyPath = squircle(body)
 
-// Drop shadow under the body (y is down here, so +y offset).
-ctx.saveGState()
-ctx.setShadow(offset: CGSize(width: 0, height: -12), blur: 28, color: c(0x000000, 0.35))
-ctx.addPath(bodyPath); ctx.setFillColor(c(0xFF7A3D)); ctx.fillPath()
-ctx.restoreGState()
-
-// Background gradient: warm sunset.
-ctx.saveGState()
-ctx.addPath(bodyPath); ctx.clip()
-let bg = CGGradient(colorsSpace: cs, colors: [c(0xFFC24A), c(0xFF7A2F), c(0xF2443F)] as CFArray, locations: [0, 0.55, 1])!
-ctx.drawLinearGradient(bg, start: CGPoint(x: 250, y: 100), end: CGPoint(x: 774, y: 924), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-/// Soft top highlight.
-let hl = CGGradient(colorsSpace: cs, colors: [c(0xFFFFFF, 0.28), c(0xFFFFFF, 0)] as CFArray, locations: [0, 1])!
-ctx.drawRadialGradient(hl, startCenter: CGPoint(x: 380, y: 160), startRadius: 0, endCenter: CGPoint(x: 380, y: 160), endRadius: 560, options: [])
-ctx.restoreGState()
-
-// --- The shelf card: frosted white glass in the lower half.
-let card = CGRect(x: 222, y: 548, width: 580, height: 280)
-let cardPath = CGPath(roundedRect: card, cornerWidth: 78, cornerHeight: 78, transform: nil)
-
-/// Photos fanned inside/behind the card top edge, like the collapsed shelf pile.
-func photo(center: CGPoint, angle: CGFloat, colors: [UInt32], sun: Bool) {
-    ctx.saveGState()
-    ctx.translateBy(x: center.x, y: center.y)
-    ctx.rotate(by: angle * .pi / 180)
-    let r = CGRect(x: -95, y: -120, width: 190, height: 240)
-    let path = CGPath(roundedRect: r, cornerWidth: 22, cornerHeight: 22, transform: nil)
-    ctx.setShadow(offset: CGSize(width: 0, height: -8), blur: 18, color: c(0x7A1E00, 0.35))
-    ctx.addPath(path); ctx.setFillColor(c(0xFFFFFF)); ctx.fillPath()
-    ctx.setShadow(offset: .zero, blur: 0, color: nil)
-    let inner = r.insetBy(dx: 14, dy: 14)
-    let innerPath = CGPath(roundedRect: inner, cornerWidth: 12, cornerHeight: 12, transform: nil)
-    ctx.addPath(innerPath); ctx.clip()
-    let g = CGGradient(colorsSpace: cs, colors: colors.map { c($0) } as CFArray, locations: nil)!
-    ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: inner.minY), end: CGPoint(x: 0, y: inner.maxY), options: [])
-    if sun {
-        ctx.setFillColor(c(0xFFF3B0)); ctx.fillEllipse(in: CGRect(x: 18, y: inner.minY + 26, width: 44, height: 44))
-    }
-    // Hills.
-    let hill = CGMutablePath()
-    hill.move(to: CGPoint(x: inner.minX, y: inner.maxY - 60))
-    hill.addCurve(to: CGPoint(x: inner.maxX, y: inner.maxY - 90), control1: CGPoint(x: -20, y: inner.maxY - 140), control2: CGPoint(x: 30, y: inner.maxY - 40))
-    hill.addLine(to: CGPoint(x: inner.maxX, y: inner.maxY)); hill.addLine(to: CGPoint(x: inner.minX, y: inner.maxY)); hill.closeSubpath()
-    ctx.addPath(hill); ctx.setFillColor(c(0xFFFFFF, 0.35)); ctx.fillPath()
-    ctx.restoreGState()
+func glow(_ hex: UInt32, _ alpha: CGFloat, at point: CGPoint, radius: CGFloat) {
+    let g = CGGradient(colorsSpace: cs, colors: [c(hex, alpha), c(hex, 0)] as CFArray, locations: [0, 1])!
+    ctx.drawRadialGradient(g, startCenter: point, startRadius: 0, endCenter: point, endRadius: radius, options: [])
 }
 
-photo(center: CGPoint(x: 392, y: 530), angle: -14, colors: [0x7FD1FF, 0x3A7BFF], sun: true)
-photo(center: CGPoint(x: 632, y: 530), angle: 14, colors: [0xB8F28A, 0x2FB36B], sun: false)
-photo(center: CGPoint(x: 512, y: 505), angle: 0, colors: [0xD6A8FF, 0x7B4DFF], sun: true)
+// Drop shadow under the body.
+ctx.saveGState()
+ctx.setShadow(offset: CGSize(width: 0, height: -14), blur: 30, color: c(0x000000, 0.45))
+ctx.addPath(bodyPath); ctx.setFillColor(c(0xE5484D)); ctx.fillPath()
+ctx.restoreGState()
 
-// Card on top, frosted.
+// Warm body: amber at the top left through rose to violet at the bottom
+// right, a soft light in the top corner and a sheen along the top edge.
 ctx.saveGState()
-ctx.setShadow(offset: CGSize(width: 0, height: -14), blur: 30, color: c(0x8A2500, 0.40))
-ctx.addPath(cardPath); ctx.setFillColor(c(0xFFFFFF, 1)); ctx.fillPath()
+ctx.addPath(bodyPath); ctx.clip()
+let bg = CGGradient(colorsSpace: cs, colors: [c(0xFFB347), c(0xFF6A4D), c(0xE8366F), c(0x7B3FE4)] as CFArray,
+                    locations: [0, 0.35, 0.68, 1])!
+ctx.drawLinearGradient(bg, start: CGPoint(x: 140, y: 120), end: CGPoint(x: 900, y: 930), options: [])
+glow(0xFFF1C9, 0.35, at: CGPoint(x: 200, y: 200), radius: 420)
+glow(0x4C1D95, 0.35, at: CGPoint(x: 900, y: 940), radius: 420)
+let sheen = CGGradient(colorsSpace: cs, colors: [c(0xFFFFFF, 0.28), c(0xFFFFFF, 0)] as CFArray, locations: [0, 1])!
+ctx.drawLinearGradient(sheen, start: CGPoint(x: 0, y: 100), end: CGPoint(x: 0, y: 260), options: [])
 ctx.restoreGState()
+// A hairline rim, brighter at the top.
 ctx.saveGState()
-ctx.addPath(cardPath); ctx.clip()
-let cardG = CGGradient(colorsSpace: cs, colors: [c(0xFFFFFF, 0.0), c(0xFFE3D2, 0.55)] as CFArray, locations: [0, 1])!
-ctx.drawLinearGradient(cardG, start: CGPoint(x: 0, y: card.minY), end: CGPoint(x: 0, y: card.maxY), options: [])
+ctx.addPath(bodyPath); ctx.setLineWidth(3)
+ctx.replacePathWithStrokedPath(); ctx.clip()
+let rimLine = CGGradient(colorsSpace: cs, colors: [c(0xFFFFFF, 0.45), c(0xFFFFFF, 0.08)] as CFArray, locations: [0, 1])!
+ctx.drawLinearGradient(rimLine, start: CGPoint(x: 0, y: 100), end: CGPoint(x: 0, y: 924), options: [])
 ctx.restoreGState()
-// Summary pill on the card, like the real shelf.
-// A glassy lip along the card's top edge.
-ctx.saveGState()
-ctx.addPath(cardPath); ctx.clip()
-let lip = CGGradient(colorsSpace: cs, colors: [c(0xFFB08A, 0.35), c(0xFFFFFF, 0)] as CFArray, locations: [0, 1])!
-ctx.drawLinearGradient(lip, start: CGPoint(x: 0, y: card.minY), end: CGPoint(x: 0, y: card.minY + 60), options: [])
-ctx.restoreGState()
-let pill = CGRect(x: 412, y: 750, width: 200, height: 38)
-ctx.addPath(CGPath(roundedRect: pill, cornerWidth: 20, cornerHeight: 20, transform: nil))
-ctx.setFillColor(c(0xF2622E, 0.22)); ctx.fillPath()
 
-/// --- The drop, falling into the card.
-func drop(center: CGPoint, radius r: CGFloat, tip: CGFloat) -> CGPath {
+/// The open notch: black, hanging from the top edge, with concave flares
+/// where it meets the edge and round lower corners.
+func notchPath(width w: CGFloat, height h: CGFloat, top: CGFloat, flare f: CGFloat, radius r: CGFloat) -> CGPath {
     let p = CGMutablePath()
-    let top = CGPoint(x: center.x, y: center.y - tip)
-    p.move(to: top)
-    p.addCurve(to: CGPoint(x: center.x + r, y: center.y), control1: CGPoint(x: center.x + r * 0.35, y: center.y - tip * 0.55), control2: CGPoint(x: center.x + r, y: center.y - r * 0.75))
-    p.addArc(center: center, radius: r, startAngle: 0, endAngle: .pi, clockwise: false)
-    p.addCurve(to: top, control1: CGPoint(x: center.x - r, y: center.y - r * 0.75), control2: CGPoint(x: center.x - r * 0.35, y: center.y - tip * 0.55))
+    let l = 512 - w / 2, rt = 512 + w / 2
+    p.move(to: CGPoint(x: l - f, y: top))
+    p.addQuadCurve(to: CGPoint(x: l, y: top + f), control: CGPoint(x: l, y: top))
+    p.addLine(to: CGPoint(x: l, y: top + h - r))
+    p.addQuadCurve(to: CGPoint(x: l + r, y: top + h), control: CGPoint(x: l, y: top + h))
+    p.addLine(to: CGPoint(x: rt - r, y: top + h))
+    p.addQuadCurve(to: CGPoint(x: rt, y: top + h - r), control: CGPoint(x: rt, y: top + h))
+    p.addLine(to: CGPoint(x: rt, y: top + f))
+    p.addQuadCurve(to: CGPoint(x: rt + f, y: top), control: CGPoint(x: rt, y: top))
     p.closeSubpath()
     return p
 }
 
-let dropPath = drop(center: CGPoint(x: 512, y: 312), radius: 88, tip: 186)
+let notch = notchPath(width: 540, height: 470, top: 96, flare: 46, radius: 130)
 ctx.saveGState()
-ctx.setShadow(offset: CGSize(width: 0, height: -16), blur: 30, color: c(0x8A2500, 0.45))
-ctx.addPath(dropPath); ctx.setFillColor(c(0xFFFFFF)); ctx.fillPath()
+ctx.addPath(bodyPath); ctx.clip()
+ctx.setShadow(offset: CGSize(width: 0, height: 22), blur: 50, color: c(0x2A0A1E, 0.6))
+ctx.addPath(notch); ctx.setFillColor(c(0x0B0B0F)); ctx.fillPath()
+ctx.restoreGState()
+// Inside the notch, a faint lift toward the bottom, like the open panel's
+// glass, and light catching its lower edge.
+ctx.saveGState()
+ctx.addPath(bodyPath); ctx.clip()
+ctx.addPath(notch); ctx.clip()
+let lift = CGGradient(colorsSpace: cs, colors: [c(0x1C1C24, 0), c(0x23232E, 1)] as CFArray, locations: [0, 1])!
+ctx.drawLinearGradient(lift, start: CGPoint(x: 0, y: 160), end: CGPoint(x: 0, y: 566), options: [])
 ctx.restoreGState()
 ctx.saveGState()
-ctx.addPath(dropPath); ctx.clip()
-let dropG = CGGradient(colorsSpace: cs, colors: [c(0xFFFFFF), c(0xFFE0CC)] as CFArray, locations: [0.35, 1])!
-ctx.drawLinearGradient(dropG, start: CGPoint(x: 0, y: 126), end: CGPoint(x: 0, y: 400), options: [])
-// Glint.
-ctx.setFillColor(c(0xFFFFFF, 0.95))
-ctx.addPath(CGPath(ellipseIn: CGRect(x: 458, y: 282, width: 32, height: 52), transform: nil))
-ctx.fillPath()
+ctx.addPath(bodyPath); ctx.clip()
+ctx.addPath(notch); ctx.setLineWidth(5); ctx.replacePathWithStrokedPath(); ctx.clip()
+let edge = CGGradient(colorsSpace: cs, colors: [c(0xFFFFFF, 0), c(0xFFD7C2, 0.5)] as CFArray, locations: [0, 1])!
+ctx.drawLinearGradient(edge, start: CGPoint(x: 0, y: 360), end: CGPoint(x: 0, y: 566), options: [])
 ctx.restoreGState()
+
+/// The gauge: a half ring opening downward, lit from the left most of the
+/// way round, and a needle to where the light ends.
+let center = CGPoint(x: 512, y: 440)
+let radius: CGFloat = 176
+let width: CGFloat = 52
+let start = CGFloat.pi
+let lit: CGFloat = 0.72
+let end = start + .pi * lit
+
+ctx.setLineCap(.round)
+ctx.setLineWidth(width)
+ctx.setStrokeColor(c(0xFFFFFF, 0.1))
+ctx.addArc(center: center, radius: radius, startAngle: start, endAngle: 2 * .pi, clockwise: false)
+ctx.strokePath()
+
+let arc = CGMutablePath()
+arc.addArc(center: center, radius: radius, startAngle: start, endAngle: end, clockwise: false)
+let stroked = arc.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 10)
+ctx.saveGState()
+ctx.setShadow(offset: .zero, blur: 50, color: c(0xFF6A4D, 0.85))
+ctx.addPath(stroked); ctx.setFillColor(c(0xFF6A4D)); ctx.fillPath()
+ctx.restoreGState()
+ctx.saveGState()
+ctx.addPath(stroked); ctx.clip()
+let fill = CGGradient(colorsSpace: cs, colors: [c(0xFFD166), c(0xFF7A45), c(0xF0457A)] as CFArray, locations: [0, 0.5, 1])!
+ctx.drawLinearGradient(fill, start: CGPoint(x: center.x - radius - width, y: 0),
+                       end: CGPoint(x: center.x + radius, y: 0),
+                       options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+let rim = CGGradient(colorsSpace: cs, colors: [c(0xFFFFFF, 0.45), c(0xFFFFFF, 0)] as CFArray, locations: [0, 1])!
+ctx.drawRadialGradient(rim, startCenter: center, startRadius: radius + width / 2 - 4,
+                       endCenter: center, endRadius: radius - width / 2, options: [])
+ctx.restoreGState()
+
+/// The needle, from the hub to the end of the light.
+let tip = CGPoint(x: center.x + (radius - width / 2 - 26) * cos(end), y: center.y + (radius - width / 2 - 26) * sin(end))
+ctx.saveGState()
+ctx.setShadow(offset: CGSize(width: 0, height: 6), blur: 14, color: c(0x000000, 0.6))
+ctx.setStrokeColor(c(0xFFFFFF))
+ctx.setLineWidth(22)
+ctx.setLineCap(.round)
+ctx.move(to: center); ctx.addLine(to: tip); ctx.strokePath()
+let hub = CGRect(x: center.x - 36, y: center.y - 36, width: 72, height: 72)
+ctx.addEllipse(in: hub); ctx.setFillColor(c(0xFFFFFF)); ctx.fillPath()
+ctx.restoreGState()
+ctx.setFillColor(c(0xF0457A)); ctx.fillEllipse(in: hub.insetBy(dx: 20, dy: 20))
+
 let img = ctx.makeImage()!
 let rep = NSBitmapImageRep(cgImage: img)
 do {

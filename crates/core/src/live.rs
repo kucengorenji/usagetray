@@ -123,7 +123,15 @@ pub async fn read_claude_cli(inst: &Instance) -> InstanceRead {
         {
             InstanceRead::Failed("claude: get_usage returned no limits this time".into())
         }
-        Some(r) => InstanceRead::Readings(vec![r]),
+        Some(mut r) => {
+            if !r.extras.iter().any(|e| e.reset.is_some()) {
+                // The CLI leaves reset grants out of get_usage; ask the endpoint it uses.
+                if let Ok(resets) = crate::limits::claude_resets::read(inst).await {
+                    r.extras.extend(resets);
+                }
+            }
+            InstanceRead::Readings(vec![r])
+        }
         None => InstanceRead::Note("Claude account has no id".into()),
     }
 }

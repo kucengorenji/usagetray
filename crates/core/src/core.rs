@@ -99,7 +99,30 @@ pub fn range_duration(range: &str) -> Duration {
         "24h" => Duration::hours(24),
         "30d" => Duration::days(30),
         "90d" => Duration::days(90),
+        "all" => Duration::days(36500),
         _ => Duration::days(7),
+    }
+}
+
+fn merge_grok_cli_into_bot(store: &Store) {
+    let Ok(latest) = store.latest() else {
+        return;
+    };
+    for cli in latest
+        .iter()
+        .filter(|r| r.identity.key.starts_with("grok:cli:"))
+    {
+        if let Some(bot) = crate::limits::grok::shared_pool(cli, &latest) {
+            let _ = store.forget(&cli.identity.key, &cli.instance_id);
+            let merged = crate::model::Reading {
+                identity: Identity {
+                    rank: 0,
+                    ..bot.clone()
+                },
+                ..cli.clone()
+            };
+            let _ = store.put_reading(&merged);
+        }
     }
 }
 
@@ -109,8 +132,19 @@ impl Core {
         let store = if opts.demo {
             Store::memory()?
         } else {
-            Store::open(&opts.data_dir.join("usage-tray.db"))?
+            let s = Store::open(&opts.data_dir.join("usage-tray.db"))?;
+            #[cfg(not(test))]
+            {
+                let _ = crate::usage::sync::seed_embedded(&s);
+                crate::usage::sync::import_all(&s);
+            }
+            s
         };
+        // An unreleased build kept every xAI source in one `grok:shared` card. Nothing reads
+        // into it any more, so its last readings would stay on screen for good, without
+        // numbers; the Grok Bot and Grok CLI cards carry the quota now. History stays.
+        let _ = store.forget_account(crate::limits::grok::LEGACY_SHARED_KEY);
+        merge_grok_cli_into_bot(&store);
         let mut settings: Settings = store
             .kv_get("settings")
             .and_then(|s| serde_json::from_str(&s).ok())
@@ -335,6 +369,15 @@ impl Core {
                             let _ = self
                                 .store
                                 .forget(crate::limits::grok::ACCOUNT_KEY, &r.instance_id);
+                            // Same subscription as a Grok Bot account: one card for one pool.
+                            let latest = self.store.latest().unwrap_or_default();
+                            if let Some(bot) = crate::limits::grok::shared_pool(&r, &latest) {
+                                let _ = self.store.forget(&r.identity.key, &r.instance_id);
+                                r.identity = Identity {
+                                    rank: 0,
+                                    ..bot.clone()
+                                };
+                            }
                         }
                         // A live read names the account, so the instance's placeholder card
                         // from earlier passive reads is obsolete.
@@ -344,6 +387,9 @@ impl Core {
                         }
                         if let Err(e) = self.store.put_reading(&r) {
                             self.log(&format!("store {}: {e}", inst.id));
+                        }
+                        if r.identity.key.starts_with("grok:bot:") {
+                            merge_grok_cli_into_bot(&self.store);
                         }
                     }
                 }
@@ -576,6 +622,10 @@ impl Core {
     }
 
     pub fn usage_report(&self, range: &str, group: &str, mode: CostMode) -> UsageReport {
+        #[cfg(not(test))]
+        if !self.demo {
+            crate::usage::sync::import_all(&self.store);
+        }
         let now = Utc::now();
         let since = now - range_duration(range);
         let pricing = self.pricing.read().unwrap_or_else(|e| e.into_inner());
@@ -673,7 +723,7 @@ impl Core {
         }
     }
 
-    /// Limits and tokens refresh together only when the selected hourly interval is due.
+    /// Limits and tokens refresh together only when the selected interval is due.
     pub fn spawn_scheduler(self: &Arc<Self>) {
         let core = self.clone();
         tokio::spawn(async move {

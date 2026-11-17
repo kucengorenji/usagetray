@@ -16,7 +16,7 @@ USAGE:
   usagetray                 interactive terminal UI
   usagetray --once          print a text summary and exit
   usagetray --json          print the full state as JSON
-  usagetray --usage [--range 24h|7d|30d|90d] [--group provider|model|agent]
+  usagetray --usage [--range 24h|7d|30d|90d|all] [--group provider|model|agent|device]
                     [--mode usd|credits|idr|tokens] [--json]
                             print token usage and estimated cost
   usagetray --demo          use labelled demo data (no machine access)
@@ -68,10 +68,10 @@ fn parse_args() -> Result<Option<Args>, String> {
             other => return Err(format!("unknown argument {other}\n\n{HELP}")),
         }
     }
-    if !["24h", "7d", "30d", "90d"].contains(&a.range.as_str()) {
+    if !["24h", "7d", "30d", "90d", "all"].contains(&a.range.as_str()) {
         return Err(format!("unknown range {}", a.range));
     }
-    if !["provider", "model", "agent"].contains(&a.group.as_str()) {
+    if !["provider", "model", "agent", "device"].contains(&a.group.as_str()) {
         return Err(format!("unknown group {}", a.group));
     }
     Ok(Some(a))
@@ -134,8 +134,8 @@ fn print_once(s: &StateDto) {
                     format::reset_text(w, now)
                 );
             }
-            for e in &a.extras {
-                println!("    {:<32} {}", e.label, e.detail);
+            for (label, detail) in format::extra_lines(a, now) {
+                println!("    {label:<32} {detail}");
             }
             if let Some(n) = &a.note {
                 println!("    note: {n}");

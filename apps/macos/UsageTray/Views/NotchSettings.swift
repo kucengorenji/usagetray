@@ -3,9 +3,11 @@ import SwiftUI
 extension NotchDisplayMode {
     var displayName: String {
         switch self {
-        case .notchedDisplays: String(localized: "Displays with a notch")
+        case .automatic: String(localized: "The main display and any with a notch")
         case .mainDisplay: String(localized: "The main display")
         case .allDisplays: String(localized: "Every display")
+        case .builtInDisplay: String(localized: "Mac built-in display")
+        case .externalDisplay: String(localized: "External display")
         }
     }
 }
@@ -14,7 +16,6 @@ extension NotchDisplayMode {
 struct NotchSettings: View {
     @State private var isEnabled = NotchPreferences.isEnabled
     @State private var displayMode = NotchPreferences.displayMode
-    @State private var opensOnHover = NotchPreferences.behaviour.opensOnHover
     @State private var gesturesEnabled = NotchPreferences.behaviour.gesturesEnabled
     @State private var hapticsEnabled = NotchPreferences.behaviour.hapticsEnabled
     @State private var hidesInFullscreen = NotchPreferences.hidesInFullscreen
@@ -55,7 +56,7 @@ struct NotchSettings: View {
                         app?.notch.updateVisibility()
                     }
             } footer: {
-                Text("The Tray and what's playing live in the notch. On a display without one, a small black pill at the top stands in for it. Off, dropping on the notch opens a shelf, as before.").settingsFooter()
+                Text("The Tray and what's playing live in the notch. On a display without one, a notch shaped like the MacBook's is drawn at the top and works the same. Off, dropping on the notch opens a shelf, as before.").settingsFooter()
             }
 
             Section {
@@ -76,19 +77,14 @@ struct NotchSettings: View {
             .disabled(!isEnabled)
 
             Section {
-                Picker("Open With", selection: $opensOnHover) {
-                    Text("A click (hovering peeks)").tag(false)
-                    Text("Hovering").tag(true)
-                }
                 Toggle("Swipe to Open and Close", isOn: $gesturesEnabled)
                 Toggle("Haptic Feedback", isOn: $hapticsEnabled)
             } header: {
                 Text("Opening")
             } footer: {
-                Text("Two fingers down on the notch opens it, up closes it; left and right over the player skip tracks. Dragging a file to the notch always opens the Tray.").settingsFooter()
+                Text("Push the pointer upward against the top edge of the notch to make it spring out, then click to open. Passing over it does nothing. Two fingers down opens it, up closes it; left and right switch tabs. Dragging a file always opens the Tray.").settingsFooter()
             }
             .disabled(!isEnabled)
-            .onChange(of: opensOnHover) { _, _ in saveBehaviour() }
             .onChange(of: gesturesEnabled) { _, _ in saveBehaviour() }
             .onChange(of: hapticsEnabled) { _, _ in saveBehaviour() }
 
@@ -132,7 +128,6 @@ struct NotchSettings: View {
 
     private func saveBehaviour() {
         NotchPreferences.behaviour = NotchBehaviour(
-            opensOnHover: opensOnHover,
             gesturesEnabled: gesturesEnabled,
             hapticsEnabled: hapticsEnabled
         )

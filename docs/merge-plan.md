@@ -24,7 +24,7 @@ The Windows notch app and the terminal app stay as they are.
 ## Behaviour
 
 - Tabs: **Home · Music · Usage · Tray** (Music is new, see "UI direction").
-  The notch opens on the last tab used; a file dragged to the notch still switches to Tray.
+  The notch always opens on Home; a file dragged to the notch still switches to Tray, and a `notch/<tab>` link opens its tab.
 - The Usage tab holds limits only.
   Token usage and cost live in a separate report window, and UsageTray's settings become one pane in Settings.
 - The closed notch shows a provider logo and the percentage left only when a limit is at or below 20%, or exhausted.
@@ -56,19 +56,42 @@ The features are the ones above; the reference sets only how they look and move.
 
 ### Tab switcher
 
-- A floating glass pill centred just below the open panel, not inside it.
-- Icons only, except the active tab, which is a filled capsule with icon and label.
-- A gear at the end of the pill opens Settings.
-- Switching tabs springs the panel to the new tab's size; each tab has its own size instead of one fixed size.
+- In the open panel's top band, level with the hardware notch, which is otherwise empty.
+  The tabs sit left of the notch and the gear right of it, each hugging the notch so they stay put as the panel resizes.
+  A simulated notch on an external display gets the same layout as the hardware one, so nothing wanders off to the corners there.
+  (The first version floated them in a glass pill under the panel; a later one put them in a row under the band, which left too much empty space above the content.)
+- Icons only, every tab the same width, the active one in a filled capsule: switching tabs moves only the highlight, never the row.
+  The highlight is one capsule under the row, placed by the tab's index, so it glides straight from the previous tab; a `matchedGeometryEffect` one flew in from the far right whenever the panel's window grew for a wider tab.
+  The gear, which opens Settings, sits right next to the notch, and the active tab's name just right of the gear.
+- Switching tabs springs the panel to the new tab's size; each tab has its own size instead of one fixed size, never narrower than the tab bar needs.
+  The old tab's content slides out sideways and the new one's in, the way the tabs went, with no blur (blurring a whole tab every frame made switching lag).
+  Both halves read the direction as the slide runs: a view going away keeps the transition it last rendered with, so a stored direction sent the old tab out the way the previous switch went.
+  The open notch's content sits outside the shape's frame, laid out at the panel's width, which doesn't change from tab to tab, and is only masked to the body: inside the body's frame, whose origin moves as the body widens, the outgoing and incoming tab and the tab's name rode that origin and swept sideways by half the change in width, the way the panel grew, not the way the tabs went.
+- Stepping stops at the first and last tab instead of running on round to the other end, which sent the highlight back against the hand.
+- Shift-scrolling over the open notch steps through the tabs: a wheel click is one tab, trackpad scrolling one tab per short stretch, and never two tabs closer together than a switch takes (`NotchTabScroll`).
+- Two fingers sideways over the open notch switch tabs too, left for the next: anywhere over Home, Music and Usage, and over a full Tray only in the top band, since there the gesture scrolls the files.
+  Swiping sideways over the player no longer skips tracks: one gesture meaning two things in one panel made switching tabs unpredictable, and the player's buttons skip.
+  One tab per gesture, by the fingers' net movement (`NotchTabSwipe`).
+  The axis waits for a few points of movement and has to be clearly sideways, so a scroll down that starts with a pixel of sideways jitter never switches tabs, and fingers settling back as they lift never step the other way.
+
+- The closed notch's wings never cover a menu bar icon.
+  macOS puts the icons as close to the notch as they fit, so each time the wings come out the icons are measured (each app's `AXExtrasMenuBar`, with the Accessibility permission the shake gesture already has; the menu bar draws every icon in one window, so there is nothing to measure without it).
+  The right wing narrows to stop short of the first icon, and with no room for one at all both wings go left of the camera.
 
 ### Home
 
-One row of cards, the way the reference's Nook view lays them out:
+One card of rings, one per account, nothing else: what is playing has the Music tab, and a drag onto the notch opens the Tray on its own.
 
-- **Now Playing** card: artwork with the source app's icon in its corner, title, album or artist, and previous / play-pause / next.
-- **Usage gauges**: one tall card per limit worth watching (the lowest few, at most three), filled from the bottom to the percentage left, with the provider logo top-left and the percentage top-right, coloured by level.
-- **Tray** card where the reference has its timer and to-dos: the latest items, draggable, and a count.
-- Clicking a card opens its tab.
+- Each account has two rings round the provider's logo: inside, what is left of its 5-hour limit (its tightest limit when it has none); outside, thinner, its tightest weekly limit.
+  An account with only one of them has one ring.
+- Colour is the only signal on a ring: green with plenty left, yellow when it is getting low, red when it is nearly or fully used up. No pace mark; that is the Usage tab's.
+- A red weekly ring turns the 5-hour ring and its number red too: what is left of five hours can't be used past what is left of the week.
+- Under it, the account's short name (`AccountNames`): an email's name part, or the profile it is signed in from when two accounts of one provider share an email (`~/.codex-work` is "work").
+- A weekly limit at or below 5% puts the notch's warning sign on the ring: an orange triangle while some is left, a red octagon once it is gone.
+- The closed notch shows that warning only until the notch is opened: then it goes back to whatever else it has (media, the Tray) or to plain.
+  It warns again when something new comes up: another account, or a limit going from nearly to fully used up.
+- Rings keep their place: by provider (Codex, Claude, Grok, Antigravity, Cursor), then by name.
+- Clicking the card opens Usage.
 
 ### Music
 
@@ -78,11 +101,17 @@ This is the existing Home player moved to its own tab; nothing about the media s
 
 ### Usage
 
-Laid out like the reference's Calendar view: two columns.
+Every account and every limit is visible at once: no selection and no scrolling.
+(This replaced the first, Calendar-style layout of an account list beside the selected account's limits.)
 
-- Left: one card per account, with a coloured bar on its left edge in the provider's colour, the account name, and the next reset time.
-  A stopped instance gets a green **Start** pill where the reference has **Join**.
-- Right: the selected account's limits as bars with the window-progress marker, the reset pill, and pace.
+- One card per account, with a coloured stripe in the provider's colour, the account name, its plan, and a green **Start** pill for a stopped instance.
+- Every limit in the card on three lines, as the Windows app shows it: name, the countdown to its reset (↻ 4h 38m) and what is left; the bar with the window-progress marker; then how much is used, the reset's clock time and the pace.
+- Core's extras (credits, the billing period) under the limits.
+- Resets an account holds apart from its windows' own — Codex's banked resets, Claude's full and Fable resets — are a badge in the card's header, ↻ and how many, one per kind, as in the Windows app.
+  Hovering shows each reset: whether it can be used now and when it expires, with the time left.
+  The details are drawn inside the notch's panel, not as a popover: a popover is a window of its own, and the panel, above ordinary windows, covers it.
+  Spent and expired resets drop out on their own; Claude's grants come from the same status read the Windows app uses (`claude_resets`), and no badge shows when it can't be read.
+- A provider's cards stay together in one column, in the same order as Home's rings; the groups are packed into as few columns as keep the tab short, up to four, and the notch opens to exactly that size (`UsageLayout`).
 - Header: when the last refresh ran and when the next is due, plus Refresh.
 
 ### Tray

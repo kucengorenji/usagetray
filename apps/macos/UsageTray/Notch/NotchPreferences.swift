@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// Settings → Notch, backed by UserDefaults.
 nonisolated enum NotchPreferences {
@@ -9,10 +9,8 @@ nonisolated enum NotchPreferences {
     private enum Key {
         static let isEnabled = "notch.enabled"
         static let displayMode = "notch.displayMode"
-        static let opensOnHover = "notch.opensOnHover"
         static let gesturesEnabled = "notch.gestures"
         static let hapticsEnabled = "notch.haptics"
-        static let lastTab = "notch.lastTab"
         static let hidesInFullscreen = "notch.hidesInFullscreen"
         static let mediaEnabled = "notch.media"
         static let prefersYouTubeMusic = "notch.prefersYouTubeMusic"
@@ -27,20 +25,18 @@ nonisolated enum NotchPreferences {
     }
 
     static var displayMode: NotchDisplayMode {
-        get { defaults.string(forKey: Key.displayMode).flatMap(NotchDisplayMode.init(rawValue:)) ?? .notchedDisplays }
+        get { defaults.string(forKey: Key.displayMode).flatMap(NotchDisplayMode.init(rawValue:)) ?? .automatic }
         set { defaults.set(newValue.rawValue, forKey: Key.displayMode) }
     }
 
     static var behaviour: NotchBehaviour {
         get {
             NotchBehaviour(
-                opensOnHover: defaults.object(forKey: Key.opensOnHover) as? Bool ?? false,
                 gesturesEnabled: defaults.object(forKey: Key.gesturesEnabled) as? Bool ?? true,
                 hapticsEnabled: defaults.object(forKey: Key.hapticsEnabled) as? Bool ?? true
             )
         }
         set {
-            defaults.set(newValue.opensOnHover, forKey: Key.opensOnHover)
             defaults.set(newValue.gesturesEnabled, forKey: Key.gesturesEnabled)
             defaults.set(newValue.hapticsEnabled, forKey: Key.hapticsEnabled)
         }
@@ -65,10 +61,15 @@ nonisolated enum NotchPreferences {
         set { defaults.set(newValue, forKey: Key.prefersYouTubeMusic) }
     }
 
-    /// The menu bar icon (D17). Only ever hidden while the notch is on —
-    /// otherwise nothing would be left to reach Settings from.
-    static var showsMenuBarIcon: Bool {
-        get { !isEnabled || (defaults.object(forKey: Key.showsMenuBarIcon) as? Bool ?? true) }
+    /// The menu bar icon (D17). Off unless switched on: the notch is the
+    /// app's home, and its gear and right-click menu reach Settings and
+    /// Quit. Always shown while the notch is off — otherwise nothing would
+    /// be left to reach Settings from.
+    @MainActor static var showsMenuBarIcon: Bool {
+        get {
+            let missingDisplay = NotchGeometry.placements(for: NSScreen.screens.map(NotchGeometry.screen), mode: displayMode).isEmpty
+            return !isEnabled || missingDisplay || (defaults.object(forKey: Key.showsMenuBarIcon) as? Bool ?? false)
+        }
         set { defaults.set(newValue, forKey: Key.showsMenuBarIcon) }
     }
 
@@ -76,11 +77,6 @@ nonisolated enum NotchPreferences {
     static var appearance: NotchAppearance {
         get { defaults.string(forKey: Key.appearance).flatMap(NotchAppearance.init(rawValue:)) ?? .liquidGlass }
         set { defaults.set(newValue.rawValue, forKey: Key.appearance) }
-    }
-
-    static var lastTab: NotchTab {
-        get { defaults.string(forKey: Key.lastTab).flatMap(NotchTab.init(rawValue:)) ?? .home }
-        set { defaults.set(newValue.rawValue, forKey: Key.lastTab) }
     }
 }
 
