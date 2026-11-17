@@ -445,10 +445,35 @@ fn geo_for(
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
 struct Monitor {
     /// Work in physical pixels; `scale` converts DIPs.
     rect: RECT,
     dpi: u32,
+    primary: bool,
+}
+
+unsafe extern "system" fn collect_monitor(
+    hmon: HMONITOR,
+    _: HDC,
+    _: *mut RECT,
+    lp: LPARAM,
+) -> BOOL {
+    let mut mi = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if unsafe { GetMonitorInfoW(hmon, &mut mi) }.as_bool() {
+        let (mut dx, mut dy) = (96u32, 96u32);
+        let _ = unsafe { GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) };
+        let list = unsafe { &mut *(lp.0 as *mut Vec<Monitor>) };
+        list.push(Monitor {
+            rect: mi.rcMonitor,
+            dpi: dx,
+            primary: (mi.dwFlags & 1) != 0,
+        });
+    }
+    BOOL(1)
 }
 
 impl Monitor {
@@ -465,8 +490,25 @@ impl Monitor {
             Monitor {
                 rect: mi.rcMonitor,
                 dpi: dx,
+                primary: (mi.dwFlags & 1) != 0,
             }
         }
+    }
+    fn all() -> Vec<Self> {
+        let mut list: Vec<Monitor> = Vec::new();
+        unsafe {
+            let _ = EnumDisplayMonitors(
+                None,
+                None,
+                Some(collect_monitor),
+                LPARAM(&mut list as *mut Vec<Monitor> as isize),
+            );
+        }
+        list.sort_by_key(|m| (!m.primary, m.rect.left, m.rect.top));
+        if list.is_empty() {
+            list.push(Self::primary());
+        }
+        list
     }
     fn scale(&self) -> f32 {
         self.dpi as f32 / 96.0
@@ -479,8 +521,23 @@ impl Monitor {
     }
 }
 
+/// Secondary display window: shows the closed notch (with wings, alerts, and peek) and
+/// becomes the active notch window if hovered or clicked.
+struct Peer {
+    hwnd: HWND,
+    mon: Monitor,
+    win_dip: (f32, f32),
+    surface: Surface,
+    region: Option<(i32, i32, i32, i32)>,
+    hidden: bool,
+    clear_checks: u32,
+}
+
 struct App {
     hwnd: HWND,
+    /// Initial window created in `run()`, kept fixed for timers, background posts, and tray.
+    tray_hwnd: HWND,
+    peers: Vec<Peer>,
     f: Factories,
     dev: Device,
     surface: Surface,
@@ -585,37 +642,113 @@ impl App {
         (self.mon.h_dip() * 0.86).min(820.0)
     }
 
-    /// Window size and position for the current monitor: wide enough for the open notch
-    /// and its shadow, centred at the top edge.
+    /// Window size and position for every connected monitor: wide enough for the open notch
+    /// and its shadow, centred at each display's top edge.
     fn place(&mut self) {
-        self.mon = Monitor::primary();
-        let s = self.scale();
-        let w = (MAX_W + 2.0 * MARGIN).min(self.mon.w_dip());
-        let h = self.max_open_h() + MARGIN;
-        self.win_dip = (w, h);
-        let px = ((w * s).ceil() as i32, (h * s).ceil() as i32);
-        let x = self.mon.rect.left + ((self.mon.rect.right - self.mon.rect.left) - px.0) / 2;
-        let y = self.mon.rect.top;
-        unsafe {
-            let _ = SetWindowPos(
-                self.hwnd,
-                Some(HWND_TOPMOST),
-                x,
-                y,
-                px.0,
-                px.1,
-                SWP_NOACTIVATE,
-            );
+        let mons = Monitor::all();
+        while self.peers.len() + 1 < mons.len() {
+            let Ok(hwnd) = create_notch_hwnd() else {
+                break;
+            };
+            let Ok(surface) = Surface::new(&self.dev, hwnd, (1, 1), mons[0].dpi as f32) else {
+                unsafe {
+                    let _ = DestroyWindow(hwnd);
+                }
+                break;
+            };
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+            self.peers.push(Peer {
+                hwnd,
+                mon: mons[0],
+                win_dip: (MAX_W + 2.0 * MARGIN, 400.0),
+                surface,
+                region: None,
+                hidden: false,
+                clear_checks: 0,
+            });
         }
-        if let Err(e) = self
-            .surface
-            .resize((px.0 as u32, px.1 as u32), self.mon.dpi as f32)
-        {
-            self.core.log(&format!("resize: {e}"));
+        while self.peers.len() + 1 > mons.len() {
+            if let Some(peer) = self.peers.pop() {
+                unsafe {
+                    let _ = DestroyWindow(peer.hwnd);
+                }
+            }
+        }
+        let active_idx = mons
+            .iter()
+            .position(|m| m.rect == self.mon.rect)
+            .unwrap_or(0);
+        self.mon = mons[active_idx];
+        let mut rest = mons
+            .into_iter()
+            .enumerate()
+            .filter(|(i, _)| *i != active_idx)
+            .map(|(_, m)| m);
+        for peer in &mut self.peers {
+            if let Some(m) = rest.next() {
+                peer.mon = m;
+            }
+        }
+
+        let place_one = |hwnd: HWND, mon: &Monitor, surface: &mut Surface| -> Option<(f32, f32)> {
+            let s = mon.scale();
+            let w = (MAX_W + 2.0 * MARGIN).min(mon.w_dip());
+            let h = (mon.h_dip() * 0.86).min(820.0) + MARGIN;
+            let px = ((w * s).ceil() as i32, (h * s).ceil() as i32);
+            let x = mon.rect.left + ((mon.rect.right - mon.rect.left) - px.0) / 2;
+            let y = mon.rect.top;
+            unsafe {
+                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, px.0, px.1, SWP_NOACTIVATE);
+            }
+            if let Err(e) = surface.resize((px.0 as u32, px.1 as u32), mon.dpi as f32) {
+                self.core.log(&format!("resize: {e}"));
+                return None;
+            }
+            Some((w, h))
+        };
+
+        if let Some(dip) = place_one(self.hwnd, &self.mon, &mut self.surface) {
+            self.win_dip = dip;
+        } else {
             self.recover();
+            return;
+        }
+        for peer in &mut self.peers {
+            if let Some(dip) = place_one(peer.hwnd, &peer.mon, &mut peer.surface) {
+                peer.win_dip = dip;
+                peer.region = None;
+            }
         }
         self.region = None;
         self.shadow = None;
+        self.settled_frames = 0;
+        self.retarget(true);
+    }
+
+    fn activate_hwnd(&mut self, target: HWND) {
+        let Some(idx) = self.peers.iter().position(|p| p.hwnd == target) else {
+            return;
+        };
+        let peer = &mut self.peers[idx];
+        std::mem::swap(&mut self.hwnd, &mut peer.hwnd);
+        std::mem::swap(&mut self.mon, &mut peer.mon);
+        std::mem::swap(&mut self.win_dip, &mut peer.win_dip);
+        std::mem::swap(&mut self.surface, &mut peer.surface);
+        std::mem::swap(&mut self.region, &mut peer.region);
+        std::mem::swap(&mut self.hidden, &mut peer.hidden);
+        std::mem::swap(&mut self.clear_checks, &mut peer.clear_checks);
+        self.tracking = false;
+        self.mouse = None;
+        self.hover = None;
+        self.pressed = None;
+        self.content_cache = None;
+        self.shadow = None;
+        self.region = None;
+        peer.region = None;
+        self.settled_frames = 0;
+        self.tray.update(&self.f, &self.state, self.mon.dpi);
         self.retarget(true);
     }
 
@@ -773,7 +906,8 @@ impl App {
 
     /// Whether the visualizer's bars are on screen right now.
     fn bars_visible(&self) -> bool {
-        if self.hidden || !self.playing.as_ref().is_some_and(|n| n.playing) {
+        let any_visible = !self.hidden || self.peers.iter().any(|p| !p.hidden);
+        if !any_visible || !self.playing.as_ref().is_some_and(|n| n.playing) {
             return false;
         }
         let open = matches!(self.mode, Mode::Open { .. });
@@ -872,11 +1006,13 @@ impl App {
         let t0 = Instant::now();
         let partial = self.partial_rect();
         self.render(partial);
+        self.render_peers();
         let ms = t0.elapsed().as_secs_f32() * 1000.0;
         self.update_region();
         let st = &mut self.frame_stats;
         *st = (st.0 + 1, st.1 + ms, st.2.max(ms));
-        self.in_motion = self.animating() && !self.hidden;
+        let any_visible = !self.hidden || self.peers.iter().any(|p| !p.hidden);
+        self.in_motion = self.animating() && any_visible;
         let vis = self.bars_visible();
         self.audio
             .set_active(vis && self.prefs.live_visualizer && self.prefs.now_playing);
@@ -904,9 +1040,9 @@ impl App {
         // else does; while the shape moves, its own frames carry them.
         unsafe {
             if vis && !self.in_motion {
-                SetTimer(Some(self.hwnd), T_VIS, 33, None);
+                SetTimer(Some(self.tray_hwnd), T_VIS, 33, None);
             } else {
-                let _ = KillTimer(Some(self.hwnd), T_VIS);
+                let _ = KillTimer(Some(self.tray_hwnd), T_VIS);
             }
         }
     }
@@ -1064,6 +1200,52 @@ impl App {
         self.text = text;
     }
 
+    fn render_peers(&mut self) {
+        if self.peers.is_empty() {
+            return;
+        }
+        let tone = self.tone();
+        let closed = self.closed_size();
+        let wing = self.wing.value;
+        let peek_reveal = self.peek_reveal.value;
+        let minimal = self.prefs.minimal;
+        let glass = self.prefs.glass;
+        let mut peers = std::mem::take(&mut self.peers);
+        let mut text = std::mem::take(&mut self.text);
+        {
+            let v = self.still();
+            for peer in &mut peers {
+                if peer.hidden {
+                    continue;
+                }
+                let g = geo_for(
+                    closed,
+                    wing,
+                    0.0,
+                    peek_reveal,
+                    (closed.0, closed.1),
+                    (MAX_W, 180.0),
+                    peer.win_dip.0,
+                    (minimal, glass),
+                );
+                let dc = peer.surface.dc.clone();
+                let drawn = (|| -> Result<()> {
+                    let mut c = Canvas::new(&dc, &self.f, &mut text, false)?;
+                    unsafe { dc.BeginDraw() };
+                    c.clear(Color(0.0, 0.0, 0.0, 0.0));
+                    compose(&mut c, &g, &v, self.peek.as_ref(), tone, Layers::default());
+                    unsafe { dc.EndDraw(None, None)? };
+                    Ok(())
+                })();
+                if drawn.is_ok() && peer.surface.present().is_ok() {
+                    update_window_region(peer.hwnd, &mut peer.region, &g, peer.mon.scale(), false);
+                }
+            }
+        }
+        self.text = text;
+        self.peers = peers;
+    }
+
     /// Rebuild GPU resources after a driver reset or device removal.
     fn recover(&mut self) {
         let rebuilt = Device::new(&self.f).and_then(|dev| {
@@ -1082,6 +1264,14 @@ impl App {
                 self.art = None;
                 self.app_icon = None;
                 self.sync_media_bitmaps();
+                for peer in &mut self.peers {
+                    if let Ok(ps) =
+                        Surface::new(&self.dev, peer.hwnd, peer.surface.px, peer.mon.dpi as f32)
+                    {
+                        peer.surface = ps;
+                        peer.region = None;
+                    }
+                }
             }
             Err(e) => self.core.log(&format!("recreate device: {e}")),
         }
@@ -1092,30 +1282,7 @@ impl App {
     fn update_region(&mut self) {
         let g = self.geo();
         let s = self.scale();
-        let m = MARGIN * g.lift;
-        let x0 = ((g.x() - g.ear() - m) * s).floor() as i32;
-        let x1 = ((g.x() + g.w + g.ear() + m) * s).ceil() as i32;
-        let y1 = ((g.h + m) * s).ceil() as i32;
-        let rr = ((g.r * 2.0 + m) * s) as i32;
-        let key = (x0, x1, y1, rr);
-        if self.region == Some(key) {
-            return;
-        }
-        self.region = Some(key);
-        let mut origin = POINT::default();
-        unsafe {
-            let _ = ClientToScreen(self.hwnd, &mut origin);
-        }
-        *SHAPE_PX.lock().unwrap_or_else(|e| e.into_inner()) = (
-            origin.x + x0,
-            origin.y,
-            origin.x + x1,
-            origin.y + ((g.h * s).ceil() as i32).max(1),
-        );
-        unsafe {
-            let rgn = CreateRoundRectRgn(x0, -rr, x1 + 1, y1 + 1, rr, rr);
-            SetWindowRgn(self.hwnd, Some(rgn), false);
-        }
+        update_window_region(self.hwnd, &mut self.region, &g, s, true);
     }
 
     fn shape_rect(&self) -> Rect {
@@ -1150,13 +1317,18 @@ impl App {
             pinned: pinned || keep_pin,
         };
         unsafe {
-            let _ = KillTimer(Some(self.hwnd), T_CLOSE);
-            let _ = KillTimer(Some(self.hwnd), T_PEEK);
+            let _ = KillTimer(Some(self.tray_hwnd), T_CLOSE);
+            let _ = KillTimer(Some(self.tray_hwnd), T_PEEK);
         }
         if pinned && !keep_pin {
             // Activate after this handler returns, so `WM_ACTIVATE` is not re-entrant.
             unsafe {
-                let _ = PostMessageW(Some(self.hwnd), WM_ACTIVATE_LATER, WPARAM(0), LPARAM(0));
+                let _ = PostMessageW(
+                    Some(self.tray_hwnd),
+                    WM_ACTIVATE_LATER,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
             }
             if self.hook.is_none() {
                 let hinst: Option<HINSTANCE> =
@@ -1186,13 +1358,13 @@ impl App {
         self.closed_at = Instant::now();
         self.pressed = None;
         unsafe {
-            let _ = KillTimer(Some(self.hwnd), T_CLOSE);
-            let _ = KillTimer(Some(self.hwnd), T_PEEK);
+            let _ = KillTimer(Some(self.tray_hwnd), T_CLOSE);
+            let _ = KillTimer(Some(self.tray_hwnd), T_PEEK);
         }
         self.retarget(false);
         // A queued alert shows once the notch is closed.
         unsafe {
-            let _ = PostMessageW(Some(self.hwnd), WM_PEEK, WPARAM(0), LPARAM(0));
+            let _ = PostMessageW(Some(self.tray_hwnd), WM_PEEK, WPARAM(0), LPARAM(0));
         }
     }
 
@@ -1333,7 +1505,12 @@ impl App {
             self.played_at = Some(Instant::now());
         } else if self.played_at.is_some() {
             unsafe {
-                SetTimer(Some(self.hwnd), T_MEDIA_IDLE, PAUSED_LINGER + 100, None);
+                SetTimer(
+                    Some(self.tray_hwnd),
+                    T_MEDIA_IDLE,
+                    PAUSED_LINGER + 100,
+                    None,
+                );
             }
         }
         self.sync_media_bitmaps();
@@ -1392,7 +1569,7 @@ impl App {
         self.mode = Mode::Peek;
         self.retarget(false);
         unsafe {
-            SetTimer(Some(self.hwnd), T_PEEK, 6000, None);
+            SetTimer(Some(self.tray_hwnd), T_PEEK, 6000, None);
         }
     }
 
@@ -1532,35 +1709,60 @@ impl App {
 
     /// Full-screen apps (games, video, slides) get the top edge to themselves.
     fn check_fullscreen(&mut self) {
-        let why = self
-            .prefs
-            .hide_in_fullscreen
-            .then(|| fullscreen_in_front(self.hwnd, &self.mon))
-            .flatten();
+        let mut own = vec![self.hwnd];
+        own.extend(self.peers.iter().map(|p| p.hwnd));
+
+        let enabled = self.prefs.hide_in_fullscreen;
         let pinned = matches!(self.mode, Mode::Open { pinned: true });
-        // Step aside at once, come back only after two clear checks in a row, so a moment
-        // when the game is not detected does not flash the notch over it.
-        self.clear_checks = if why.is_some() {
-            0
-        } else {
-            self.clear_checks + 1
-        };
-        let hide = !pinned && (why.is_some() || (self.hidden && self.clear_checks < 2));
-        if hide == self.hidden {
-            return;
+        let mut show = sync_fullscreen_window(
+            self.hwnd,
+            &self.mon,
+            &own,
+            enabled,
+            pinned,
+            &mut self.clear_checks,
+            &mut self.hidden,
+            &self.core,
+            true,
+        );
+        for peer in &mut self.peers {
+            show |= sync_fullscreen_window(
+                peer.hwnd,
+                &peer.mon,
+                &own,
+                enabled,
+                false,
+                &mut peer.clear_checks,
+                &mut peer.hidden,
+                &self.core,
+                false,
+            );
         }
-        self.hidden = hide;
-        trace(&self.core, &format!("hidden={hide} {}", why.unwrap_or("")));
-        unsafe {
-            let _ = ShowWindow(self.hwnd, if hide { SW_HIDE } else { SW_SHOWNOACTIVATE });
-        }
-        if !hide {
-            let _ = SetWindowPos_topmost(self.hwnd);
+        if show {
             self.request_frame();
         }
     }
 
-    fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+    fn handle(&mut self, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        if hwnd != self.hwnd {
+            match msg {
+                WM_MOUSEMOVE => {
+                    if matches!(self.mode, Mode::Closed | Mode::Peek) {
+                        self.activate_hwnd(hwnd);
+                    } else {
+                        return Some(LRESULT(0));
+                    }
+                }
+                WM_LBUTTONDOWN => {
+                    if self.mode != Mode::Closed {
+                        self.close();
+                    }
+                    self.activate_hwnd(hwnd);
+                }
+                WM_MOUSELEAVE | WM_TIMER => return Some(LRESULT(0)),
+                _ => {}
+            }
+        }
         let s = self.scale();
         let dip = |lp: LPARAM| {
             let x = (lp.0 & 0xffff) as i16 as f32 / s;
@@ -1608,14 +1810,14 @@ impl App {
                 let inside = self.mouse_inside();
                 match self.mode {
                     Mode::Closed if inside => unsafe {
-                        SetTimer(Some(self.hwnd), T_OPEN, 90, None);
+                        SetTimer(Some(self.tray_hwnd), T_OPEN, 90, None);
                     },
                     Mode::Peek if inside => self.open(false),
                     Mode::Open { pinned: false } => unsafe {
                         if inside {
-                            let _ = KillTimer(Some(self.hwnd), T_CLOSE);
+                            let _ = KillTimer(Some(self.tray_hwnd), T_CLOSE);
                         } else if self.pressed.is_none() {
-                            SetTimer(Some(self.hwnd), T_CLOSE, 320, None);
+                            SetTimer(Some(self.tray_hwnd), T_CLOSE, 320, None);
                         }
                     },
                     _ => {}
@@ -1637,29 +1839,29 @@ impl App {
                 }
                 self.mouse = None;
                 unsafe {
-                    let _ = KillTimer(Some(self.hwnd), T_OPEN);
+                    let _ = KillTimer(Some(self.tray_hwnd), T_OPEN);
                     if self.mode == (Mode::Open { pinned: false }) && self.pressed.is_none() {
-                        SetTimer(Some(self.hwnd), T_CLOSE, 320, None);
+                        SetTimer(Some(self.tray_hwnd), T_CLOSE, 320, None);
                     }
                 }
                 self.request_frame();
             }
             WM_TIMER => match wp.0 {
                 T_OPEN => unsafe {
-                    let _ = KillTimer(Some(self.hwnd), T_OPEN);
+                    let _ = KillTimer(Some(self.tray_hwnd), T_OPEN);
                     if self.mouse_inside() && matches!(self.mode, Mode::Closed | Mode::Peek) {
                         self.open(false);
                     }
                 },
                 T_CLOSE => unsafe {
-                    let _ = KillTimer(Some(self.hwnd), T_CLOSE);
+                    let _ = KillTimer(Some(self.tray_hwnd), T_CLOSE);
                     if self.mode == (Mode::Open { pinned: false }) && !self.mouse_inside() {
                         self.close();
                     }
                 },
                 T_PEEK => {
                     unsafe {
-                        let _ = KillTimer(Some(self.hwnd), T_PEEK);
+                        let _ = KillTimer(Some(self.tray_hwnd), T_PEEK);
                     }
                     if self.mode == Mode::Peek {
                         self.mode = Mode::Open { pinned: false };
@@ -1670,7 +1872,7 @@ impl App {
                 T_VIS => self.request_frame(),
                 T_MEDIA_IDLE => {
                     unsafe {
-                        let _ = KillTimer(Some(self.hwnd), T_MEDIA_IDLE);
+                        let _ = KillTimer(Some(self.tray_hwnd), T_MEDIA_IDLE);
                     }
                     self.retarget(false);
                 }
@@ -1814,18 +2016,82 @@ impl App {
                     _ => {}
                 }
             }
-            WM_DPICHANGED | WM_DISPLAYCHANGE => self.place(),
-            WM_SETTINGCHANGE => {
+            WM_DPICHANGED => self.place(),
+            WM_DISPLAYCHANGE if hwnd == self.tray_hwnd => self.place(),
+            WM_SETTINGCHANGE if hwnd == self.tray_hwnd => {
                 self.reduced_motion = !client_animations();
                 self.tray.add(&self.f, &self.state, self.mon.dpi);
                 self.place();
             }
-            m if m == self.taskbar_created && m != 0 => {
+            m if m == self.taskbar_created && m != 0 && hwnd == self.tray_hwnd => {
                 self.tray.add(&self.f, &self.state, self.mon.dpi);
             }
             _ => return None,
         }
         Some(LRESULT(0))
+    }
+}
+
+fn update_window_region(
+    hwnd: HWND,
+    region: &mut Option<(i32, i32, i32, i32)>,
+    g: &Geo,
+    s: f32,
+    save_shape: bool,
+) {
+    let m = MARGIN * g.lift;
+    let x0 = ((g.x() - g.ear() - m) * s).floor() as i32;
+    let x1 = ((g.x() + g.w + g.ear() + m) * s).ceil() as i32;
+    let y1 = ((g.h + m) * s).ceil() as i32;
+    let rr = ((g.r * 2.0 + m) * s) as i32;
+    let key = (x0, x1, y1, rr);
+    if *region == Some(key) {
+        return;
+    }
+    *region = Some(key);
+    if save_shape {
+        let mut origin = POINT::default();
+        unsafe {
+            let _ = ClientToScreen(hwnd, &mut origin);
+        }
+        *SHAPE_PX.lock().unwrap_or_else(|e| e.into_inner()) = (
+            origin.x + x0,
+            origin.y,
+            origin.x + x1,
+            origin.y + ((g.h * s).ceil() as i32).max(1),
+        );
+    }
+    unsafe {
+        let rgn = CreateRoundRectRgn(x0, -rr, x1 + 1, y1 + 1, rr, rr);
+        SetWindowRgn(hwnd, Some(rgn), false);
+    }
+}
+
+fn create_notch_hwnd() -> Result<HWND> {
+    unsafe {
+        let hinst: HINSTANCE = GetModuleHandleW(None)?.into();
+        let hwnd = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
+            CLASS,
+            w!("UsageTray"),
+            WS_POPUP,
+            0,
+            0,
+            1,
+            1,
+            None,
+            None,
+            Some(hinst),
+            None,
+        )?;
+        let off = BOOL(1);
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_TRANSITIONS_FORCEDISABLED,
+            &off as *const BOOL as *const _,
+            std::mem::size_of::<BOOL>() as u32,
+        );
+        Ok(hwnd)
     }
 }
 
@@ -1857,8 +2123,40 @@ fn client_animations() -> bool {
     on.as_bool()
 }
 
+#[allow(clippy::too_many_arguments)]
+fn sync_fullscreen_window(
+    hwnd: HWND,
+    mon: &Monitor,
+    own: &[HWND],
+    enabled: bool,
+    pinned: bool,
+    clear_checks: &mut u32,
+    hidden: &mut bool,
+    core: &Core,
+    log_trace: bool,
+) -> bool {
+    let why = enabled.then(|| fullscreen_in_front(own, mon)).flatten();
+    *clear_checks = if why.is_some() { 0 } else { *clear_checks + 1 };
+    let hide = !pinned && (why.is_some() || (*hidden && *clear_checks < 2));
+    if hide == *hidden {
+        return false;
+    }
+    *hidden = hide;
+    if log_trace {
+        trace(core, &format!("hidden={hide} {}", why.unwrap_or("")));
+    }
+    unsafe {
+        let _ = ShowWindow(hwnd, if hide { SW_HIDE } else { SW_SHOWNOACTIVATE });
+    }
+    if !hide {
+        let _ = SetWindowPos_topmost(hwnd);
+        return true;
+    }
+    false
+}
+
 /// Why the notch should step aside right now, if it should.
-fn fullscreen_in_front(own: HWND, mon: &Monitor) -> Option<&'static str> {
+fn fullscreen_in_front(own: &[HWND], mon: &Monitor) -> Option<&'static str> {
     unsafe {
         if let Ok(st) = SHQueryUserNotificationState() {
             if st == QUNS_BUSY || st == QUNS_RUNNING_D3D_FULL_SCREEN || st == QUNS_PRESENTATION_MODE
@@ -1867,7 +2165,7 @@ fn fullscreen_in_front(own: HWND, mon: &Monitor) -> Option<&'static str> {
             }
         }
         let fg = GetForegroundWindow();
-        if fg.0.is_null() || fg == own {
+        if fg.0.is_null() || own.contains(&fg) {
             return None;
         }
         // A game in a window that locks the pointer (browser pointer lock, ClipCursor) keeps
@@ -1912,9 +2210,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         let Ok(mut slot) = cell.try_borrow_mut() else {
             return None;
         };
-        slot.as_mut().and_then(|app| app.handle(msg, wp, lp))
+        slot.as_mut().and_then(|app| app.handle(hwnd, msg, wp, lp))
     });
-    if msg == WM_DESTROY {
+    if msg == WM_DESTROY && hwnd.0 as isize == HWND_RAW.load(Ordering::SeqCst) {
         unsafe { PostQuitMessage(0) };
     }
     match handled {
@@ -1997,27 +2295,7 @@ fn run(args: Args) -> Result<()> {
             ..Default::default()
         };
         RegisterClassExW(&wc);
-        let hwnd = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
-            CLASS,
-            w!("UsageTray"),
-            WS_POPUP,
-            0,
-            0,
-            1,
-            1,
-            None,
-            None,
-            Some(hinst),
-            None,
-        )?;
-        let off = BOOL(1);
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_TRANSITIONS_FORCEDISABLED,
-            &off as *const BOOL as *const _,
-            std::mem::size_of::<BOOL>() as u32,
-        );
+        let hwnd = create_notch_hwnd()?;
         HWND_RAW.store(hwnd.0 as isize, Ordering::SeqCst);
 
         let rt = tokio::runtime::Builder::new_multi_thread()
@@ -2063,6 +2341,8 @@ fn run(args: Args) -> Result<()> {
         let pages = paint::pages(prefs.now_playing);
         let mut app = App {
             hwnd,
+            tray_hwnd: hwnd,
+            peers: Vec::new(),
             f,
             dev,
             surface,
