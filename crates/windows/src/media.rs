@@ -30,13 +30,13 @@ use windows::Win32::System::Variant::{
     VariantClear, VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_BSTR, VT_I4,
 };
 use windows::Win32::UI::Accessibility::{
-    AutomationElementMode_Full, AutomationElementMode_None, CUIAutomation, IUIAutomation,
-    IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationInvokePattern,
-    IUIAutomationLegacyIAccessiblePattern, IUIAutomationTreeWalker, IUIAutomationValuePattern,
-    TreeScope_Children, TreeScope_Descendants, UIA_AriaPropertiesPropertyId,
-    UIA_AutomationIdPropertyId, UIA_ButtonControlTypeId, UIA_ClassNamePropertyId,
+    AutomationElementMode_Full, CUIAutomation, IUIAutomation, IUIAutomationCacheRequest,
+    IUIAutomationElement, IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern,
+    IUIAutomationTreeWalker, IUIAutomationValuePattern, TreeScope_Descendants,
+    UIA_AriaPropertiesPropertyId, UIA_AutomationIdPropertyId, UIA_ClassNamePropertyId,
     UIA_ControlTypePropertyId, UIA_DocumentControlTypeId, UIA_HyperlinkControlTypeId,
-    UIA_InvokePatternId, UIA_LegacyIAccessiblePatternId, UIA_NamePropertyId, UIA_ValuePatternId,
+    UIA_InvokePatternId, UIA_LegacyIAccessiblePatternId, UIA_NamePropertyId, UIA_TextControlTypeId,
+    UIA_ValuePatternId,
 };
 use windows::Win32::UI::Shell::{
     IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY,
@@ -470,27 +470,22 @@ impl Worker {
             self.queue_for = track.to_string();
             self.queue_at = None;
         }
-        if self
-            .queue_at
-            .is_some_and(|t| t.elapsed() < Duration::from_secs(3))
-        {
+        let ttl = if self.queue.is_empty() {
+            Duration::from_secs(1)
+        } else {
+            Duration::from_secs(3)
+        };
+        if self.queue_at.is_some_and(|t| t.elapsed() < ttl) {
             return;
         }
         self.queue_at = Some(Instant::now());
         let Some(uia) = self.uia() else {
             return;
         };
-        if let Some((doc, doc_name)) = find_ytm_document(&uia) {
-            let items = read_ytm_items(&uia, &doc, title, artist);
-            let title_match = doc_name
-                .to_ascii_lowercase()
-                .contains(&title.to_ascii_lowercase())
-                || items.iter().any(|q| q.title.eq_ignore_ascii_case(title));
-            if is_ytm_app || title_match {
-                self.is_ytm = true;
-                self.queue = items;
-                return;
-            }
+        if let Some((doc, _doc_name)) = find_ytm_document(&uia) {
+            self.is_ytm = true;
+            self.queue = read_ytm_items(&uia, &doc, title, artist);
+            return;
         }
         self.is_ytm = is_ytm_app;
         if !is_ytm_app {
@@ -785,6 +780,7 @@ fn find_ytm_document(uia: &IUIAutomation) -> Option<(IUIAutomationElement, Strin
         )
     }
     .ok()?;
+    let walker = unsafe { uia.ControlViewWalker() }.ok();
     for hwnd in chrome_windows() {
         let Ok(win) = (unsafe { uia.ElementFromHandle(hwnd) }) else {
             continue;
@@ -797,18 +793,19 @@ fn find_ytm_document(uia: &IUIAutomation) -> Option<(IUIAutomationElement, Strin
             let Ok(doc) = (unsafe { docs.GetElement(i) }) else {
                 continue;
             };
-            let Ok(val) = (unsafe {
-                doc.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
-            }) else {
-                continue;
-            };
-            let url = unsafe { val.CurrentValue() }
-                .map(|b| b.to_string())
-                .unwrap_or_default();
-            if url.starts_with("https://music.youtube.com") {
-                let name = unsafe { doc.CurrentName() }
+            let url =
+                unsafe { doc.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }
+                    .ok()
+                    .and_then(|val| unsafe { val.CurrentValue() }.ok())
                     .map(|b| b.to_string())
                     .unwrap_or_default();
+            let name = unsafe { doc.CurrentName() }
+                .map(|b| b.to_string())
+                .unwrap_or_default();
+            if url.starts_with("https://music.youtube.com") || name.ends_with("YouTube Music") {
+                if let Some(ref w) = walker {
+                    let _ = unsafe { w.GetFirstChildElement(&doc) };
+                }
                 return Some((doc, name));
             }
         }
@@ -816,23 +813,60 @@ fn find_ytm_document(uia: &IUIAutomation) -> Option<(IUIAutomationElement, Strin
     None
 }
 
-fn ytm_container(
-    uia: &IUIAutomation,
-    doc: &IUIAutomationElement,
-) -> Option<(IUIAutomationElement, bool)> {
-    let key = OwnedVariant::bstr("contents");
-    let cond = unsafe { uia.CreatePropertyCondition(UIA_AutomationIdPropertyId, &key.0) }.ok()?;
-    let cache = unsafe { uia.CreateCacheRequest() }.ok()?;
-    unsafe {
-        cache.AddProperty(UIA_ClassNamePropertyId).ok()?;
-        cache
-            .SetAutomationElementMode(AutomationElementMode_Full)
-            .ok()?;
+fn ytm_scope(uia: &IUIAutomation, doc: &IUIAutomationElement) -> IUIAutomationElement {
+    let key = OwnedVariant::bstr("player-page");
+    if let Ok(cond) = unsafe { uia.CreatePropertyCondition(UIA_AutomationIdPropertyId, &key.0) } {
+        if let Ok(pp) = unsafe { doc.FindFirst(TreeScope_Descendants, &cond) } {
+            let pkey = OwnedVariant::bstr("play-button");
+            if let Ok(pcond) =
+                unsafe { uia.CreatePropertyCondition(UIA_AutomationIdPropertyId, &pkey.0) }
+            {
+                if let Ok(found) = unsafe { pp.FindAll(TreeScope_Descendants, &pcond) } {
+                    let len = unsafe { found.Length() }.unwrap_or(0);
+                    for i in 0..len {
+                        if let Ok(el) = unsafe { found.GetElement(i) } {
+                            let cls = unsafe { el.CurrentClassName() }
+                                .map(|b| b.to_string())
+                                .unwrap_or_default();
+                            if cls.contains("ytmusic-item-thumbnail-overlay-renderer") {
+                                return pp;
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
-    let found = unsafe { doc.FindAllBuildCache(TreeScope_Descendants, &cond, &cache) }.ok()?;
-    let true_cond = unsafe { uia.CreateTrueCondition() }.ok()?;
+    doc.clone()
+}
+
+fn ytm_play_buttons(uia: &IUIAutomation, doc: &IUIAutomationElement) -> Vec<IUIAutomationElement> {
+    let scope = ytm_scope(uia, doc);
+    let key = OwnedVariant::bstr("play-button");
+    let Ok(cond) = (unsafe { uia.CreatePropertyCondition(UIA_AutomationIdPropertyId, &key.0) })
+    else {
+        return Vec::new();
+    };
+    let Ok(cache) = (unsafe { uia.CreateCacheRequest() }) else {
+        return Vec::new();
+    };
+    unsafe {
+        if cache.AddProperty(UIA_ClassNamePropertyId).is_err()
+            || cache.AddProperty(UIA_NamePropertyId).is_err()
+            || cache.AddProperty(UIA_AriaPropertiesPropertyId).is_err()
+            || cache
+                .SetAutomationElementMode(AutomationElementMode_Full)
+                .is_err()
+        {
+            return Vec::new();
+        }
+    }
+    let Ok(found) = (unsafe { scope.FindAllBuildCache(TreeScope_Descendants, &cond, &cache) })
+    else {
+        return Vec::new();
+    };
     let len = unsafe { found.Length() }.unwrap_or(0);
-    let mut playlist_fallback = None;
+    let mut out = Vec::new();
     for i in 0..len {
         let Ok(el) = (unsafe { found.GetElement(i) }) else {
             continue;
@@ -840,21 +874,11 @@ fn ytm_container(
         let cls = unsafe { el.CachedClassName() }
             .map(|b| b.to_string())
             .unwrap_or_default();
-        let has_kids = unsafe { el.FindFirst(TreeScope_Children, &true_cond) }.is_ok();
-        if !has_kids {
-            continue;
-        }
-        if cls.contains("ytmusic-player-queue") {
-            return Some((el, true));
-        }
-        if playlist_fallback.is_none()
-            && (cls.contains("ytmusic-playlist-shelf-renderer")
-                || cls.contains("ytmusic-shelf-renderer"))
-        {
-            playlist_fallback = Some((el, false));
+        if cls.contains("ytmusic-item-thumbnail-overlay-renderer") {
+            out.push(el);
         }
     }
-    playlist_fallback
+    out
 }
 
 fn collect_uia_text(
@@ -891,136 +915,132 @@ fn join_text(
     parts.join(" ")
 }
 
-#[derive(Default)]
-struct ExtractedItem {
-    title: String,
-    artist: String,
-    duration: String,
-    is_current: bool,
-}
-
-fn scan_ytm_item(
-    walker: &IUIAutomationTreeWalker,
-    cache: &IUIAutomationCacheRequest,
-    el: &IUIAutomationElement,
-    is_queue: bool,
-    depth: usize,
-    out: &mut ExtractedItem,
-) {
-    if depth > 6 {
-        return;
-    }
-    let cls = unsafe { el.CachedClassName() }
-        .map(|b| b.to_string())
-        .unwrap_or_default();
-    let aid = unsafe { el.CachedAutomationId() }
-        .map(|b| b.to_string())
-        .unwrap_or_default();
-    let aria = unsafe { el.CachedAriaProperties() }
-        .map(|b| b.to_string())
-        .unwrap_or_default();
-    let name = unsafe { el.CachedName() }
-        .map(|b| b.to_string())
-        .unwrap_or_default();
-    if cls.contains("selected") || aria.contains("selected=true") {
-        out.is_current = true;
-    }
-    if aid == "play-button" || cls.contains("ytmusic-play-button-renderer") {
-        let low = name.to_ascii_lowercase();
-        if low.starts_with("pause") || low.contains("playing") || aria.contains("pressed=true") {
-            out.is_current = true;
-        }
-    }
-    if is_queue {
-        if cls.contains("song-title") && out.title.is_empty() {
-            out.title = join_text(walker, cache, el);
-            return;
-        }
-        if cls.contains("byline") && out.artist.is_empty() {
-            out.artist = join_text(walker, cache, el);
-            return;
-        }
-        if cls.contains("duration") && out.duration.is_empty() {
-            out.duration = join_text(walker, cache, el);
-            return;
-        }
-    } else {
-        if (cls.contains("title-column") || (cls.contains("title") && !cls.contains("subtitle")))
-            && out.title.is_empty()
-        {
-            out.title = join_text(walker, cache, el);
-            return;
-        }
-        if cls.contains("secondary-flex-columns") && out.artist.is_empty() {
-            out.artist = join_text(walker, cache, el);
-            return;
-        }
-        if cls.contains("fixed-columns") && out.duration.is_empty() {
-            out.duration = join_text(walker, cache, el);
-            return;
-        }
-    }
-    let mut cur = unsafe { walker.GetFirstChildElementBuildCache(el, cache) }.ok();
-    while let Some(kid) = cur {
-        scan_ytm_item(walker, cache, &kid, is_queue, depth + 1, out);
-        cur = unsafe { walker.GetNextSiblingElementBuildCache(&kid, cache) }.ok();
-    }
-}
-
 fn read_ytm_items(
     uia: &IUIAutomation,
     doc: &IUIAutomationElement,
     playing_title: &str,
     playing_artist: &str,
 ) -> Vec<QueueItem> {
-    let Some((container, is_queue)) = ytm_container(uia, doc) else {
+    let buttons = ytm_play_buttons(uia, doc);
+    if buttons.is_empty() {
         return Vec::new();
-    };
-    let Ok(cache) = (unsafe { uia.CreateCacheRequest() }) else {
+    }
+    let Ok(sib_cache) = (unsafe { uia.CreateCacheRequest() }) else {
         return Vec::new();
     };
     unsafe {
-        let _ = cache.AddProperty(UIA_ControlTypePropertyId);
-        let _ = cache.AddProperty(UIA_ClassNamePropertyId);
-        let _ = cache.AddProperty(UIA_AutomationIdPropertyId);
-        let _ = cache.AddProperty(UIA_NamePropertyId);
-        let _ = cache.AddProperty(UIA_AriaPropertiesPropertyId);
-        let _ = cache.SetAutomationElementMode(AutomationElementMode_None);
+        let _ = sib_cache.AddProperty(UIA_ControlTypePropertyId);
+        let _ = sib_cache.AddProperty(UIA_ClassNamePropertyId);
+        let _ = sib_cache.AddProperty(UIA_AutomationIdPropertyId);
+        let _ = sib_cache.AddProperty(UIA_NamePropertyId);
+        let _ = sib_cache.AddProperty(UIA_AriaPropertiesPropertyId);
+        let _ = sib_cache.SetAutomationElementMode(AutomationElementMode_Full);
     }
-    let Ok(full_cache) = (unsafe { cache.Clone() }) else {
-        return Vec::new();
-    };
-    unsafe {
-        let _ = full_cache.SetAutomationElementMode(AutomationElementMode_Full);
-    }
-    let Ok(true_cond) = (unsafe { uia.CreateTrueCondition() }) else {
-        return Vec::new();
-    };
     let Ok(walker) = (unsafe { uia.ControlViewWalker() }) else {
         return Vec::new();
     };
-    let Ok(children) =
-        (unsafe { container.FindAllBuildCache(TreeScope_Children, &true_cond, &full_cache) })
-    else {
-        return Vec::new();
-    };
-    let len = unsafe { children.Length() }.unwrap_or(0).min(60);
     let mut items = Vec::new();
-    for i in 0..len {
-        let Ok(child) = (unsafe { children.GetElement(i) }) else {
-            continue;
-        };
-        let mut parsed = ExtractedItem::default();
-        scan_ytm_item(&walker, &full_cache, &child, is_queue, 0, &mut parsed);
-        if parsed.title.is_empty() {
+    for (raw_idx, btn) in buttons.iter().enumerate().take(80) {
+        let btn_name = unsafe { btn.CachedName() }
+            .map(|b| b.to_string())
+            .unwrap_or_default();
+        let aria = unsafe { btn.CachedAriaProperties() }
+            .map(|b| b.to_string())
+            .unwrap_or_default();
+        let low_btn = btn_name.to_ascii_lowercase();
+        let mut is_current = low_btn.starts_with("pause ")
+            || low_btn.contains("playing")
+            || aria.contains("pressed=true");
+        if !is_current {
+            if let Ok(parent) = unsafe { walker.GetParentElementBuildCache(btn, &sib_cache) } {
+                let pcls = unsafe { parent.CachedClassName() }
+                    .map(|b| b.to_string())
+                    .unwrap_or_default();
+                let paria = unsafe { parent.CachedAriaProperties() }
+                    .map(|b| b.to_string())
+                    .unwrap_or_default();
+                if pcls.contains("selected") || paria.contains("selected=true") {
+                    is_current = true;
+                }
+            }
+        }
+        let mut title = String::new();
+        let mut artist = String::new();
+        let mut duration = String::new();
+        let mut cur = unsafe { walker.GetNextSiblingElementBuildCache(btn, &sib_cache) }.ok();
+        for _ in 0..8 {
+            let Some(sib) = cur else {
+                break;
+            };
+            let ct = unsafe { sib.CachedControlType() }.unwrap_or_default();
+            let cls = unsafe { sib.CachedClassName() }
+                .map(|b| b.to_string())
+                .unwrap_or_default();
+            let aid = unsafe { sib.CachedAutomationId() }
+                .map(|b| b.to_string())
+                .unwrap_or_default();
+            let nm = unsafe { sib.CachedName() }
+                .map(|b| b.to_string())
+                .unwrap_or_default();
+            if aid == "play-button" {
+                break;
+            }
+            if cls.contains("duration") {
+                duration = unsafe { walker.GetFirstChildElementBuildCache(&sib, &sib_cache) }
+                    .ok()
+                    .and_then(|kid| unsafe { kid.CachedName() }.ok())
+                    .map(|b| b.to_string().trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| nm.trim().to_string());
+                break;
+            } else if cls.contains("byline") || cls.contains("secondary-flex-columns") {
+                if artist.is_empty() {
+                    let t = nm.trim();
+                    artist = if !t.is_empty() {
+                        t.to_string()
+                    } else {
+                        join_text(&walker, &sib_cache, &sib)
+                    };
+                }
+            } else if cls.contains("menu") {
+                // Skip action-menu wrapper between artist and duration.
+            } else if ct == UIA_TextControlTypeId
+                || ct == UIA_HyperlinkControlTypeId
+                || cls.contains("title")
+            {
+                let t = nm.trim();
+                let txt = if !t.is_empty() {
+                    t.to_string()
+                } else {
+                    join_text(&walker, &sib_cache, &sib)
+                };
+                if !txt.is_empty() {
+                    if title.is_empty() {
+                        title = txt;
+                    } else if artist.is_empty() {
+                        artist = txt;
+                    }
+                }
+            }
+            cur = unsafe { walker.GetNextSiblingElementBuildCache(&sib, &sib_cache) }.ok();
+        }
+        if title.is_empty() {
+            title = btn_name
+                .strip_prefix("Play ")
+                .or_else(|| btn_name.strip_prefix("Pause "))
+                .unwrap_or(&btn_name)
+                .trim()
+                .to_string();
+        }
+        if title.is_empty() {
             continue;
         }
         items.push(QueueItem {
-            index: i as usize,
-            title: parsed.title,
-            artist: parsed.artist,
-            duration: parsed.duration,
-            is_current: parsed.is_current,
+            index: raw_idx,
+            title,
+            artist,
+            duration,
+            is_current,
         });
     }
     if !items.iter().any(|x| x.is_current) && !playing_title.is_empty() {
@@ -1041,6 +1061,16 @@ fn read_ytm_items(
             items[i].is_current = true;
         }
     }
+    if let Some(cur_pos) = items.iter().position(|x| x.is_current) {
+        if cur_pos > 0 {
+            if items.len() - cur_pos >= 4 {
+                items.drain(0..cur_pos);
+            } else {
+                items.rotate_left(cur_pos);
+            }
+        }
+    }
+    items.truncate(40);
     items
 }
 
@@ -1065,55 +1095,11 @@ fn invoke_element(el: &IUIAutomationElement) -> bool {
 }
 
 fn invoke_ytm_item(uia: &IUIAutomation, doc: &IUIAutomationElement, target_index: usize) -> bool {
-    let Some((container, _)) = ytm_container(uia, doc) else {
+    let buttons = ytm_play_buttons(uia, doc);
+    let Some(btn) = buttons.get(target_index) else {
         return false;
     };
-    let Ok(true_cond) = (unsafe { uia.CreateTrueCondition() }) else {
-        return false;
-    };
-    let Ok(children) = (unsafe { container.FindAll(TreeScope_Children, &true_cond) }) else {
-        return false;
-    };
-    let len = unsafe { children.Length() }.unwrap_or(0);
-    if target_index as i32 >= len {
-        return false;
-    }
-    let Ok(item) = (unsafe { children.GetElement(target_index as i32) }) else {
-        return false;
-    };
-    let key = OwnedVariant::bstr("play-button");
-    if let Ok(cond) = unsafe { uia.CreatePropertyCondition(UIA_AutomationIdPropertyId, &key.0) } {
-        if let Ok(btn) = unsafe { item.FindFirst(TreeScope_Descendants, &cond) } {
-            if invoke_element(&btn) {
-                return true;
-            }
-        }
-    }
-    if let Ok(cond) = unsafe {
-        uia.CreatePropertyCondition(
-            UIA_ControlTypePropertyId,
-            &var_i4(UIA_ButtonControlTypeId.0),
-        )
-    } {
-        if let Ok(btn) = unsafe { item.FindFirst(TreeScope_Descendants, &cond) } {
-            if invoke_element(&btn) {
-                return true;
-            }
-        }
-    }
-    if let Ok(cond) = unsafe {
-        uia.CreatePropertyCondition(
-            UIA_ControlTypePropertyId,
-            &var_i4(UIA_HyperlinkControlTypeId.0),
-        )
-    } {
-        if let Ok(link) = unsafe { item.FindFirst(TreeScope_Descendants, &cond) } {
-            if invoke_element(&link) {
-                return true;
-            }
-        }
-    }
-    invoke_element(&item)
+    invoke_element(btn)
 }
 
 #[cfg(test)]
