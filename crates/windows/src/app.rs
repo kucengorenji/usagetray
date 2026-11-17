@@ -343,7 +343,7 @@ fn compose(
         let mut local = Vec::new();
         // A page switch slides the old page out the way the pages went, and the new one
         // in behind it, each fading as it goes.
-        let footer_top = g.h - sc * (paint::FOOTER_H + 2.0);
+        let footer_top = g.h - sc * paint::FOOTER_H;
         c.clip(Rect::new(x0, 0.0, g.w, footer_top));
         let incoming = match layers.outgoing {
             Some(o) => {
@@ -369,15 +369,13 @@ fn compose(
         }
         c.reset_transform();
         c.unclip();
-        // The header and the page bar span the shape and stay put while pages slide; the
-        // page bar rides the shape's bottom edge while the height animates.
+        // The header (with the centered page bar) spans the shape and stays put while pages slide.
         c.opacity = base * g.open_a;
         let cw = g.w / sc;
         c.transform(sc, x0, dy);
         let chrome = v.local(x0, dy, sc);
         let mut chrome_hits = Vec::new();
         paint::header(c, &chrome, &mut chrome_hits, cw);
-        paint::footer(c, &chrome, &mut chrome_hits, cw, (g.h - dy) / sc);
         local.extend(chrome_hits.into_iter().map(|h| (h, x0)));
         if g.open_a > 0.5 {
             hits.extend(local.into_iter().map(|(mut h, ox)| {
