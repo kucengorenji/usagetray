@@ -94,8 +94,8 @@ pub fn pages(now_playing: bool) -> Vec<Page> {
         .collect()
 }
 
-pub const RANGES: [&str; 4] = ["24h", "7d", "30d", "90d"];
-pub const GROUPS: [&str; 3] = ["provider", "model", "agent"];
+pub const RANGES: [&str; 5] = ["24h", "7d", "30d", "90d", "all"];
+pub const GROUPS: [&str; 4] = ["provider", "model", "agent", "device"];
 pub const MODES: [CostMode; 4] = [
     CostMode::Usd,
     CostMode::Credits,
@@ -2203,8 +2203,11 @@ fn report(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
         .iter()
         .position(|m| *m == v.state.settings.cost_mode)
         .unwrap_or(0);
-    let ranges: Vec<String> = RANGES.iter().map(|s| s.to_string()).collect();
-    let groups: Vec<String> = ["Provider", "Model", "Agent"]
+    let ranges: Vec<String> = ["24h", "7d", "30d", "90d", "All"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let groups: Vec<String> = ["Provider", "Model", "Agent", "Device"]
         .iter()
         .map(|s| s.to_string())
         .collect();
@@ -2419,7 +2422,8 @@ fn report(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
     let group_title = match v.group {
         0 => "Provider",
         1 => "Model",
-        _ => "Agent",
+        2 => "Agent",
+        _ => "Device",
     };
     c.text(
         group_title,
@@ -2467,9 +2471,11 @@ fn report(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
             c.fill_rrect(rr, 8.0, Color::white(0.05));
         }
         let mut nx = area.x + 10.0;
-        if let Some(p) = Provider::from_id(&row.provider) {
-            logo(c, v, p, nx + 7.0, rr.cy(), 14.0);
-            nx += 22.0;
+        if v.group != 3 {
+            if let Some(p) = Provider::from_id(&row.provider) {
+                logo(c, v, p, nx + 7.0, rr.cy(), 14.0);
+                nx += 22.0;
+            }
         }
         c.text(
             &row.group,

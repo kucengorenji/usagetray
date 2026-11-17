@@ -99,6 +99,7 @@ pub fn range_duration(range: &str) -> Duration {
         "24h" => Duration::hours(24),
         "30d" => Duration::days(30),
         "90d" => Duration::days(90),
+        "all" => Duration::days(36500),
         _ => Duration::days(7),
     }
 }
@@ -131,7 +132,10 @@ impl Core {
         let store = if opts.demo {
             Store::memory()?
         } else {
-            Store::open(&opts.data_dir.join("usage-tray.db"))?
+            let s = Store::open(&opts.data_dir.join("usage-tray.db"))?;
+            #[cfg(not(test))]
+            let _ = crate::usage::sync::seed_embedded(&s);
+            s
         };
         // An unreleased build kept every xAI source in one `grok:shared` card. Nothing reads
         // into it any more, so its last readings would stay on screen for good, without

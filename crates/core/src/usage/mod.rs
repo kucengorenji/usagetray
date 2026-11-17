@@ -2,6 +2,7 @@
 
 pub mod agy;
 pub mod jsonl;
+pub mod sync;
 
 use std::path::{Path, PathBuf};
 
@@ -89,5 +90,7 @@ pub fn scan_all(store: &Store, inv: &Inventory) -> ScanStats {
             Err(_) => s.errors += 1,
         }
     }
+    #[cfg(not(test))]
+    sync::sync_all(store);
     s
 }
