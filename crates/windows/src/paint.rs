@@ -41,7 +41,7 @@ use theme::*;
 
 pub const PAD: f32 = 20.0;
 pub const HEADER_H: f32 = 50.0;
-pub const FOOTER_H: f32 = 34.0;
+pub const FOOTER_H: f32 = 14.0;
 /// The widest page; the window is sized for it.
 pub const MAX_W: f32 = 780.0;
 /// No page is narrower: the header and the page bar need the room.
@@ -580,9 +580,8 @@ pub fn expanded_height(c: &mut Canvas, v: &View, w: f32) -> f32 {
 }
 
 /// The page of the open notch, laid out for height `h`, below the header's band. The
-/// header and footer are drawn separately (see `header`, `footer`): they stay put while
-/// pages slide past, and the footer rides the bottom edge while the height animates.
-/// Returns the content height of the current page (for scrolling).
+/// header (including the centered page bar) is drawn separately so it stays put while
+/// pages slide past. Returns the content height of the current page (for scrolling).
 pub fn expanded(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32, h: f32) -> f32 {
     let area = Rect::new(0.0, HEADER_H, w, h - HEADER_H - FOOTER_H);
     c.clip(area);
@@ -590,10 +589,19 @@ pub fn expanded(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32, h: f32) -
     c.unclip();
     // Hits scrolled out of view must not fire.
     hits.retain(|hit| hit.r.y >= area.y - 1.0 && hit.r.y < area.bottom());
-    // Content scrolled under the header fades out instead of being cut.
+    // Content scrolled under the header or below the view fades out instead of being cut.
     if v.scroll > 0.5 && !v.prefs.glass {
         let faded = std::mem::replace(&mut c.opacity, 1.0);
         c.fill_vgradient(Rect::new(0.0, area.y, w, 14.0), BG, BG.alpha(0.0));
+        c.opacity = faded;
+    }
+    if content > area.h + v.scroll + 0.5 && !v.prefs.glass {
+        let faded = std::mem::replace(&mut c.opacity, 1.0);
+        c.fill_vgradient(
+            Rect::new(0.0, area.bottom() - 14.0, w, 14.0),
+            BG.alpha(0.0),
+            BG,
+        );
         c.opacity = faded;
     }
     if content > area.h + 1.0 {
@@ -651,12 +659,58 @@ pub fn tooltip(c: &mut Canvas, hits: &[Hit], mouse: Option<(f32, f32)>, bounds: 
 pub fn header(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32) {
     let s = v.state;
     let cy = 25.0;
+
+    // Centered icon-only page switcher pinned at the top-center of the notch.
+    let idx = v.pages.iter().position(|p| *p == v.page).unwrap_or(0);
+    let n = v.pages.len();
+    let (btn_w, btn_h, gap, pad) = (32.0, 24.0, 3.0, 3.0);
+    let track_w = n as f32 * btn_w + n.saturating_sub(1) as f32 * gap + 2.0 * pad;
+    let track = Rect::new(
+        (w - track_w) / 2.0,
+        cy - (btn_h + 2.0 * pad) / 2.0,
+        track_w,
+        btn_h + 2.0 * pad,
+    );
+    c.fill_rrect(track, track.h / 2.0, Color::white(0.06));
+    c.stroke_rrect(track, track.h / 2.0, Color::white(0.08), 0.75);
+    let icon_font = Font::icons(13.0);
+    for (i, p) in v.pages.iter().enumerate() {
+        let r = Rect::new(
+            track.x + pad + i as f32 * (btn_w + gap),
+            cy - btn_h / 2.0,
+            btn_w,
+            btn_h,
+        );
+        let hot = v.over(r);
+        let action = Action::Page(*p);
+        let pressed = hot && v.pressed == Some(&action);
+        if i == idx {
+            c.fill_rrect(
+                r,
+                r.h / 2.0,
+                Color::white(if pressed { 0.24 } else { 0.20 }),
+            );
+            c.stroke_rrect(r, r.h / 2.0, Color::white(0.14), 0.75);
+        } else if hot {
+            c.fill_rrect(
+                r,
+                r.h / 2.0,
+                Color::white(if pressed { 0.14 } else { 0.10 }),
+            );
+        }
+        let col = if i == idx || hot { TEXT } else { TEXT2 };
+        c.text(p.icon(), icon_font, r.x, r.cy(), r.w, col, Align::Center);
+        hits.push(Hit { r, action });
+    }
+
+    let nav_left = track.x - 10.0;
+    let nav_right = track.right() + 10.0;
+
     let mut x = PAD;
-    let narrow = w < 600.0;
     let alerts = alerting_accounts(&s.accounts);
     if !alerts.is_empty() {
-        let max_x = w * 0.58;
-        let show_name = w >= 500.0 && alerts.len() == 1;
+        let max_x = nav_left;
+        let show_name = (nav_left - PAD) >= 140.0 && alerts.len() == 1;
         for (acc, win, alert) in &alerts {
             let name = short_title(&acc.title);
             let name_w = if show_name {
@@ -677,7 +731,7 @@ pub fn header(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32) {
                         .unwrap_or(0);
                 let more = format!("+{rem}");
                 let mw = c.measure(&more, Font::semibold(11.0)).0 + 12.0;
-                if x + mw <= max_x + 28.0 {
+                if x + mw <= max_x {
                     let r = Rect::new(x, cy - 11.0, mw, 22.0);
                     c.fill_rrect(r, 11.0, Color::white(0.08));
                     c.text(
@@ -690,7 +744,6 @@ pub fn header(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32) {
                         Align::Center,
                     );
                 }
-                x += mw;
                 break;
             }
             let pill = Rect::new(x, cy - 12.0, pill_w, 24.0);
@@ -738,12 +791,12 @@ pub fn header(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32) {
     } else if s.accounts.is_empty() && (s.refreshing || s.last_refresh.is_none()) {
         spinner(c, v, x + 8.0, cy, 7.0, ACCENT);
         x += 24.0;
-        x += c.text(
+        c.text(
             "Reading your accounts…",
             Font::semibold(13.0),
             x,
             cy,
-            w * 0.5 - x,
+            (nav_left - x).max(0.0),
             TEXT,
             Align::Left,
         );
@@ -758,21 +811,22 @@ pub fn header(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32) {
             Align::Left,
         );
         x += 22.0;
-        x += c.text(
+        c.text(
             v.page.name(),
             Font::semibold(13.5),
             x,
             cy,
-            w * 0.45 - x,
+            (nav_left - x).max(0.0),
             TEXT,
             Align::Left,
         );
     }
-    let left_end = x + 12.0;
 
     let btn = Rect::new(w - PAD - 30.0, cy - 15.0, 30.0, 30.0);
     icon_button(c, v, hits, btn, "\u{E72C}", Action::Refresh, s.refreshing);
     let mut right = btn.x - 8.0;
+    let room = (right - nav_right).max(0.0);
+    let narrow = room < 150.0;
     if s.refreshing {
         if s.sync_total > 0 && !narrow {
             let pr = Rect::new(right - 56.0, cy - 1.5, 56.0, 3.0);
@@ -794,13 +848,13 @@ pub fn header(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32) {
         } else {
             "Checking which apps run…".into()
         };
-        let room = (right - left_end).max(0.0);
+        let msg_room = (right - nav_right).max(0.0);
         c.text(
             &msg,
             Font::text(12.5).num(),
-            right - room,
+            right - msg_room,
             cy,
-            room,
+            msg_room,
             ACCENT,
             Align::Right,
         );
@@ -822,10 +876,20 @@ pub fn header(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32) {
         if !quiet.contains(&s.status.as_str()) && !narrow {
             parts.push(s.status.clone());
         }
-        let room = (right - left_end).max(0.0);
+        let status_font = Font::text(12.5).num();
+        let mut text = parts.join(" · ");
+        if parts.len() > 1 && c.measure(&text, status_font).0 > room {
+            parts.truncate(1);
+            text = parts.join(" · ");
+        }
+        if !parts.is_empty() && c.measure(&text, status_font).0 > room {
+            if let Some(t) = s.last_refresh {
+                text = format::clock(t);
+            }
+        }
         let tw = c.text(
-            &parts.join(" · "),
-            Font::text(12.5).num(),
+            &text,
+            status_font,
             right - room,
             cy,
             room,
@@ -834,95 +898,12 @@ pub fn header(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32) {
         );
         right -= tw + 10.0;
     }
-    if s.demo && right - left_end > 90.0 {
+    if s.demo && right - nav_right > 90.0 {
         let font = Font::semibold(10.5);
         let (tw, _) = c.measure("DEMO DATA", font);
         let r = Rect::new(right - tw - 14.0, cy - 9.0, tw + 14.0, 18.0);
         c.fill_rrect(r, 9.0, ORANGE.alpha(0.2));
         c.text("DEMO DATA", font, r.x, cy, r.w, ORANGE, Align::Center);
-    }
-}
-
-/// The page bar along the bottom edge `h`. It has its own background, with a fade above
-/// it, so scrolled content passes under it instead of overlapping the dots.
-pub fn footer(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, w: f32, h: f32) {
-    let top = h - FOOTER_H - 2.0;
-    // The page is clipped above this bar (see `compose`), so nothing scrolls beneath it
-    // and the shape's rounded corners stay clear. On the opaque body, scrolled content
-    // also fades out just above it; a see-through body would show that fade as a band.
-    if !v.prefs.glass {
-        let faded = std::mem::replace(&mut c.opacity, 1.0);
-        c.fill_vgradient(Rect::new(0.0, top - 18.0, w, 18.0), BG.alpha(0.0), BG);
-        c.opacity = faded;
-    }
-    let cy = h - FOOTER_H / 2.0 - 2.0;
-    let band = Rect::new(PAD, top, w - 2.0 * PAD, FOOTER_H);
-    let idx = v.pages.iter().position(|p| *p == v.page).unwrap_or(0);
-    let n = v.pages.len();
-    let icon_font = Font::icons(13.0);
-    let (btn_w, btn_h, gap, pad) = (34.0, 24.0, 3.0, 3.0);
-    let track_w = n as f32 * btn_w + n.saturating_sub(1) as f32 * gap + 2.0 * pad;
-    let track = Rect::new(
-        w / 2.0 - track_w / 2.0,
-        cy - (btn_h + 2.0 * pad) / 2.0,
-        track_w,
-        btn_h + 2.0 * pad,
-    );
-    c.fill_rrect(track, track.h / 2.0, Color::white(0.06));
-    for (i, p) in v.pages.iter().enumerate() {
-        let r = Rect::new(
-            track.x + pad + i as f32 * (btn_w + gap),
-            cy - btn_h / 2.0,
-            btn_w,
-            btn_h,
-        );
-        let hot = v.over(r);
-        let action = Action::Page(*p);
-        let pressed = hot && v.pressed == Some(&action);
-        if i == idx {
-            c.fill_rrect(
-                r,
-                r.h / 2.0,
-                Color::white(if pressed { 0.24 } else { 0.20 }),
-            );
-            c.stroke_rrect(r, r.h / 2.0, Color::white(0.14), 0.75);
-        } else if hot {
-            c.fill_rrect(
-                r,
-                r.h / 2.0,
-                Color::white(if pressed { 0.14 } else { 0.10 }),
-            );
-        }
-        let col = if i == idx || hot { TEXT } else { TEXT2 };
-        c.text(p.icon(), icon_font, r.x, r.cy(), r.w, col, Align::Center);
-        hits.push(Hit { r, action });
-    }
-    for (dir, glyph, x) in [
-        (-1i32, "\u{E76B}", band.x),
-        (1, "\u{E76C}", band.right() - 26.0),
-    ] {
-        let target = idx as i32 + dir;
-        if target < 0 || target >= n as i32 {
-            continue;
-        }
-        let r = Rect::new(x, cy - 12.0, 26.0, 24.0);
-        let hot = v.over(r);
-        if hot {
-            c.fill_rrect(r, 12.0, HOVER);
-        }
-        c.text(
-            glyph,
-            Font::icons(11.0),
-            r.x,
-            r.cy(),
-            r.w,
-            if hot { TEXT } else { TEXT2 },
-            Align::Center,
-        );
-        hits.push(Hit {
-            r,
-            action: Action::Page(v.pages[target as usize]),
-        });
     }
 }
 
