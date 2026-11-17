@@ -22,8 +22,8 @@ enum UsageReportWindow {
             window.isMovableByWindowBackground = true
             window.appearance = NSAppearance(named: .darkAqua)
             window.isReleasedWhenClosed = false
-            window.setContentSize(NSSize(width: 820, height: 580))
-            window.minSize = NSSize(width: 760, height: 460)
+            window.setContentSize(NSSize(width: 940, height: 580))
+            window.minSize = NSSize(width: 900, height: 460)
             window.center()
             self.window = window
         }
@@ -38,12 +38,14 @@ nonisolated enum UsageReportRange: String, CaseIterable, Sendable {
     case week = "7d"
     case month = "30d"
     case quarter = "90d"
+    case all
 }
 
 nonisolated enum UsageReportGroup: String, CaseIterable, Sendable {
     case provider
     case model
     case agent
+    case device
 }
 
 private enum UsageReportPreferences {
@@ -84,7 +86,7 @@ struct UsageReportView: View {
         .padding(.top, 36)
         .padding(.bottom, 18)
         // The three pickers need this much side by side.
-        .frame(minWidth: 760, minHeight: 460)
+        .frame(minWidth: 900, minHeight: 460)
         .background(VisualEffectBackground(cornerRadius: 0).ignoresSafeArea())
         .background(Color.black.opacity(0.3).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
@@ -108,6 +110,7 @@ struct UsageReportView: View {
                 Text("7 Days").tag(UsageReportRange.week)
                 Text("30 Days").tag(UsageReportRange.month)
                 Text("90 Days").tag(UsageReportRange.quarter)
+                Text("All").tag(UsageReportRange.all)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -118,6 +121,7 @@ struct UsageReportView: View {
                 Text("Provider").tag(UsageReportGroup.provider)
                 Text("Model").tag(UsageReportGroup.model)
                 Text("Agent").tag(UsageReportGroup.agent)
+                Text("Device").tag(UsageReportGroup.device)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -277,6 +281,7 @@ private struct UsageReportTable: View {
         switch UsageReportGroup(rawValue: report.group) {
         case .model: "Model"
         case .agent: "Agent"
+        case .device: "Device"
         default: "Provider"
         }
     }

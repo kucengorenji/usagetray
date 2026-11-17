@@ -13,11 +13,11 @@ final class NotchStateTests: XCTestCase {
 
     // MARK: - Hover and click
 
-    func testHoverPeeksAfterTheDwellAndAClickOpens() {
-        XCTAssertEqual(send(.pointerEntered), [.cancelCollapse, .scheduleHoverDwell])
-        XCTAssertEqual(state.phase, .closed, "nothing happens until the dwell has passed")
+    func testAnEdgePushPeeksAndAClickOpens() {
+        XCTAssertEqual(send(.pointerEntered), [.cancelCollapse])
+        XCTAssertEqual(state.phase, .closed, "ordinary hover is inert")
 
-        send(.hoverDwellElapsed)
+        send(.edgePushed)
         XCTAssertEqual(state.phase, .peek)
 
         XCTAssertEqual(send(.clicked), [.cancelHoverDwell, .haptic])
@@ -25,10 +25,10 @@ final class NotchStateTests: XCTestCase {
     }
 
     func testAPressSquashesAndTheReleaseOpens() {
-        send(.pointerEntered)
+        send(.pointerEntered, .edgePushed)
         XCTAssertEqual(send(.pressed), [])
         XCTAssertTrue(state.isPressed)
-        XCTAssertEqual(state.phase, .closed, "held, not yet opened")
+        XCTAssertEqual(state.phase, .peek, "held, not yet opened")
 
         XCTAssertEqual(send(.released(inside: true)), [.cancelHoverDwell, .haptic])
         XCTAssertFalse(state.isPressed)
@@ -36,7 +36,7 @@ final class NotchStateTests: XCTestCase {
     }
 
     func testAPressReleasedOffTheNotchDoesNotOpen() {
-        send(.pointerEntered, .hoverDwellElapsed, .pressed)
+        send(.pointerEntered, .edgePushed, .pressed)
 
         XCTAssertEqual(send(.released(inside: false)), [])
         XCTAssertFalse(state.isPressed)
@@ -44,7 +44,7 @@ final class NotchStateTests: XCTestCase {
     }
 
     func testAReleaseWithoutAPressDoesNothing() {
-        send(.pointerEntered, .hoverDwellElapsed)
+        send(.pointerEntered, .edgePushed)
 
         XCTAssertEqual(send(.released(inside: true)), [])
         XCTAssertEqual(state.phase, .peek, "the second report of one release must not reopen")
@@ -54,13 +54,6 @@ final class NotchStateTests: XCTestCase {
         send(.clicked, .pressed)
 
         XCTAssertFalse(state.isPressed)
-    }
-
-    func testOpensOnHoverSkipsThePeek() {
-        behaviour.opensOnHover = true
-        send(.pointerEntered, .hoverDwellElapsed)
-
-        XCTAssertEqual(state.phase, .open)
     }
 
     func testGrazingTheNotchDoesNothing() {
@@ -103,7 +96,7 @@ final class NotchStateTests: XCTestCase {
     }
 
     func testAPeekClosesWhenThePointerLeaves() {
-        send(.pointerEntered, .hoverDwellElapsed, .pointerExited, .collapseGraceElapsed)
+        send(.pointerEntered, .edgePushed, .pointerExited, .collapseGraceElapsed)
         XCTAssertEqual(state.phase, .closed)
     }
 
@@ -186,7 +179,7 @@ final class NotchStateTests: XCTestCase {
     }
 
     func testAQuickPeekNeedsLiveContent() {
-        send(.pointerEntered, .hoverDwellElapsed)
+        send(.pointerEntered, .edgePushed)
         XCTAssertFalse(state.showsQuickPeek, "an empty notch only swells")
 
         send(.activityChanged(true))
@@ -207,5 +200,74 @@ final class NotchStateTests: XCTestCase {
     func testALinkStillOpensItsTab() {
         send(.tabSelected(.usage), .clicked)
         XCTAssertEqual(state.tab, .usage)
+    }
+
+    func testHoverAndUnarmedClicksNeverOpen() {
+        send(.pointerEntered, .hoverDwellElapsed, .pressed, .released(inside: true))
+        XCTAssertEqual(state.phase, .closed)
+        XCTAssertFalse(state.isPressed)
+    }
+
+    func testEdgeTravelRequiresUpwardIntentAndResetsAfterLeaving() {
+        let target = NSRect(x: 100, y: 76, width: 200, height: 24)
+        let edge = NSPoint(x: 150, y: target.maxY)
+        var push = NotchEdgePush()
+        XCTAssertFalse(push.update(at: edge, delta: .zero, target: target))
+        XCTAssertFalse(push.update(at: edge, delta: NSPoint(x: 20, y: -1), target: target))
+        XCTAssertFalse(push.update(at: edge, delta: NSPoint(x: 0, y: -4), target: target))
+        XCTAssertTrue(push.update(at: edge, delta: NSPoint(x: 0, y: -6), target: target))
+        XCTAssertFalse(push.update(at: edge, delta: NSPoint(x: 0, y: -20), target: target))
+        XCTAssertFalse(push.update(at: NSPoint(x: 50, y: 100), delta: .zero, target: target))
+        XCTAssertTrue(push.update(at: edge, delta: NSPoint(x: 0, y: -10), target: target))
+    }
+
+    func testMovingUpBelowTheEdgeDoesNotArmTheNotch() {
+        var push = NotchEdgePush()
+        let target = NSRect(x: -300, y: 500, width: 200, height: 24)
+        XCTAssertFalse(push.update(at: NSPoint(x: -200, y: 510), delta: NSPoint(x: 0, y: -50), target: target))
+        XCTAssertFalse(push.update(at: NSPoint(x: -200, y: 524), delta: NSPoint(x: 0, y: 20), target: target))
+        XCTAssertTrue(push.update(at: NSPoint(x: -200, y: 524), delta: NSPoint(x: 0, y: -10), target: target))
+    }
+
+    func testASlowApproachArmsOnArrivalWithoutNeedingEventsBeyondTheEdge() {
+        var push = NotchEdgePush()
+        let target = NSRect(x: 100, y: 76, width: 200, height: 24)
+        for y in stride(from: 80, through: 95, by: 5) {
+            XCTAssertFalse(push.update(at: NSPoint(x: 150, y: y), delta: NSPoint(x: 0, y: -5), target: target))
+        }
+        XCTAssertTrue(push.update(at: NSPoint(x: 150, y: 100), delta: NSPoint(x: 0, y: -5), target: target))
+    }
+
+    @MainActor
+    func testTopmostPixelAcceptsAnArmedClickAndHiddenNotchesIgnoreInput() {
+        let screen = NSRect(x: -1000, y: 200, width: 1000, height: 800)
+        let placement = NotchPlacement(
+            displayID: 0, screenFrame: screen,
+            notchRect: NSRect(x: -600, y: 976, width: 200, height: 24), isHardware: false
+        )
+        let model = NotchModel(
+            placement: placement, tray: TrayModel(store: ShelfStore(persistence: nil)),
+            media: MediaModel(source: nil, clients: nil), usage: UsageModel(),
+            behaviour: NotchBehaviour(hapticsEnabled: false)
+        )
+        let controller = NotchWindowController(model: model)
+        defer { controller.teardown() }
+        let edge = NSPoint(x: placement.notchRect.midX, y: screen.maxY)
+        XCTAssertTrue(model.contains(edge), "the exact top edge used to be excluded")
+        controller.updatePointer(at: edge)
+        controller.mouseDown(at: edge, isLeft: true)
+        controller.mouseUp(at: edge)
+        XCTAssertEqual(model.phase, .closed)
+        controller.updatePointer(at: edge, delta: NSPoint(x: 0, y: -12))
+        XCTAssertEqual(model.phase, .peek)
+        controller.mouseDown(at: edge, isLeft: true)
+        XCTAssertTrue(model.state.isPressed)
+        controller.mouseUp(at: edge)
+        XCTAssertEqual(model.phase, .open)
+        controller.setHidden(true)
+        controller.updatePointer(at: edge, delta: NSPoint(x: 0, y: -12))
+        controller.mouseDown(at: edge, isLeft: true)
+        controller.mouseUp(at: edge)
+        XCTAssertEqual(model.phase, .closed)
     }
 }

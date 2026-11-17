@@ -27,7 +27,7 @@ extension Motion {
 
     /// An empty notch swelling under the pointer.
     static var notchHover: Animation? {
-        isReduced ? nil : .spring(response: 0.36, dampingFraction: 0.68)
+        isReduced ? nil : .spring(response: 0.25, dampingFraction: 0.78)
     }
 
     /// And settling when the pointer leaves.

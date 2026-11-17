@@ -30,6 +30,7 @@ pub fn parse_usage(output: &str, instance_id: &str, now: DateTime<Utc>) -> Resul
     let mut windows = Vec::new();
     for g in groups {
         let gname = str_of(g, "name").unwrap_or_default();
+        let google = is_google(&gname);
         for b in g
             .get("buckets")
             .and_then(Value::as_array)
@@ -46,6 +47,9 @@ pub fn parse_usage(output: &str, instance_id: &str, now: DateTime<Utc>) -> Resul
                 Some(o) => (o.to_string(), WindowKind::Other, None),
                 None => ("Limit".to_string(), WindowKind::Other, None),
             };
+            // Antigravity also meters partner models (Claude, GPT). Those stay on the card but
+            // are not the account's own limits, so they never drive its rings or the headline.
+            let kind = if google { kind } else { WindowKind::Other };
             let label = if !gname.is_empty() && bname.starts_with(&gname) {
                 bname.clone()
             } else if gname.is_empty() {
@@ -77,6 +81,13 @@ pub fn parse_usage(output: &str, instance_id: &str, now: DateTime<Utc>) -> Resul
     })
 }
 
+/// Google's own model groups ("Gemini Models", "Gemini 4 Argon"), as opposed to partner
+/// models Antigravity also serves.
+fn is_google(group: &str) -> bool {
+    let g = group.to_ascii_lowercase();
+    g.is_empty() || g.contains("gemini") || g.contains("google")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,6 +115,30 @@ trailing"#;
         );
         assert_eq!(r.windows[0].used_percent, 25.0);
         assert_eq!(r.windows[1].kind, WindowKind::FiveHour);
+    }
+
+    #[test]
+    fn partner_models_are_not_primary() {
+        let out = r#"{"status":"SUCCESS","command":{"data":{"groups":[
+ {"name":"Gemini Models","buckets":[
+   {"name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":1},
+   {"name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.97}]},
+ {"name":"Claude and GPT models","buckets":[
+   {"name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":1},
+   {"name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.48}]}
+]}}}"#;
+        let r = parse_usage(out, "i", Utc::now()).unwrap();
+        let kinds: Vec<_> = r.windows.iter().map(|w| w.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                WindowKind::FiveHour,
+                WindowKind::Weekly,
+                WindowKind::Other,
+                WindowKind::Other
+            ]
+        );
+        assert_eq!(r.windows[3].label, "Claude and GPT models · Weekly");
     }
 
     #[test]

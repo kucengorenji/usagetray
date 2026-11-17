@@ -14,7 +14,6 @@ extension NotchDisplayMode {
 struct NotchSettings: View {
     @State private var isEnabled = NotchPreferences.isEnabled
     @State private var displayMode = NotchPreferences.displayMode
-    @State private var opensOnHover = NotchPreferences.behaviour.opensOnHover
     @State private var gesturesEnabled = NotchPreferences.behaviour.gesturesEnabled
     @State private var hapticsEnabled = NotchPreferences.behaviour.hapticsEnabled
     @State private var hidesInFullscreen = NotchPreferences.hidesInFullscreen
@@ -76,19 +75,14 @@ struct NotchSettings: View {
             .disabled(!isEnabled)
 
             Section {
-                Picker("Open With", selection: $opensOnHover) {
-                    Text("A click (hovering peeks)").tag(false)
-                    Text("Hovering").tag(true)
-                }
                 Toggle("Swipe to Open and Close", isOn: $gesturesEnabled)
                 Toggle("Haptic Feedback", isOn: $hapticsEnabled)
             } header: {
                 Text("Opening")
             } footer: {
-                Text("Two fingers down on the notch opens it, up closes it; left and right switch tabs. Dragging a file to the notch always opens the Tray.").settingsFooter()
+                Text("Push the pointer upward against the top edge of the notch to make it spring out, then click to open. Passing over it does nothing. Two fingers down opens it, up closes it; left and right switch tabs. Dragging a file always opens the Tray.").settingsFooter()
             }
             .disabled(!isEnabled)
-            .onChange(of: opensOnHover) { _, _ in saveBehaviour() }
             .onChange(of: gesturesEnabled) { _, _ in saveBehaviour() }
             .onChange(of: hapticsEnabled) { _, _ in saveBehaviour() }
 
@@ -132,7 +126,6 @@ struct NotchSettings: View {
 
     private func saveBehaviour() {
         NotchPreferences.behaviour = NotchBehaviour(
-            opensOnHover: opensOnHover,
             gesturesEnabled: gesturesEnabled,
             hapticsEnabled: hapticsEnabled
         )

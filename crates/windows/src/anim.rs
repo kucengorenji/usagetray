@@ -9,20 +9,52 @@ pub struct Feel {
 }
 
 impl Feel {
-    /// Opening: quick, with one soft overshoot that settles without wobbling.
+    /// A SwiftUI-style spring: `response` is the period in seconds of the undamped
+    /// oscillation, `damping` the damping fraction. The macOS notch's springs are given this
+    /// way (`apps/macos/UsageTray/Notch/NotchMotion.swift`); the constants below are theirs,
+    /// worked out with this and checked by the tests.
+    #[cfg(test)]
+    pub fn response(response: f32, damping: f32) -> Feel {
+        let w = std::f32::consts::TAU / response;
+        Feel {
+            stiffness: w * w,
+            damping_ratio: damping,
+        }
+    }
+
+    /// Opening: the notch dropping into its panel (macOS `notch`, 0.46 s / 0.86).
     pub const OPEN: Feel = Feel {
-        stiffness: 290.0,
-        damping_ratio: 0.8,
+        stiffness: 186.6,
+        damping_ratio: 0.86,
     };
-    /// Closing: a little faster and critically damped, so it never dips below closed.
+    /// Closing: macOS's `notchClose` response (0.4 s), critically damped so it never
+    /// dips past closed.
     pub const CLOSE: Feel = Feel {
-        stiffness: 420.0,
+        stiffness: 246.7,
         damping_ratio: 1.0,
     };
-    /// Height changes while open (another page, new data): firm, no bounce.
-    pub const RESIZE: Feel = Feel {
-        stiffness: 380.0,
-        damping_ratio: 0.95,
+    /// One page giving way to another, and the shape following it (macOS `notchTab`,
+    /// 0.38 s / 0.9): quick, with no overshoot to speak of.
+    pub const TAB: Feel = Feel {
+        stiffness: 273.4,
+        damping_ratio: 0.9,
+    };
+    /// Height changes while open (new data): the same as a page change.
+    pub const RESIZE: Feel = Feel::TAB;
+    /// The closed notch widening for what is playing (macOS `notchActivityGrow`).
+    pub const GROW: Feel = Feel {
+        stiffness: 157.9,
+        damping_ratio: 0.86,
+    };
+    /// And narrowing back (macOS `notchActivityShrink`).
+    pub const SHRINK: Feel = Feel {
+        stiffness: 194.9,
+        damping_ratio: 0.86,
+    };
+    /// Numbers and rings moving to a new value.
+    pub const VALUE: Feel = Feel {
+        stiffness: 120.0,
+        damping_ratio: 1.0,
     };
 }
 
@@ -91,34 +123,6 @@ impl Spring {
     }
 }
 
-/// Moves toward a target at a fixed rate per second; for fades.
-#[derive(Clone, Copy, Debug)]
-pub struct Fade {
-    pub value: f32,
-    pub target: f32,
-    per_sec: f32,
-}
-
-impl Fade {
-    pub fn new(v: f32, per_sec: f32) -> Self {
-        Fade {
-            value: v,
-            target: v,
-            per_sec,
-        }
-    }
-
-    pub fn step(&mut self, dt: f32) {
-        let d = self.target - self.value;
-        let max = self.per_sec * dt;
-        self.value += d.clamp(-max, max);
-    }
-
-    pub fn settled(&self) -> bool {
-        self.value == self.target
-    }
-}
-
 pub fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -145,7 +149,7 @@ mod tests {
         let (_, peak) = run(&mut s, 90);
         assert!(s.settled());
         assert_eq!(s.value, 1.0);
-        assert!(peak > 1.0 && peak < 1.05, "peak {peak}");
+        assert!(peak > 1.0 && peak < 1.02, "peak {peak}");
     }
 
     #[test]
@@ -158,20 +162,20 @@ mod tests {
     }
 
     #[test]
+    fn mac_springs_match_their_response() {
+        let f = Feel::response(0.46, 0.86);
+        assert!((f.stiffness - Feel::OPEN.stiffness).abs() < 0.5);
+        assert!((Feel::response(0.38, 0.9).stiffness - Feel::TAB.stiffness).abs() < 0.5);
+        assert!((Feel::response(0.5, 0.86).stiffness - Feel::GROW.stiffness).abs() < 0.5);
+        assert!((Feel::response(0.45, 0.86).stiffness - Feel::SHRINK.stiffness).abs() < 0.5);
+        assert!((Feel::response(0.4, 1.0).stiffness - Feel::CLOSE.stiffness).abs() < 0.5);
+    }
+
+    #[test]
     fn a_long_frame_does_not_explode() {
         let mut s = Spring::dips(32.0);
         s.set(600.0, Feel::RESIZE);
         s.step(0.5);
         assert!(s.value.is_finite() && s.value < 700.0);
-    }
-
-    #[test]
-    fn fade_is_linear_and_clamped() {
-        let mut f = Fade::new(0.0, 4.0);
-        f.target = 1.0;
-        f.step(0.125);
-        assert!((f.value - 0.5).abs() < 1e-6);
-        f.step(1.0);
-        assert!(f.settled());
     }
 }

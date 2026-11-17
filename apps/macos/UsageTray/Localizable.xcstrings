@@ -4237,6 +4237,36 @@
           }
         }
       }
+    },
+    "Push the pointer upward against the top edge of the notch to make it spring out, then click to open. Passing over it does nothing. Two fingers down opens it, up closes it; left and right switch tabs. Dragging a file always opens the Tray.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dorong pointer ke tepi atas notch hingga mengembang, lalu klik untuk membuka. Melewati notch saja tidak akan membukanya. Usap dua jari ke bawah untuk membuka, ke atas untuk menutup; ke kiri dan kanan untuk berpindah tab. Menyeret file selalu membuka Tray."
+          }
+        }
+      }
+    },
+    "All": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semua"
+          }
+        }
+      }
+    },
+    "Device": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perangkat"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

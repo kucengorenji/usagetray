@@ -20,4 +20,6 @@ cargo="$win_home/.cargo/bin/cargo.exe"
 mkdir -p "$build"
 rsync -a --delete --exclude target --exclude .git --exclude dist "$root/" "$build/"
 cd "$build"
-exec "$cargo" "$@"
+PATH="$win_home/.cargo/bin:/mnt/c/Windows/system32:/mnt/c/Windows:/mnt/c/Windows/System32/Wbem:/mnt/c/Windows/System32/WindowsPowerShell/v1.0"
+export PATH
+exec "$cargo" "$@" < /dev/null

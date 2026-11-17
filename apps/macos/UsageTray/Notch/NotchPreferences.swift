@@ -9,7 +9,6 @@ nonisolated enum NotchPreferences {
     private enum Key {
         static let isEnabled = "notch.enabled"
         static let displayMode = "notch.displayMode"
-        static let opensOnHover = "notch.opensOnHover"
         static let gesturesEnabled = "notch.gestures"
         static let hapticsEnabled = "notch.haptics"
         static let hidesInFullscreen = "notch.hidesInFullscreen"
@@ -33,13 +32,11 @@ nonisolated enum NotchPreferences {
     static var behaviour: NotchBehaviour {
         get {
             NotchBehaviour(
-                opensOnHover: defaults.object(forKey: Key.opensOnHover) as? Bool ?? false,
                 gesturesEnabled: defaults.object(forKey: Key.gesturesEnabled) as? Bool ?? true,
                 hapticsEnabled: defaults.object(forKey: Key.hapticsEnabled) as? Bool ?? true
             )
         }
         set {
-            defaults.set(newValue.opensOnHover, forKey: Key.opensOnHover)
             defaults.set(newValue.gesturesEnabled, forKey: Key.gesturesEnabled)
             defaults.set(newValue.hapticsEnabled, forKey: Key.hapticsEnabled)
         }

@@ -1,7 +1,9 @@
 # Dropsini
 
 A native macOS app that puts the notch to work, in the spirit of [NotchNook](https://getnotchnook.com/).
-Hover the notch and it peeks; click and it opens into a black panel that grows out of the hardware, with a **Tray** for files and a **Home** tab showing what's playing.
+Push the pointer upward against the notch at the screen edge to make it spring out, then click to open Home.
+Ordinary hover and unarmed clicks leave it closed.
+The current product checklist and cross-device usage workflow are in the [workspace README](../../README.md#product-checklist).
 On a Mac or display without a notch, a notch is drawn at the top of the screen, shaped like the MacBook's, and works the same.
 
 It began as a [Dropover](https://dropoverapp.com/) clone, and that is still in here: a floating shelf you summon by shaking the cursor mid-drag (or with a hotkey), drop things on, and drag back out anywhere.
@@ -136,15 +138,15 @@ Neither the **hotkey** (⌥Space by default, rebindable in Settings) nor the **m
 
 | Action | How |
 |---|---|
-| Peek | Hover the notch. It swells a little; while it shows something live, it drops a line saying what: the track, whose limit, or how much is in the Tray |
-| Open | Click it (it gives under the press and opens on release), or swipe two fingers down over it. Settings → Notch can make hovering open it fully |
+| Peek | Push the pointer upward into the top edge over the notch; it springs out and shows its live activity details |
+| Open | After the spring feedback, click and release; the exact top edge is clickable. A two-finger downward swipe also opens it |
 | Close | Click anywhere outside it, press **Esc**, swipe two fingers up over its top band, or move away from it |
 | Keep files | Drag anything to the notch. It opens straight to the **Tray**; drop there, or on the closed notch itself. The Tray keeps items until you remove them, across restarts |
 | Use what's in the Tray | **Space** previews, **← →** step through, **⌘A ⌘C ⌘V ⌘⌫** as on a shelf. Every shelf item action is here: drag out, right-click for Rename / Move to Folder / Share / Convert / Resize / Markup / OCR / Move to a New Shelf, hover ✕ to remove, 🗑 in the header to clear |
 | AirDrop | Drop files on the **AirDrop** zone at the end of the Tray. They go to AirDrop and stay out of the Tray |
 | Media | **Home** shows what any app is playing: cover (click it to open the app), title, artist, a scrubber you can click or drag to seek, previous / play-pause / next. Swipe two fingers left or right over it to skip |
 | YouTube Music first | While the YouTube Music app (installed from Chrome) is open, the notch shows its track, playing or paused, and play/pause/next/previous go to YouTube Music, even when a YouTube video played more recently. Without it, the notch follows whatever the system is playing, as before. The player says where it plays: **YouTube Music**, **YouTube** or the app's name. The buttons are pressed through the Accessibility permission shake already uses. Off: Settings → Notch → Prefer YouTube Music |
-| At a glance | While something plays, the closed notch shows the cover on the left (smaller and dimmed while paused) and bars in its colours on the right; hover the notch and click the bars to play or pause. Otherwise, if the Tray has items, it shows how many |
+| At a glance | While something plays, the closed notch shows the cover on the left (smaller and dimmed while paused) and bars in its colours on the right; push the notch to peek, then click the bars to play or pause. Otherwise, if the Tray has items, it shows how many |
 | Menu | Right-click the notch: Open Notch, Show Shelf, Settings…, Quit |
 
 The notch hides itself while an app is fullscreen on that display, and on the lock screen.
@@ -200,7 +202,7 @@ The roadmap and every decision behind it are in [`docs/roadmap/`](docs/roadmap/v
 
 | NotchNook | Dropsini 6.0 |
 |---|---|
-| Notch that expands on hover / click | ✅ peek on hover, open on click (or hover, in Settings) |
+| Notch that expands on hover / click | ✅ deliberate edge push to peek, then click to open |
 | File tray | ✅ the Tray, plus every shelf action |
 | AirDrop drop zone | ✅ |
 | Now Playing with controls and artwork | ✅ any app, with seek and accent colour from the cover |

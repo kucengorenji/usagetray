@@ -103,6 +103,8 @@ foreach ($exe in 'UsageTrayNotch.exe', 'usagetray.exe') {
     Move-Item -LiteralPath $tmp -Destination (Join-Path $InstallDir $exe) -Force
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install.ps1') -Destination (Join-Path $InstallDir 'install.ps1') -Force
+New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
+[System.IO.File]::WriteAllText((Join-Path $DataDir 'usage-repo.txt'), $PSScriptRoot)
 $app = Join-Path $InstallDir 'UsageTrayNotch.exe'
 $cli = Join-Path $InstallDir 'usagetray.exe'
 $version = (Invoke-Fresh { & $cli --version }) -replace '^usagetray\s+', ''
@@ -135,6 +137,6 @@ if (Get-ItemProperty -Path $RunKey -Name 'UsageTray' -ErrorAction SilentlyContin
 Set-UserPath $InstallDir $true
 
 Say "Installed UsageTray $version to $InstallDir"
-Say 'Open it from the Start menu. The notch sits at the top of your main display; hover it to open.'
+Say 'Open it from the Start menu. The notch sits at the top of every display; hover it to open.'
 Say 'In a new terminal, run `usagetray` for the terminal app or `usagetray --once` for a summary.'
 if (-not $NoLaunch) { Invoke-Fresh { Start-Process -FilePath $app -ErrorAction Stop } | Out-Null }

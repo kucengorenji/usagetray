@@ -14,32 +14,64 @@ See how much of each AI plan you have left: every Claude, Codex, Antigravity and
 All three share one Rust core (`crates/core`) and one local database; the macOS app reaches it through `crates/ffi`.
 How the macOS app came together is in `docs/merge-plan.md`; until it is finished, the earlier Rust menu bar app (`crates/macos`) can still be installed with `--legacy-app`.
 
-## Platforms
+## Product checklist
 
-What each app does today.
-"planned" marks what the merged macOS app (`apps/macos`) gains during the merge; the old menu bar app (`crates/macos`) is removed once its column is covered.
+`[x]` means implemented in this repository; `[ ]` means not implemented on that platform.
+These describe the current source, rather than an older installed binary.
 
-| Feature | macOS (merged notch app) | macOS (menu bar app, until the merge) | Windows | Terminal |
-|---|---|---|---|---|
-| **Usage and limits** | | | | |
-| Limits for every account | ✅ notch Usage tab | ✅ popover and window | ✅ notch | ✅ |
-| Closed-notch quota warning | ✅ | — | ✅ | — |
-| Menu bar or tray icon with the lowest percentage | ✅ | ✅ | ✅ | — |
-| Token usage and cost report | ✅ report window | ✅ | ✅ | ✅ |
-| Notifications at 80% / 95% and on reset | ✅ | ✅ | ✅ | ✅ |
-| Auto-refresh interval | ✅ | ✅ | ✅ | ✅ |
-| Start a stopped instance | ✅ | ✅ | ✅ | ✅ |
-| **From Dropsini** | | | | |
-| Tray for files in the notch | ✅ | — | — | — |
-| Now Playing | ✅ | — | — | — |
-| Shake shelf and ⌥Space | ✅ | — | — | — |
-| Quick Look | ✅ | — | — | — |
-| **System** | | | | |
-| Launch at login | ✅ | — | ✅ | — |
-| Hide in full screen | ✅ | — | ✅ | — |
-| Accounts in WSL | — | — | ✅ running distros | ✅ inside WSL |
+### Shared usage features
 
-Update this table in every PR that changes a feature.
+- [x] Claude, Codex, Antigravity and Grok accounts, with stable provider ordering.
+- [x] Cached limits on open, background refresh, progress and manual refresh.
+- [x] Refresh every 5, 10, 15, 30 or 45 minutes, or 1, 2 or 3 hours.
+- [x] Warnings at 80% / 95% used and on exhausted-limit reset.
+- [x] Reset-grant badges with counts, status and expiry details on hover.
+- [x] Token totals, estimated cost and daily charts.
+- [x] Reports grouped by provider, model, agent or device, from 24 hours through all history.
+- [x] Repository-owned cross-device token history through committed per-device JSON files.
+- [x] Start stopped instances from their account cards.
+
+### macOS
+
+- [x] Home, Music, Usage and file Tray tabs; Settings and Report in separate windows.
+- [x] Icon tabs beside the camera notch, with directional tab transitions and sideways swipe.
+- [x] Home quota rings for each account's short and weekly limits.
+- [x] Push upward against the display edge, spring feedback, then click to open.
+- [x] Ordinary hover and unarmed clicks leave the notch closed.
+- [x] Now Playing artwork, previous / play / next controls and seeking.
+- [x] YouTube Music Up Next queue and track selection.
+- [x] Animated visualizer while playing.
+- [ ] Visualizer driven by actual audio levels.
+- [ ] Mini player on Home.
+- [ ] Shuffle and repeat controls in Music.
+- [x] Liquid Glass blur or solid black appearance.
+- [x] File Tray, drag-and-drop, shake shelves and rebindable ⌥Space.
+- [x] Quick Look, file actions, watched folders and custom actions.
+- [x] Automatic / main / all-display placement, fullscreen hiding and launch at login.
+- [x] Optional menu bar icon with the lowest quota remaining.
+- [ ] Discover Windows WSL accounts from macOS.
+
+### Windows
+
+- [x] Home, Music, Usage, Report and Settings pages inside the notch.
+- [x] Icon navigation centred at the top of the notch.
+- [x] Home quota rings, alert/reset badges and a mini music player.
+- [x] Hover to open, click to pin and outside click to dismiss.
+- [ ] macOS-style edge-push activation.
+- [x] Now Playing artwork, previous / play / next controls and seeking.
+- [x] Shuffle and repeat when supported by the media session.
+- [x] YouTube Music Up Next queue and track selection through UI Automation.
+- [x] Audio-driven visualizer through WASAPI loopback.
+- [x] Translucent black or solid appearance, plus minimal closed-notch mode.
+- [ ] Liquid Glass / background blur.
+- [ ] File Tray, drag-and-drop shelves, shake shelves and Quick Look.
+- [x] Notch on all monitors, fullscreen hiding and launch at login.
+- [x] System tray icon with the lowest quota remaining.
+- [x] Read accounts from already-running WSL distros.
+
+The terminal app supports limits, reports, notifications, refresh settings and instance launching.
+The legacy Rust macOS menu bar app remains available through `--legacy-app`; the Swift notch app is the current macOS interface.
+Update this checklist whenever a change adds or removes a feature.
 
 ## Install
 
@@ -77,7 +109,7 @@ Update with `git pull; .\install.ps1`.
 usagetray                         # interactive UI
 usagetray --once                  # text summary, then exit
 usagetray --json                  # full state as JSON
-usagetray --usage --range 7d      # token usage and estimated cost (24h, 7d, 30d, 90d)
+usagetray --usage --range 7d      # token usage and estimated cost (24h, 7d, 30d, 90d, all)
 usagetray --usage --group agent --mode idr --json
 usagetray --demo                  # labelled demo data, touches nothing
 ```
@@ -90,29 +122,35 @@ Colors use the 16 ANSI colors of your terminal theme, and `NO_COLOR` turns them 
 
 The menu bar app accepts `--demo`, plus `--window` to open the full window at launch.
 
+### The macOS notch
+
+Push the pointer upward against the screen's top edge over the notch.
+After a short amount of upward travel, it springs out to show that it is ready; click and release to open Home.
+Ordinary hover, sideways travel along the menu bar and clicks before that feedback do not open it.
+Moving away lets it settle closed.
+The topmost screen coordinate remains clickable, including when macOS delivers that click through the menu bar.
+Accessibility actions, keyboard/URL entry points and file drops remain available without an edge push.
+Reduced Motion removes the spring movement while preserving the ready state.
+
 ### The Windows notch
 
-The notch sits at the top centre of your main display.
-Hover it to open it; move away and it closes.
-Click it, or click the tray icon, to pin it open until you click somewhere else.
-It has four pages, shown as dots at the bottom (hover the dots to see them as icons):
+The notch appears at the top centre of every connected display.
+Hover to open it; move away and it closes.
+Click it, or the tray icon, to pin it until an outside click.
+Its top-centred icon navigation opens Home, Music, Usage, Report and Settings.
+Home combines quota rings and a mini player; Music includes the player and YouTube Music queue; Usage shows account cards; Report shows token totals, cost and daily charts.
+Settings includes fullscreen hiding, startup, transparency, minimal mode, media, live visualizer and refresh intervals.
 
-- **Overview**: one row per account with its 5-hour and weekly bars, time to reset and pace.
-- **Accounts**: the full card for each account, as in the macOS popover, with every limit, its instances and **Start** buttons.
-- **Usage**: tokens and estimated cost for 24 hours to 90 days, by provider, model or agent, with a daily chart.
-- **Settings**: notifications, start with Windows, hide in full screen, minimal notch, refresh intervals, and every source found on this PC.
-
-Switch pages with the dots or arrows, the mouse wheel with `Shift`, or `←` `→` and `1`–`4` while pinned.
+Switch pages with the icons, Shift-wheel, or arrow/number keys while pinned.
 `R` refreshes and `Esc` closes.
-When a limit crosses 80% or 95%, or resets, the notch drops a short message instead of a toast.
-It steps aside for full-screen games, videos and slides, and then uses a normal Windows notification.
-The tray icon shows the lowest percentage left; right-click it for the menu.
-The notch draws only while something moves, so it uses no CPU when idle.
+Quota warnings drop a short message from the notch, with normal Windows notifications while fullscreen.
+The tray icon shows the lowest remaining percentage; right-click it for the menu.
 
-`UsageTrayNotch.exe` accepts `--demo`, `--open` (open pinned at launch) and `--snapshot <dir>`, which renders every state to PNG for design review and exits.
+`UsageTrayNotch.exe` accepts `--demo`, `--open` and `--snapshot <dir>` for design-review PNGs.
 
 **Fast by design.**
-All apps open on the last snapshot from the local database, so there is no wait. Opening or focusing the UI does not trigger a refresh.
+All apps open on the last snapshot from the local database, so there is no wait.
+Opening or focusing the UI does not trigger a quota refresh.
 At the scheduled interval, or when you press Refresh, fresh numbers load in the background: each probe runs in parallel, a spinner (`⟳ syncing` in the terminal) marks the accounts being updated, and each card changes as soon as its own probe returns.
 
 **Provider logos.**
@@ -153,7 +191,10 @@ A stopped instance gets a **Start** button.
 
 ### Account profiles
 
-Providers stay in this order: Claude, Codex, Antigravity, Grok. Usage changes update the bars without moving cards. Inside a card, 5-hour limits precede weekly limits. The header still highlights the lowest remaining quota.
+Providers stay in this order: Claude, Codex, Antigravity, Grok.
+Usage changes update the bars without moving cards.
+Inside a card, 5-hour limits precede weekly limits.
+The header still highlights the lowest remaining quota.
 
 For clients without a common account identifier, create `profiles.json` in UsageTray's data directory (see **Data**). Use the account `key` values from `usagetray --json` to explicitly link clients that share the same quota pool:
 
@@ -202,11 +243,40 @@ The Windows app also keeps its own switches (hide in full screen, minimal notch)
 Snapshots are kept for 60 days.
 Override the location with `USAGETRAY_DATA_DIR`.
 
-Auto-refresh runs only after the selected interval has elapsed since the last completed refresh, whether the UI is open or closed. A manual refresh starts a new interval; restarting the app preserves the last refresh time. With no previous refresh, the first launch fetches usage automatically.
+Auto-refresh runs only after the selected interval has elapsed since the last completed refresh, whether the UI is open or closed.
+A manual refresh starts a new interval; restarting the app preserves the last refresh time.
+With no previous refresh, the first launch fetches usage automatically.
 Choose 5, 10, 15, 30 or 45 minutes, or 1, 2 or 3 hours in Settings (default: 1 hour); in the terminal press `b` on the Settings tab.
 The header always shows when the last refresh ran and when the next one is due, and while a refresh runs it shows "Updating 3 of 7 sources" with a progress bar.
 Token scans run with the scheduled or manual refresh. A saved interval that is no longer offered migrates to the 1-hour default.
 Notifications fire at 80% and 95% used (once per window cycle) and when an exhausted limit resets.
+
+### Cross-device history in this repository
+
+UsageTray reads its own transcripts and exports hourly token totals into `crates/core/data/usage/mac.json`, `windows.json` or `linux.json` after a scheduled or manual token scan.
+Each platform writes only its own file and reads the other files.
+Windows and WSL belong to the Windows bucket.
+The original `crates/core/data/usage-history.json` remains a read-only historical baseline.
+Repeated imports and overlapping local history are deduplicated by device, hour, provider and model.
+There is no AI Dashboard or AgentMemoryBank dependency.
+Only token counts, timestamps, provider/model and agent labels are exported; credentials, account identities and conversation text stay out.
+
+The installers remember the clone location in `usage-repo.txt` beside the local database.
+Otherwise keep the clone at `~/Developer/usagetray`, run from the clone, or set `USAGETRAY_REPO` to its absolute path.
+Before pushing, refresh the token snapshot and commit the generated device file:
+
+```sh
+cargo run --locked -q -p usagetray-tui -- --usage --range all --group device --mode tokens
+git add crates/core/data/usage/
+git commit -m "Update device usage history"
+git push
+```
+
+The same commands work in PowerShell from the Windows clone.
+On the other device, `git pull` obtains the committed history; open Report (Device / All), restart, or press Refresh to import it.
+A running report reloads when reopened or its range/group changes.
+A rebuild is unnecessary for pulled JSON data once this version is installed.
+Git only transfers committed snapshots: UsageTray does not silently commit, pull or push code.
 
 ## Build
 
