@@ -106,7 +106,11 @@ Every account and every limit is visible at once: no selection and no scrolling.
 
 - One card per account, with a coloured stripe in the provider's colour, the account name, its plan, and a green **Start** pill for a stopped instance.
 - Every limit in the card on three lines, as the Windows app shows it: name, the countdown to its reset (↻ 4h 38m) and what is left; the bar with the window-progress marker; then how much is used, the reset's clock time and the pace.
-- Core's extras (credits, banked resets, the billing period) under the limits.
+- Core's extras (credits, the billing period) under the limits.
+- Resets an account holds apart from its windows' own — Codex's banked resets, Claude's full and Fable resets — are a badge in the card's header, ↻ and how many, one per kind, as in the Windows app.
+  Hovering shows each reset: whether it can be used now and when it expires, with the time left.
+  The details are drawn inside the notch's panel, not as a popover: a popover is a window of its own, and the panel, above ordinary windows, covers it.
+  Spent and expired resets drop out on their own; Claude's grants come from the same status read the Windows app uses (`claude_resets`), and no badge shows when it can't be read.
 - A provider's cards stay together in one column, in the same order as Home's rings; the groups are packed into as few columns as keep the tab short, up to four, and the notch opens to exactly that size (`UsageLayout`).
 - Header: when the last refresh ran and when the next is due, plus Refresh.
 

@@ -224,6 +224,21 @@ pub struct Extra {
     pub detail: String,
 }
 
+/// Resets an account holds apart from its windows' own (Codex's banked
+/// resets, Claude's reset grants), each with its own deadline.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ResetGrant {
+    /// "Banked", "Full", "Fable", "5-hour", "Weekly".
+    pub kind: String,
+    pub count: u64,
+    pub starts_at: Option<SystemTime>,
+    pub expires_at: Option<SystemTime>,
+    /// The source said it never expires, as opposed to not saying.
+    pub no_expiry: bool,
+    pub paused: bool,
+    pub usable_now: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct Account {
     pub key: String,
@@ -235,7 +250,9 @@ pub struct Account {
     pub live: bool,
     pub instances: Vec<Instance>,
     pub windows: Vec<LimitWindow>,
+    /// Everything core says besides the windows, reset grants aside.
     pub extras: Vec<Extra>,
+    pub resets: Vec<ResetGrant>,
     pub note: Option<String>,
     pub hint: Option<String>,
     pub syncing: bool,
@@ -257,9 +274,30 @@ impl From<&s::AccountDto> for Account {
             extras: v
                 .extras
                 .iter()
+                .filter(|e| e.reset.is_none())
                 .map(|e| Extra {
                     label: e.label.clone(),
                     detail: e.detail.clone(),
+                })
+                .collect(),
+            resets: v
+                .extras
+                .iter()
+                .filter_map(|e| {
+                    let g = e.reset.as_ref()?;
+                    Some(ResetGrant {
+                        kind: e
+                            .label
+                            .strip_suffix(" resets")
+                            .unwrap_or(&e.label)
+                            .to_string(),
+                        count: g.count,
+                        starts_at: opt_time(g.starts_at),
+                        expires_at: opt_time(g.expires_at),
+                        no_expiry: g.no_expiry,
+                        paused: g.paused,
+                        usable_now: g.usable_now,
+                    })
                 })
                 .collect(),
             note: v.note.clone(),

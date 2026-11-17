@@ -267,6 +267,7 @@ final class UsageSummaryTests: XCTestCase {
             instances: instances,
             windows: windows,
             extras: [],
+            resets: [],
             note: nil,
             hint: nil,
             syncing: false,

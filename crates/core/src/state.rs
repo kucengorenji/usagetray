@@ -667,7 +667,20 @@ mod tests {
         let old = r#"{"notifications":true,"idr_per_usd":null,"cost_mode":"usd"}"#;
         let s: Settings = serde_json::from_str(old).unwrap();
         assert_eq!(s.refresh_interval_secs, 3600);
-        for secs in [0, 30, 60, 300, 600, 900, 1800, 2700, 3600, 7200, 10800, u64::MAX] {
+        for secs in [
+            0,
+            30,
+            60,
+            300,
+            600,
+            900,
+            1800,
+            2700,
+            3600,
+            7200,
+            10800,
+            u64::MAX,
+        ] {
             let old = serde_json::json!({"notifications":true,"idr_per_usd":null,"cost_mode":"usd",
                 "refresh_background_secs":secs,"refresh_open_secs":30});
             let s: Settings = serde_json::from_value(old).unwrap();

@@ -145,7 +145,7 @@ ctx.drawRadialGradient(rim, startCenter: center, startRadius: radius + width / 2
                        endCenter: center, endRadius: radius - width / 2, options: [])
 ctx.restoreGState()
 
-// The needle, from the hub to the end of the light.
+/// The needle, from the hub to the end of the light.
 let tip = CGPoint(x: center.x + (radius - width / 2 - 26) * cos(end), y: center.y + (radius - width / 2 - 26) * sin(end))
 ctx.saveGState()
 ctx.setShadow(offset: CGSize(width: 0, height: 6), blur: 14, color: c(0x000000, 0.6))

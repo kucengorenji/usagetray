@@ -1216,9 +1216,9 @@ fn card(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, a: &AccountDto, r: Rect) 
         }
         y += 5.0;
     }
-    for e in &a.extras {
+    for (label, detail) in usagetray_core::fmt::extra_lines(a, chrono::Utc::now()) {
         c.text(
-            &format!("{}: {}", e.label, e.detail),
+            &format!("{label}: {detail}"),
             Font::text(12.0),
             x,
             y + 8.0,
