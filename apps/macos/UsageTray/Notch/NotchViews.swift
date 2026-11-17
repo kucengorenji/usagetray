@@ -5,7 +5,6 @@ import SwiftUI
 /// phase shows inside it — while open, the tab bar in its top band.
 struct NotchRootView: View {
     let model: NotchModel
-    @State private var keepsOpenTree = false
 
     var body: some View {
         let shape = model.shapeSize
@@ -13,7 +12,7 @@ struct NotchRootView: View {
         let isOpen = model.phase == .open
         ZStack(alignment: .top) {
             ZStack(alignment: .top) {
-                NotchBackground(model: model, keepsGlassMounted: keepsOpenTree || isOpen)
+                NotchBackground(model: model)
                     .frame(width: shape.width, height: shape.height, alignment: .top)
 
                 closedContent
@@ -24,7 +23,7 @@ struct NotchRootView: View {
             .scaleEffect(model.scale, anchor: .top)
             .offset(x: model.bodyOffsetX)
             .animation(Motion.notchMove(from: model.previousPhase, to: model.phase, hasActivity: model.state.hasActivity), value: model.phase)
-            .animation(Motion.notchTab, value: model.displayedTab)
+            .animation(Motion.notchTab, value: model.tabSwitchCount)
             .animation(Motion.notchTab, value: model.media.hasHomeControls)
             .animation(model.state.hasActivity ? Motion.notchActivityGrow : Motion.notchActivityShrink, value: model.state.hasActivity)
             .animation(Motion.notchPress, value: model.state.isPressed)
@@ -44,43 +43,36 @@ struct NotchRootView: View {
             }
         }
         .environment(\.colorScheme, .dark)
-        .onChange(of: isOpen, initial: true) { _, nowOpen in
-            if nowOpen {
-                keepsOpenTree = true
-            }
-        }
-        .task(id: isOpen) {
-            guard !isOpen, keepsOpenTree else { return }
-            let settleDelay: Duration = Motion.isReduced ? .milliseconds(16) : .milliseconds(280)
-            try? await Task.sleep(for: settleDelay)
-            guard !Task.isCancelled, model.phase != .open else { return }
-            var transaction = Transaction(animation: nil)
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                keepsOpenTree = false
-            }
-        }
     }
 
-    /// The open notch's content stays at the panel's fixed width and is always
-    /// masked to the live `body` shape, including while closing.
-    @ViewBuilder
+    /// Fixed-size container centred at the top of the panel, masked by a
+    /// persistent `NotchShape` that always morphs symmetrically from the
+    /// closed notch's centre — both on expand and while shrinking closed.
     private func openContent(body: CGSize, isOpen: Bool) -> some View {
-        if keepsOpenTree || isOpen {
-            NotchOpenView(model: model, tab: model.displayedTab, isOpen: isOpen)
-                .frame(width: model.panelSize.width, alignment: .top)
-                .compositingGroup()
-                .scaleEffect(isOpen ? 1 : 0.97, anchor: .top)
-                .opacity(isOpen ? 1 : 0)
-                .animation(isOpen ? Motion.notchContentIn : Motion.notchContentOut, value: isOpen)
-                .allowsHitTesting(isOpen)
-                .mask(alignment: .top) {
-                    NotchShape(topRadius: 0, bottomRadius: model.bottomRadius)
-                        .frame(width: body.width, height: body.height)
-                        .animation(Motion.notchMove(from: model.previousPhase, to: model.phase, hasActivity: model.state.hasActivity), value: model.phase)
-                        .animation(Motion.notchTab, value: model.displayedTab)
-                        .animation(Motion.notchTab, value: model.media.hasHomeControls)
-                }
+        ZStack(alignment: .top) {
+            if isOpen {
+                NotchOpenView(model: model, tab: model.displayedTab)
+                    .frame(width: model.panelSize.width, alignment: .top)
+                    .compositingGroup()
+                    .transition(
+                        .asymmetric(
+                            insertion: .scale(scale: 0.98, anchor: .top)
+                                .combined(with: .opacity)
+                                .animation(Motion.notchContentIn),
+                            removal: .opacity.animation(Motion.notchContentOut)
+                        )
+                    )
+            }
+        }
+        .frame(width: model.panelSize.width, height: model.panelSize.height, alignment: .top)
+        .animation(isOpen ? Motion.notchContentIn : Motion.notchContentOut, value: isOpen)
+        .allowsHitTesting(isOpen)
+        .mask(alignment: .top) {
+            NotchShape(topRadius: 0, bottomRadius: model.bottomRadius)
+                .frame(width: body.width, height: body.height)
+                .animation(Motion.notchMove(from: model.previousPhase, to: model.phase, hasActivity: model.state.hasActivity), value: model.phase)
+                .animation(Motion.notchTab, value: model.tabSwitchCount)
+                .animation(Motion.notchTab, value: model.media.hasHomeControls)
         }
     }
 
@@ -117,7 +109,9 @@ struct NotchRootView: View {
     }
 }
 
-/// Vector outer shadow masked outside `NotchShape` to avoid blurring `NSGlassEffectView`.
+/// Persistent vector outer shadow masked outside `NotchShape`, avoiding a
+/// 3-megapixel blur readback of `NSGlassEffectView` while keeping view identity
+/// across closed, peek and open phases so it never jumps from the side.
 private struct NotchOuterShadow: View {
     let topRadius: CGFloat
     let bottomRadius: CGFloat
@@ -128,66 +122,61 @@ private struct NotchOuterShadow: View {
     private static let spread: CGFloat = 28
 
     var body: some View {
-        if opacity > 0 {
-            NotchShape(topRadius: topRadius, bottomRadius: bottomRadius)
-                .fill(.black.opacity(opacity))
-                .frame(width: size.width, height: size.height)
-                .shadow(color: .black.opacity(opacity), radius: radius, y: offsetY)
-                .padding(.horizontal, Self.spread)
-                .padding(.bottom, Self.spread)
-                .compositingGroup()
-                .mask {
-                    ZStack(alignment: .top) {
-                        Rectangle()
-                        NotchShape(topRadius: topRadius, bottomRadius: bottomRadius)
-                            .frame(width: size.width, height: size.height)
-                            .blendMode(.destinationOut)
-                    }
-                    .compositingGroup()
+        NotchShape(topRadius: topRadius, bottomRadius: bottomRadius)
+            .fill(.black)
+            .frame(width: size.width, height: size.height)
+            .shadow(color: .black.opacity(opacity), radius: radius, y: offsetY)
+            .padding(.horizontal, Self.spread)
+            .padding(.bottom, Self.spread)
+            .compositingGroup()
+            .mask {
+                ZStack(alignment: .top) {
+                    Rectangle()
+                    NotchShape(topRadius: topRadius, bottomRadius: bottomRadius)
+                        .frame(width: size.width, height: size.height)
+                        .blendMode(.destinationOut)
                 }
-                .padding(.horizontal, -Self.spread)
-                .padding(.bottom, -Self.spread)
-                .allowsHitTesting(false)
-        }
+                .compositingGroup()
+            }
+            .padding(.horizontal, -Self.spread)
+            .padding(.bottom, -Self.spread)
+            .opacity(opacity > 0 ? 1 : 0)
+            .allowsHitTesting(false)
     }
 }
 
-/// Black while closed; open, either Liquid Glass or classic black (`docs/merge-plan.md`).
+/// Persistent notch backdrop. `VisualEffectBackground` stays mounted at the
+/// panel's fixed size from launch so its `NSView` never animates from `.zero`
+/// at top-left on expand; only the centred `NotchShape` mask morphs, and the
+/// glass crossfades swiftly (`0.12s`) to solid black on close.
 private struct NotchBackground: View {
     let model: NotchModel
-    let keepsGlassMounted: Bool
 
     var body: some View {
         let shape = model.shapeSize
         let radius = model.bottomRadius
-        let showsGlass = model.showsGlass
+        let glass = model.showsGlass
         ZStack(alignment: .top) {
             NotchOuterShadow(
                 topRadius: model.topRadius, bottomRadius: radius, size: shape,
                 opacity: shadowOpacity, radius: model.phase == .open ? 14 : 8, offsetY: model.phase == .open ? 6 : 2
             )
-            if model.appearance == .liquidGlass, keepsGlassMounted {
-                ZStack(alignment: .top) {
-                    ZStack {
-                        VisualEffectBackground(cornerRadius: 0, isInteractive: false)
-                        Color.black.opacity(0.32)
-                        Rectangle().fill(topBand(height: model.panelSize.height))
-                    }
-                    Color.black
-                        .opacity(showsGlass ? 0 : 1)
-                        .animation(showsGlass ? Motion.notchContentIn : Motion.notchContentOut, value: showsGlass)
+            ZStack(alignment: .top) {
+                Color.black.opacity(glass ? 0 : 1)
+                ZStack {
+                    VisualEffectBackground(cornerRadius: 0, isInteractive: false)
+                    Color.black.opacity(0.32)
+                    Rectangle().fill(topBand(height: model.panelSize.height))
                 }
-                .frame(width: model.panelSize.width, height: model.panelSize.height)
-                .mask(alignment: .top) {
-                    NotchShape(topRadius: model.topRadius, bottomRadius: radius)
-                        .frame(width: shape.width, height: shape.height)
-                }
-                .frame(width: shape.width, height: shape.height, alignment: .top)
-            } else {
+                .opacity(glass ? 1 : 0)
+            }
+            .animation(glass ? Motion.notchContentIn : Motion.notchContentOut, value: glass)
+            .frame(width: model.panelSize.width, height: model.panelSize.height)
+            .mask(alignment: .top) {
                 NotchShape(topRadius: model.topRadius, bottomRadius: radius)
-                    .fill(.black)
                     .frame(width: shape.width, height: shape.height)
             }
+            .frame(width: shape.width, height: shape.height, alignment: .top)
         }
         .frame(width: shape.width, height: shape.height, alignment: .top)
         .allowsHitTesting(false)
@@ -209,7 +198,8 @@ private struct NotchBackground: View {
                 .init(color: .black.opacity(0.92), location: band * 0.75),
                 .init(color: .clear, location: min(1, band + 18 / max(height, 1)))
             ],
-            startPoint: .top, endPoint: .bottom
+            startPoint: .top,
+            endPoint: .bottom
         )
     }
 }
@@ -219,7 +209,6 @@ private struct NotchBackground: View {
 private struct NotchOpenView: View {
     let model: NotchModel
     let tab: NotchTab
-    let isOpen: Bool
     @State private var warmTabs: Set<NotchTab> = []
 
     var body: some View {
@@ -230,7 +219,7 @@ private struct NotchOpenView: View {
             ZStack(alignment: .top) {
                 ForEach(NotchTab.allCases, id: \.self) { candidate in
                     if candidate == tab || warmTabs.contains(candidate) {
-                        let isActive = candidate == tab && isOpen
+                        let isActive = candidate == tab && model.phase == .open
                         let size = model.contentSize(for: candidate)
                         tabContent(for: candidate, isActive: isActive)
                             .padding(.horizontal, NotchModel.tabPadding)
@@ -244,7 +233,7 @@ private struct NotchOpenView: View {
                 }
             }
             .frame(width: model.panelSize.width, height: activeContent.height, alignment: .top)
-            .animation(Motion.notchTab, value: tab)
+            .animation(Motion.notchTab, value: model.tabSwitchCount)
             .animation(Motion.notchTab, value: model.media.hasHomeControls)
             .animation(Motion.notchTab, value: model.media.isQueueShown)
         }
@@ -254,9 +243,8 @@ private struct NotchOpenView: View {
             }
         }
         .onChange(of: tab, initial: true) { _, selected in warmTabs.insert(selected) }
-        .task(id: isOpen) {
-            guard isOpen else { return }
-            try? await Task.sleep(for: .milliseconds(160))
+        .task {
+            try? await Task.sleep(for: .milliseconds(220))
             guard !Task.isCancelled else { return }
             var transaction = Transaction(animation: nil)
             transaction.disablesAnimations = true

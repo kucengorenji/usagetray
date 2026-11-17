@@ -284,16 +284,20 @@ final class NotchStateTests: XCTestCase {
             behaviour: NotchBehaviour(hapticsEnabled: false)
         )
         model.send(.clicked)
+        XCTAssertEqual(model.tabSwitchCount, 0, "opening must never trigger a sideways tab-switch spring")
         model.send(.tabSelected(.usage))
         XCTAssertEqual(model.displayedTab, .usage)
+        XCTAssertEqual(model.tabSwitchCount, 1)
 
         model.send(.escapePressed)
         XCTAssertEqual(model.phase, .closed)
         XCTAssertEqual(model.state.tab, .home)
         XCTAssertEqual(model.displayedTab, .usage, "outgoing tab must not jump back to Home during the close fade")
+        XCTAssertEqual(model.tabSwitchCount, 1, "closing must not increment tabSwitchCount")
 
         model.send(.clicked)
         XCTAssertEqual(model.phase, .open)
         XCTAssertEqual(model.displayedTab, .home)
+        XCTAssertEqual(model.tabSwitchCount, 1, "reopening on Home must not trigger a sideways tab animation")
     }
 }

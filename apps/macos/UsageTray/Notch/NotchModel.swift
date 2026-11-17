@@ -94,13 +94,19 @@ final class NotchModel {
     private(set) var tabDirection = 1
     /// Held steady while closing so resetting `state.tab` never jumps to Home mid-fade.
     private(set) var displayedTab: NotchTab = .home
+    /// Increments only when switching tabs while already open, so opening or closing
+    /// never triggers a sideways tab-switch spring.
+    private(set) var tabSwitchCount = 0
 
     func send(_ event: NotchEvent) {
         let before = state.phase
         if case let .tabSelected(tab) = event, tab != state.tab {
             let order = { NotchTab.allCases.firstIndex(of: $0) ?? 0 }
             tabDirection = order(tab) < order(state.tab) ? -1 : 1
-            if state.phase == .open { hold.begin(around: liveRegion) }
+            if state.phase == .open {
+                hold.begin(around: liveRegion)
+                tabSwitchCount &+= 1
+            }
             displayedTab = tab
         }
         let effects = state.handle(event, behaviour: behaviour)

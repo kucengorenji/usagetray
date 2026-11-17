@@ -55,7 +55,8 @@ These describe the current source; an older installed binary may differ.
 
 ### Shared usage features
 
-- [x] Claude, Codex, Antigravity and Grok accounts, with stable provider ordering.
+- [x] Claude, Codex, Antigravity and Grok accounts, with stable provider ordering and profile / workspace disambiguation when accounts share an email.
+- [x] Multi-profile discovery across custom dot-folders (`.claude-*`, `.codex-*`, `.grok-*`), active terminal env vars (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`) and `AgentMemoryBank/kit/profiles.conf`.
 - [x] Cached limits on open, background refresh, progress and manual refresh.
 - [x] Refresh every 5, 10, 15, 30 or 45 minutes, or 1, 2 or 3 hours.
 - [x] Warnings at 80% / 95% used and on exhausted-limit reset.
@@ -64,16 +65,17 @@ These describe the current source; an older installed binary may differ.
 - [x] Reports grouped by provider, model, agent or device, from 24 hours through all history.
 - [x] Repository-owned cross-device token history through committed per-device JSON files.
 - [x] Start stopped instances from their account cards.
-- [x] Global rules (`AGENTS.md`) quick-open and per-agent symlink status checks across profiles.
+- [x] Global rules (`AGENTS.md`) quick-open and per-agent symlink / Markdown pointer status checks across profiles.
 
 <details>
 <summary><strong>macOS features</strong></summary>
 
 - [x] Home, Music, Usage and file Tray tabs; Settings and Report in separate windows.
-- [x] Icon tabs beside the camera notch, with directional tab transitions and sideways swipe.
+- [x] Icon tabs beside the camera notch, with prewarmed keep-alive tabs, directional transitions and sideways swipe.
 - [x] Home quota rings for each account's short and weekly limits.
 - [x] Home reset-count badges only for remaining grants, with per-kind status and expiry details on hover; empty badges stay hidden.
 - [x] Warning / exhausted icons at the top right of Home rings for short or weekly limits.
+- [x] Global rules (`AGENTS.md`) header button and per-account symlink badges in Usage, with an in-notch hover card listing unlinked profiles.
 - [x] Push upward against the display edge, spring feedback, then click to open.
 - [x] Ordinary hover and unarmed clicks leave the notch closed.
 - [x] Now Playing artwork, previous / play / next controls and seeking.
@@ -100,8 +102,10 @@ These describe the current source; an older installed binary may differ.
 - [x] Home, Music, Usage, Report and Settings pages inside the notch.
 - [x] Icon navigation centred at the top of the notch.
 - [x] Home quota rings, alert/reset badges and a mini music player.
+- [x] Global rules (`AGENTS.md`) header button and per-account symlink / pointer badges in Usage, with hover tooltips and click-to-open.
 - [x] Hover to open, click to pin and outside click to dismiss.
 - [ ] macOS-style edge-push activation.
+- [ ] Pinning the notch to a specific display role (built-in vs external) instead of all monitors.
 - [x] Now Playing artwork, previous / play / next controls and seeking.
 - [x] Shuffle and repeat when supported by the media session.
 - [x] YouTube Music Up Next queue and track selection through UI Automation.
@@ -109,13 +113,14 @@ These describe the current source; an older installed binary may differ.
 - [x] Translucent black or solid appearance, plus minimal closed-notch mode.
 - [ ] Liquid Glass / background blur.
 - [ ] File Tray, drag-and-drop shelves, shake shelves and Quick Look.
+- [ ] Watched folders and custom file actions.
 - [x] Notch on all monitors, fullscreen hiding and launch at login.
 - [x] System tray icon with the lowest quota remaining.
-- [x] Read accounts from already-running WSL distros.
+- [x] Read Claude, Codex, Antigravity and Grok accounts from already-running WSL distros.
 
 </details>
 
-The terminal app supports limits, reports, notifications, refresh settings and instance launching.
+The terminal app supports limits, reports, notifications, refresh settings, global rules status (`o` to open `AGENTS.md`), passive Windows discovery from inside WSL, and instance launching.
 Update this checklist whenever a change adds or removes a feature.
 
 ## Use
@@ -133,7 +138,7 @@ usagetray --demo                  # labelled demo data, touches nothing
 
 The exit code is non-zero when no account could be read.
 
-Keys: `Tab` / `1-3` switch tabs, `↑↓` / `jk` select, `r` refresh, `s` start the selected account's stopped instance, `c` cost mode, `t` / `g` change the usage range and grouping, `?` help, `q` quit.
+Keys: `Tab` / `1-3` switch tabs, `↑↓` / `jk` select, `r` refresh, `s` start the selected account's stopped instance, `o` open global rules (`AGENTS.md`), `c` cost mode, `t` / `g` change the usage range and grouping, `?` help, `q` quit.
 You can also click tabs, cards and **[Start]** with the mouse.
 Colors use the 16 ANSI colors of your terminal theme, and `NO_COLOR` turns them off.
 
@@ -186,11 +191,12 @@ The pill on the right shows the time until reset.
 
 | Source | macOS | Linux / WSL | Windows |
 |---|---|---|---|
-| Claude CLI | `~/.claude`, `~/.claude-*`; identity from `.claude.json` (`~/.claude.json` for the default dir) | same, plus `.credentials.json` as the "signed in" marker | `%USERPROFILE%\.claude`, plus running WSL distros |
-| Claude desktop | `~/Library/Application Support/Claude*/plan-usage-history.json` | N/A | `%LOCALAPPDATA%\Claude-Data\claude_*`, `%APPDATA%\Claude`, `%USERPROFILE%\ClaudeProfiles\*\UserData` |
-| Codex | `~/.codex`, `~/.codex-*` with `auth.json` | same | same, plus `Documents\Codex\Profiles\*\codex-home` and running WSL distros |
+| Claude CLI | `~/.claude`, `~/.claude-*`, `CLAUDE_CONFIG_DIR`, `profiles.conf`; identity from `.claude.json` | same, plus `.credentials.json` as the "signed in" marker | `%USERPROFILE%\.claude*`, `CLAUDE_CONFIG_DIR`, `profiles.conf`, plus running WSL distros |
+| Claude desktop | `~/Library/Application Support/Claude*/plan-usage-history.json` | `~/.config/Claude*/plan-usage-history.json` (plus `/mnt/c/Users/*` from WSL) | `%LOCALAPPDATA%\Claude-Data\claude_*`, `%APPDATA%\Claude`, `%USERPROFILE%\ClaudeProfiles\*\UserData` |
+| Codex | `~/.codex`, `~/.codex-*`, `CODEX_HOME`, `profiles.conf` (`auth.json` or Keychain) | same (plus passive `/mnt/c/Users/*` rollouts from WSL) | same, plus `Documents\Codex\Profiles\*\codex-home` and running WSL distros |
 | Antigravity | `agy` on `PATH` or in `~/.local/bin`; `~/.gemini/antigravity*/conversations` | same | `agy` in running WSL distros; IDE conversations for token history |
-| Grok | CLI: `~/.grok*` sessions and billing logs; Bot: `~/Library/Application Support/Grok Bot*/sand-client-persistence` | CLI logs | CLI logs; Bot: `%APPDATA%\Grok Bot*\sand-client-persistence` |
+| Grok | CLI: `~/.grok*` (`GROK_HOME`) sessions and billing logs; Bot: `~/Library/Application Support/Grok Bot*/sand-client-persistence` | CLI logs (plus `/mnt/c/Users/*` Bot caches and CLI logs from WSL) | CLI logs (native and running WSL distros); Bot: `%APPDATA%\Grok Bot*\sand-client-persistence` |
+| Global rules | `~/Developer/AgentMemoryBank/AGENTS.md` and symlinks in `.claude*/CLAUDE.md`, `.codex*/AGENTS.md`, `.gemini/GEMINI.md`, `.grok*/AGENTS.md`, `.agents/AGENTS.md`, `.cursorrules`, `.config/opencode/AGENTS.md` | same (plus `/mnt/c/Users/*/Developer/AgentMemoryBank` fallback in WSL) | `%USERPROFILE%\Developer\AgentMemoryBank\AGENTS.md` (or WSL bank pointer) and symlinks / Markdown pointers |
 
 - **Claude limits** come from `claude` in stream-json mode with the `get_usage` control request, run once per config dir.
 - **Codex limits** come from `codex app-server` (`account/rateLimits/read`).
@@ -360,7 +366,7 @@ The remaining cleanup is separate from the integration already shipped in the no
 ## Next steps
 
 - Retire the legacy macOS fallback after the merge plan's validation criteria are met.
-- Detect Windows desktop instances from inside WSL (`/mnt/c/Users/<user>`, `tasklist.exe`).
+- Live Windows desktop process status (`tasklist.exe`) from inside WSL (passive history and cache discovery under `/mnt/c/Users/<user>` is already supported).
 
 ## License
 
