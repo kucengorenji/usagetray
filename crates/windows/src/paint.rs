@@ -1060,7 +1060,7 @@ pub fn ring_targets(accounts: &[AccountDto]) -> Vec<(String, [f32; 2])> {
 
 const CELL_W: f32 = 86.0;
 const CELL_GAP: f32 = 4.0;
-const CELL_H: f32 = 104.0;
+const CELL_H: f32 = 122.0;
 const RING_D: f32 = 56.0;
 const HOME_PAD: f32 = 12.0;
 
@@ -1225,6 +1225,32 @@ fn ring_cell(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, g: &Gauge, r: Rect) 
         None => ring(c, cx, cy, RING_D / 2.0 - 3.0, shown[0], inner_col, 6.0),
     }
     logo(c, v, g.account.provider, cx, cy, logo_size);
+    let badges = format::reset_badges(g.account, v.now);
+    let grant_count: u64 = badges.iter().map(|b| b.count).sum();
+    if grant_count > 0 {
+        let br = Rect::new(cx - RING_D / 2.0 - 4.0, cy - RING_D / 2.0 - 2.0, 24.0, 15.0);
+        c.fill_rrect(br.inset(-1.0, -1.0), 8.5, BG);
+        c.fill_rrect(br, 7.5, RESET.alpha(0.28));
+        c.stroke_rrect(br, 7.5, RESET.alpha(0.55), 0.75);
+        c.text(
+            &format!("↻{grant_count}"),
+            Font::semibold(9.5).num(),
+            br.x,
+            br.cy(),
+            br.w,
+            RESET.mix(TEXT, 0.65),
+            Align::Center,
+        );
+        let tip = badges
+            .iter()
+            .map(|b| b.tooltip.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        hits.push(Hit {
+            r: br,
+            action: Action::Tooltip(tip),
+        });
+    }
     if let Some(alert) = g.alert {
         let (ax, ay) = (cx + RING_D / 2.0 - 2.0, cy - RING_D / 2.0 + 3.0);
         draw_alert_badge(c, ax, ay, 8.0, alert);
@@ -1248,6 +1274,26 @@ fn ring_cell(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, g: &Gauge, r: Rect) 
         if hot { TEXT2 } else { TEXT3 },
         Align::Center,
     );
+    if let Some(cd) = countdown(g.inner, v.now) {
+        let font = Font::semibold(9.5).num();
+        let pw = (c.measure(&cd, font).0 + 10.0).min(r.w - 6.0);
+        let pill = Rect::new(r.cx() - pw / 2.0, ty + 26.0, pw, 15.0);
+        if g.inner.reset_since_check {
+            c.fill_rrect(pill, 7.5, RESET.alpha(0.24));
+            c.text(
+                &cd,
+                font,
+                pill.x,
+                pill.cy(),
+                pill.w,
+                RESET.mix(TEXT, 0.6),
+                Align::Center,
+            );
+        } else {
+            c.fill_rrect(pill, 7.5, Color::white(0.08));
+            c.text(&cd, font, pill.x, pill.cy(), pill.w, TEXT2, Align::Center);
+        }
+    }
 }
 
 /// What is left, filled clockwise from the top over a dim track, with a soft glow.
