@@ -7,11 +7,12 @@
 //! `WM_MEDIA` to the notch when anything it shows has changed. The UI thread never waits
 //! on WinRT.
 
+use std::mem::ManuallyDrop;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use windows::core::{Interface, Result, HSTRING};
+use windows::core::{Interface, Result, BOOL, BSTR, HSTRING};
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession as Session,
     GlobalSystemMediaTransportControlsSessionManager as Manager,
@@ -25,11 +26,25 @@ use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
 };
+use windows::Win32::System::Variant::{
+    VariantClear, VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_BSTR, VT_I4,
+};
+use windows::Win32::UI::Accessibility::{
+    AutomationElementMode_Full, AutomationElementMode_None, CUIAutomation, IUIAutomation,
+    IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationInvokePattern,
+    IUIAutomationLegacyIAccessiblePattern, IUIAutomationTreeWalker, IUIAutomationValuePattern,
+    TreeScope_Children, TreeScope_Descendants, UIA_AriaPropertiesPropertyId,
+    UIA_AutomationIdPropertyId, UIA_ButtonControlTypeId, UIA_ClassNamePropertyId,
+    UIA_ControlTypePropertyId, UIA_DocumentControlTypeId, UIA_HyperlinkControlTypeId,
+    UIA_InvokePatternId, UIA_LegacyIAccessiblePatternId, UIA_NamePropertyId, UIA_ValuePatternId,
+};
 use windows::Win32::UI::Shell::{
     IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY,
     SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
 };
-use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetClassNameW, IsWindowVisible, PostMessageW,
+};
 
 /// Square images are decoded at this many pixels a side.
 const ART_PX: u32 = 128;
@@ -51,6 +66,15 @@ pub enum Repeat {
     All,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QueueItem {
+    pub index: usize,
+    pub title: String,
+    pub artist: String,
+    pub duration: String,
+    pub is_current: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct NowPlaying {
     pub title: String,
@@ -60,8 +84,8 @@ pub struct NowPlaying {
     pub app_id: String,
     pub playing: bool,
     /// Seconds into the track when `at` was taken, and the track's length (0 if unknown).
-    pub position: f64,
     pub duration: f64,
+    pub position: f64,
     pub at: Instant,
     pub can_seek: bool,
     pub can_prev: bool,
@@ -72,6 +96,8 @@ pub struct NowPlaying {
     pub icon: Option<Pixels>,
     /// The cover's most vivid colour, lifted so it reads on black (r, g, b in 0–1).
     pub accent: Option<[f32; 3]>,
+    pub is_youtube_music: bool,
+    pub queue: Vec<QueueItem>,
 }
 
 impl NowPlaying {
@@ -102,6 +128,8 @@ impl NowPlaying {
             && self.shuffle == o.shuffle
             && self.repeat == o.repeat
             && self.duration == o.duration
+            && self.is_youtube_music == o.is_youtube_music
+            && self.queue == o.queue
             && self.art.as_ref().map(|a| a.key) == o.art.as_ref().map(|a| a.key)
             && self.icon.as_ref().map(|a| a.key) == o.icon.as_ref().map(|a| a.key)
             // A jump, not the clock running on.
@@ -126,6 +154,8 @@ pub enum Cmd {
     Seek(f64),
     Shuffle,
     Repeat,
+    PlayQueue(usize),
+    RefreshQueue,
 }
 
 pub struct Media {
@@ -192,6 +222,7 @@ impl Media {
 struct Worker {
     manager: Option<Manager>,
     wic: Option<IWICImagingFactory>,
+    uia: Option<IUIAutomation>,
     /// The track the cover was read for, the cover, and how often it was missing.
     art_for: String,
     art: Option<Pixels>,
@@ -202,6 +233,10 @@ struct Worker {
     app: (String, Option<Pixels>),
     session: Option<Session>,
     next_key: u64,
+    queue_for: String,
+    queue_at: Option<Instant>,
+    is_ytm: bool,
+    queue: Vec<QueueItem>,
 }
 
 impl Worker {
@@ -302,7 +337,7 @@ impl Worker {
 
         let track = format!("{app_id}\u{1}{title}\u{1}{artist}");
         if track != self.art_for {
-            self.art_for = track;
+            self.art_for = track.clone();
             self.art = None;
             self.accent = None;
             self.art_tries = 0;
@@ -323,6 +358,7 @@ impl Worker {
             self.app_for = app_id.clone();
             self.app = self.app_info(&app_id);
         }
+        self.sync_ytm_queue(&track, &app_id, &title, &artist);
         Some(NowPlaying {
             title,
             artist,
@@ -340,17 +376,37 @@ impl Worker {
             art: self.art.clone(),
             icon: self.app.1.clone(),
             accent: self.accent,
+            is_youtube_music: self.is_ytm,
+            queue: self.queue.clone(),
         })
     }
 
     fn command(&mut self, cmd: Cmd) {
+        match cmd {
+            Cmd::PlayQueue(index) => {
+                self.play_ytm_queue(index);
+                self.queue_at = None;
+                return;
+            }
+            Cmd::RefreshQueue => {
+                self.queue_at = None;
+                return;
+            }
+            _ => {}
+        }
         let Some(s) = self.session.clone().or_else(|| self.session()) else {
             return;
         };
         let _ = match cmd {
             Cmd::Toggle => s.TryTogglePlayPauseAsync().and_then(|op| op.join()),
-            Cmd::Next => s.TrySkipNextAsync().and_then(|op| op.join()),
-            Cmd::Prev => s.TrySkipPreviousAsync().and_then(|op| op.join()),
+            Cmd::Next => {
+                self.queue_at = None;
+                s.TrySkipNextAsync().and_then(|op| op.join())
+            }
+            Cmd::Prev => {
+                self.queue_at = None;
+                s.TrySkipPreviousAsync().and_then(|op| op.join())
+            }
             Cmd::Seek(secs) => {
                 let start = s
                     .GetTimelineProperties()
@@ -382,7 +438,74 @@ impl Worker {
                 s.TryChangeAutoRepeatModeAsync(next)
                     .and_then(|op| op.join())
             }
+            Cmd::PlayQueue(_) | Cmd::RefreshQueue => return,
         };
+    }
+
+    fn uia(&mut self) -> Option<IUIAutomation> {
+        if self.uia.is_none() {
+            self.uia = unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.ok();
+        }
+        self.uia.clone()
+    }
+
+    fn sync_ytm_queue(&mut self, track: &str, app_id: &str, title: &str, artist: &str) {
+        let lower_id = app_id.to_ascii_lowercase();
+        let lower_app = self.app.0.to_ascii_lowercase();
+        let is_ytm_app = lower_id.contains("cinhimbnkk") || lower_app.contains("youtube music");
+        let is_chromium = is_ytm_app
+            || [
+                "chrome", "msedge", "edge", "brave", "vivaldi", "opera", "chromium",
+            ]
+            .iter()
+            .any(|b| lower_id.contains(b) || lower_app.contains(b));
+        if !is_chromium {
+            self.is_ytm = false;
+            self.queue.clear();
+            self.queue_for.clear();
+            self.queue_at = None;
+            return;
+        }
+        if track != self.queue_for {
+            self.queue_for = track.to_string();
+            self.queue_at = None;
+        }
+        if self
+            .queue_at
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(3))
+        {
+            return;
+        }
+        self.queue_at = Some(Instant::now());
+        let Some(uia) = self.uia() else {
+            return;
+        };
+        if let Some((doc, doc_name)) = find_ytm_document(&uia) {
+            let items = read_ytm_items(&uia, &doc, title, artist);
+            let title_match = doc_name
+                .to_ascii_lowercase()
+                .contains(&title.to_ascii_lowercase())
+                || items.iter().any(|q| q.title.eq_ignore_ascii_case(title));
+            if is_ytm_app || title_match {
+                self.is_ytm = true;
+                self.queue = items;
+                return;
+            }
+        }
+        self.is_ytm = is_ytm_app;
+        if !is_ytm_app {
+            self.queue.clear();
+        }
+    }
+
+    fn play_ytm_queue(&mut self, index: usize) {
+        let Some(uia) = self.uia() else {
+            return;
+        };
+        let Some((doc, _)) = find_ytm_document(&uia) else {
+            return;
+        };
+        let _ = invoke_ytm_item(&uia, &doc, index);
     }
 
     fn wic(&mut self) -> Option<IWICImagingFactory> {
@@ -589,6 +712,410 @@ fn lift(c: [f32; 3]) -> [f32; 3] {
     hue.map(|h| v * (1.0 - target_sat * (1.0 - h)))
 }
 
+fn var_i4(v: i32) -> VARIANT {
+    VARIANT {
+        Anonymous: VARIANT_0 {
+            Anonymous: ManuallyDrop::new(VARIANT_0_0 {
+                vt: VT_I4,
+                wReserved1: 0,
+                wReserved2: 0,
+                wReserved3: 0,
+                Anonymous: VARIANT_0_0_0 { lVal: v },
+            }),
+        },
+    }
+}
+
+struct OwnedVariant(VARIANT);
+
+impl OwnedVariant {
+    fn bstr(s: &str) -> Self {
+        OwnedVariant(VARIANT {
+            Anonymous: VARIANT_0 {
+                Anonymous: ManuallyDrop::new(VARIANT_0_0 {
+                    vt: VT_BSTR,
+                    wReserved1: 0,
+                    wReserved2: 0,
+                    wReserved3: 0,
+                    Anonymous: VARIANT_0_0_0 {
+                        bstrVal: ManuallyDrop::new(BSTR::from(s)),
+                    },
+                }),
+            },
+        })
+    }
+}
+
+impl Drop for OwnedVariant {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = VariantClear(&mut self.0);
+        }
+    }
+}
+
+unsafe extern "system" fn collect_chrome_hwnd(hwnd: HWND, lp: LPARAM) -> BOOL {
+    if unsafe { IsWindowVisible(hwnd) }.as_bool() {
+        let mut buf = [0u16; 32];
+        let n = unsafe { GetClassNameW(hwnd, &mut buf) } as usize;
+        if String::from_utf16_lossy(&buf[..n]) == "Chrome_WidgetWin_1" {
+            let list = unsafe { &mut *(lp.0 as *mut Vec<HWND>) };
+            list.push(hwnd);
+        }
+    }
+    BOOL(1)
+}
+
+fn chrome_windows() -> Vec<HWND> {
+    let mut list = Vec::new();
+    unsafe {
+        let _ = EnumWindows(
+            Some(collect_chrome_hwnd),
+            LPARAM(&mut list as *mut Vec<HWND> as isize),
+        );
+    }
+    list
+}
+
+fn find_ytm_document(uia: &IUIAutomation) -> Option<(IUIAutomationElement, String)> {
+    let doc_cond = unsafe {
+        uia.CreatePropertyCondition(
+            UIA_ControlTypePropertyId,
+            &var_i4(UIA_DocumentControlTypeId.0),
+        )
+    }
+    .ok()?;
+    for hwnd in chrome_windows() {
+        let Ok(win) = (unsafe { uia.ElementFromHandle(hwnd) }) else {
+            continue;
+        };
+        let Ok(docs) = (unsafe { win.FindAll(TreeScope_Descendants, &doc_cond) }) else {
+            continue;
+        };
+        let len = unsafe { docs.Length() }.unwrap_or(0);
+        for i in 0..len {
+            let Ok(doc) = (unsafe { docs.GetElement(i) }) else {
+                continue;
+            };
+            let Ok(val) = (unsafe {
+                doc.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+            }) else {
+                continue;
+            };
+            let url = unsafe { val.CurrentValue() }
+                .map(|b| b.to_string())
+                .unwrap_or_default();
+            if url.starts_with("https://music.youtube.com") {
+                let name = unsafe { doc.CurrentName() }
+                    .map(|b| b.to_string())
+                    .unwrap_or_default();
+                return Some((doc, name));
+            }
+        }
+    }
+    None
+}
+
+fn ytm_container(
+    uia: &IUIAutomation,
+    doc: &IUIAutomationElement,
+) -> Option<(IUIAutomationElement, bool)> {
+    let key = OwnedVariant::bstr("contents");
+    let cond = unsafe { uia.CreatePropertyCondition(UIA_AutomationIdPropertyId, &key.0) }.ok()?;
+    let cache = unsafe { uia.CreateCacheRequest() }.ok()?;
+    unsafe {
+        cache.AddProperty(UIA_ClassNamePropertyId).ok()?;
+        cache
+            .SetAutomationElementMode(AutomationElementMode_Full)
+            .ok()?;
+    }
+    let found = unsafe { doc.FindAllBuildCache(TreeScope_Descendants, &cond, &cache) }.ok()?;
+    let true_cond = unsafe { uia.CreateTrueCondition() }.ok()?;
+    let len = unsafe { found.Length() }.unwrap_or(0);
+    let mut playlist_fallback = None;
+    for i in 0..len {
+        let Ok(el) = (unsafe { found.GetElement(i) }) else {
+            continue;
+        };
+        let cls = unsafe { el.CachedClassName() }
+            .map(|b| b.to_string())
+            .unwrap_or_default();
+        let has_kids = unsafe { el.FindFirst(TreeScope_Children, &true_cond) }.is_ok();
+        if !has_kids {
+            continue;
+        }
+        if cls.contains("ytmusic-player-queue") {
+            return Some((el, true));
+        }
+        if playlist_fallback.is_none()
+            && (cls.contains("ytmusic-playlist-shelf-renderer")
+                || cls.contains("ytmusic-shelf-renderer"))
+        {
+            playlist_fallback = Some((el, false));
+        }
+    }
+    playlist_fallback
+}
+
+fn collect_uia_text(
+    walker: &IUIAutomationTreeWalker,
+    cache: &IUIAutomationCacheRequest,
+    el: &IUIAutomationElement,
+    depth: usize,
+    out: &mut Vec<String>,
+) {
+    if depth > 6 {
+        return;
+    }
+    if let Ok(name) = unsafe { el.CachedName() } {
+        let s = name.to_string();
+        let t = s.trim();
+        if !t.is_empty() && !out.iter().any(|x| x == t) {
+            out.push(t.to_string());
+        }
+    }
+    let mut cur = unsafe { walker.GetFirstChildElementBuildCache(el, cache) }.ok();
+    while let Some(kid) = cur {
+        collect_uia_text(walker, cache, &kid, depth + 1, out);
+        cur = unsafe { walker.GetNextSiblingElementBuildCache(&kid, cache) }.ok();
+    }
+}
+
+fn join_text(
+    walker: &IUIAutomationTreeWalker,
+    cache: &IUIAutomationCacheRequest,
+    el: &IUIAutomationElement,
+) -> String {
+    let mut parts = Vec::new();
+    collect_uia_text(walker, cache, el, 0, &mut parts);
+    parts.join(" ")
+}
+
+#[derive(Default)]
+struct ExtractedItem {
+    title: String,
+    artist: String,
+    duration: String,
+    is_current: bool,
+}
+
+fn scan_ytm_item(
+    walker: &IUIAutomationTreeWalker,
+    cache: &IUIAutomationCacheRequest,
+    el: &IUIAutomationElement,
+    is_queue: bool,
+    depth: usize,
+    out: &mut ExtractedItem,
+) {
+    if depth > 6 {
+        return;
+    }
+    let cls = unsafe { el.CachedClassName() }
+        .map(|b| b.to_string())
+        .unwrap_or_default();
+    let aid = unsafe { el.CachedAutomationId() }
+        .map(|b| b.to_string())
+        .unwrap_or_default();
+    let aria = unsafe { el.CachedAriaProperties() }
+        .map(|b| b.to_string())
+        .unwrap_or_default();
+    let name = unsafe { el.CachedName() }
+        .map(|b| b.to_string())
+        .unwrap_or_default();
+    if cls.contains("selected") || aria.contains("selected=true") {
+        out.is_current = true;
+    }
+    if aid == "play-button" || cls.contains("ytmusic-play-button-renderer") {
+        let low = name.to_ascii_lowercase();
+        if low.starts_with("pause") || low.contains("playing") || aria.contains("pressed=true") {
+            out.is_current = true;
+        }
+    }
+    if is_queue {
+        if cls.contains("song-title") && out.title.is_empty() {
+            out.title = join_text(walker, cache, el);
+            return;
+        }
+        if cls.contains("byline") && out.artist.is_empty() {
+            out.artist = join_text(walker, cache, el);
+            return;
+        }
+        if cls.contains("duration") && out.duration.is_empty() {
+            out.duration = join_text(walker, cache, el);
+            return;
+        }
+    } else {
+        if (cls.contains("title-column") || (cls.contains("title") && !cls.contains("subtitle")))
+            && out.title.is_empty()
+        {
+            out.title = join_text(walker, cache, el);
+            return;
+        }
+        if cls.contains("secondary-flex-columns") && out.artist.is_empty() {
+            out.artist = join_text(walker, cache, el);
+            return;
+        }
+        if cls.contains("fixed-columns") && out.duration.is_empty() {
+            out.duration = join_text(walker, cache, el);
+            return;
+        }
+    }
+    let mut cur = unsafe { walker.GetFirstChildElementBuildCache(el, cache) }.ok();
+    while let Some(kid) = cur {
+        scan_ytm_item(walker, cache, &kid, is_queue, depth + 1, out);
+        cur = unsafe { walker.GetNextSiblingElementBuildCache(&kid, cache) }.ok();
+    }
+}
+
+fn read_ytm_items(
+    uia: &IUIAutomation,
+    doc: &IUIAutomationElement,
+    playing_title: &str,
+    playing_artist: &str,
+) -> Vec<QueueItem> {
+    let Some((container, is_queue)) = ytm_container(uia, doc) else {
+        return Vec::new();
+    };
+    let Ok(cache) = (unsafe { uia.CreateCacheRequest() }) else {
+        return Vec::new();
+    };
+    unsafe {
+        let _ = cache.AddProperty(UIA_ControlTypePropertyId);
+        let _ = cache.AddProperty(UIA_ClassNamePropertyId);
+        let _ = cache.AddProperty(UIA_AutomationIdPropertyId);
+        let _ = cache.AddProperty(UIA_NamePropertyId);
+        let _ = cache.AddProperty(UIA_AriaPropertiesPropertyId);
+        let _ = cache.SetAutomationElementMode(AutomationElementMode_None);
+    }
+    let Ok(full_cache) = (unsafe { cache.Clone() }) else {
+        return Vec::new();
+    };
+    unsafe {
+        let _ = full_cache.SetAutomationElementMode(AutomationElementMode_Full);
+    }
+    let Ok(true_cond) = (unsafe { uia.CreateTrueCondition() }) else {
+        return Vec::new();
+    };
+    let Ok(walker) = (unsafe { uia.ControlViewWalker() }) else {
+        return Vec::new();
+    };
+    let Ok(children) =
+        (unsafe { container.FindAllBuildCache(TreeScope_Children, &true_cond, &full_cache) })
+    else {
+        return Vec::new();
+    };
+    let len = unsafe { children.Length() }.unwrap_or(0).min(60);
+    let mut items = Vec::new();
+    for i in 0..len {
+        let Ok(child) = (unsafe { children.GetElement(i) }) else {
+            continue;
+        };
+        let mut parsed = ExtractedItem::default();
+        scan_ytm_item(&walker, &full_cache, &child, is_queue, 0, &mut parsed);
+        if parsed.title.is_empty() {
+            continue;
+        }
+        items.push(QueueItem {
+            index: i as usize,
+            title: parsed.title,
+            artist: parsed.artist,
+            duration: parsed.duration,
+            is_current: parsed.is_current,
+        });
+    }
+    if !items.iter().any(|x| x.is_current) && !playing_title.is_empty() {
+        let low_t = playing_title.to_ascii_lowercase();
+        let low_a = playing_artist.to_ascii_lowercase();
+        let idx = items
+            .iter()
+            .position(|x| {
+                x.title.eq_ignore_ascii_case(playing_title)
+                    && (low_a.is_empty() || x.artist.to_ascii_lowercase().contains(&low_a))
+            })
+            .or_else(|| {
+                items
+                    .iter()
+                    .position(|x| x.title.to_ascii_lowercase() == low_t)
+            });
+        if let Some(i) = idx {
+            items[i].is_current = true;
+        }
+    }
+    items
+}
+
+fn invoke_element(el: &IUIAutomationElement) -> bool {
+    if let Ok(p) =
+        unsafe { el.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) }
+    {
+        if unsafe { p.Invoke() }.is_ok() {
+            return true;
+        }
+    }
+    if let Ok(p) = unsafe {
+        el.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+            UIA_LegacyIAccessiblePatternId,
+        )
+    } {
+        if unsafe { p.DoDefaultAction() }.is_ok() {
+            return true;
+        }
+    }
+    false
+}
+
+fn invoke_ytm_item(uia: &IUIAutomation, doc: &IUIAutomationElement, target_index: usize) -> bool {
+    let Some((container, _)) = ytm_container(uia, doc) else {
+        return false;
+    };
+    let Ok(true_cond) = (unsafe { uia.CreateTrueCondition() }) else {
+        return false;
+    };
+    let Ok(children) = (unsafe { container.FindAll(TreeScope_Children, &true_cond) }) else {
+        return false;
+    };
+    let len = unsafe { children.Length() }.unwrap_or(0);
+    if target_index as i32 >= len {
+        return false;
+    }
+    let Ok(item) = (unsafe { children.GetElement(target_index as i32) }) else {
+        return false;
+    };
+    let key = OwnedVariant::bstr("play-button");
+    if let Ok(cond) = unsafe { uia.CreatePropertyCondition(UIA_AutomationIdPropertyId, &key.0) } {
+        if let Ok(btn) = unsafe { item.FindFirst(TreeScope_Descendants, &cond) } {
+            if invoke_element(&btn) {
+                return true;
+            }
+        }
+    }
+    if let Ok(cond) = unsafe {
+        uia.CreatePropertyCondition(
+            UIA_ControlTypePropertyId,
+            &var_i4(UIA_ButtonControlTypeId.0),
+        )
+    } {
+        if let Ok(btn) = unsafe { item.FindFirst(TreeScope_Descendants, &cond) } {
+            if invoke_element(&btn) {
+                return true;
+            }
+        }
+    }
+    if let Ok(cond) = unsafe {
+        uia.CreatePropertyCondition(
+            UIA_ControlTypePropertyId,
+            &var_i4(UIA_HyperlinkControlTypeId.0),
+        )
+    } {
+        if let Ok(link) = unsafe { item.FindFirst(TreeScope_Descendants, &cond) } {
+            if invoke_element(&link) {
+                return true;
+            }
+        }
+    }
+    invoke_element(&item)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -639,6 +1166,8 @@ mod tests {
             art: None,
             icon: None,
             accent: None,
+            is_youtube_music: false,
+            queue: Vec::new(),
         };
         assert_eq!(np.position_now(), 10.0);
         np.playing = true;

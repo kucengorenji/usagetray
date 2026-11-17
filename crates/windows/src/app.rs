@@ -40,7 +40,7 @@ use crate::audio::{Audio, BARS};
 use crate::gfx::{
     v2, Canvas, Color, Device, Factories, Offscreen, Rect, ShadowSprite, Surface, TextCache,
 };
-use crate::media::{Cmd, Media, NowPlaying, Pixels};
+use crate::media::{Cmd, Media, NowPlaying, Pixels, QueueItem};
 use crate::paint::{
     self, theme, Action, Hit, MediaView, Page, Peek, View, GROUPS, MAX_W, MODES, RANGES,
 };
@@ -560,6 +560,7 @@ struct App {
     bars: [f32; BARS],
     /// The scrubber while it is held: where (0–1), and its rectangle in window DIPs.
     scrub: Option<(f32, Rect)>,
+    queue_open: bool,
     /// Each account's rings, gliding to new values.
     ring_springs: HashMap<String, [Spring; 2]>,
     rings: HashMap<String, [f32; 2]>,
@@ -660,6 +661,7 @@ impl App {
             autostart: self.autostart,
             logos: &self.logos,
             media: self.media_view(),
+            queue_open: self.queue_open,
             rings: &self.rings,
             mouse: self.mouse,
             pressed: self.pressed.as_ref(),
@@ -697,7 +699,12 @@ impl App {
             wh
         };
         self.content_h = natural - paint::HEADER_H - paint::FOOTER_H - 6.0;
-        (w, natural.clamp(180.0, self.max_open_h()))
+        let cap = if self.page == Page::Music {
+            430.0
+        } else {
+            self.max_open_h()
+        };
+        (w, natural.clamp(180.0, cap))
     }
 
     /// Point the springs at the current mode.
@@ -772,7 +779,7 @@ impl App {
             return false;
         }
         let open = matches!(self.mode, Mode::Open { .. });
-        (open && self.page == Page::Music)
+        (open && matches!(self.page, Page::Music | Page::Home))
             || (!open && self.mode != Mode::Peek && self.wing.value > 0.01)
     }
 
@@ -1234,6 +1241,9 @@ impl App {
         }
         self.page = p;
         self.scroll = 0.0;
+        if p == Page::Music && self.queue_open {
+            self.media.send(Cmd::RefreshQueue);
+        }
         self.ensure_usage();
         self.retarget(false);
     }
@@ -1314,10 +1324,12 @@ impl App {
         }
     }
 
-    /// What is playing has changed: new bitmaps, the wings, and the Music page's size.
+    /// What is playing has changed: new bitmaps, the wings, and the Home/Music page's size.
     fn on_media(&mut self) {
         let was_live = self.media_live();
         let had = self.playing.is_some();
+        let prev_queue = self.playing.as_ref().map(|n| n.queue.len()).unwrap_or(0);
+        let prev_ytm = self.playing.as_ref().is_some_and(|n| n.is_youtube_music);
         self.playing = self.media.now();
         if self.playing.as_ref().is_some_and(|n| n.playing) {
             self.played_at = Some(Instant::now());
@@ -1328,9 +1340,14 @@ impl App {
         }
         self.sync_media_bitmaps();
         let open = matches!(self.mode, Mode::Open { .. });
-        if (open && self.page == Page::Music && had != self.playing.is_some())
-            || was_live != self.media_live()
-        {
+        let now_queue = self.playing.as_ref().map(|n| n.queue.len()).unwrap_or(0);
+        let now_ytm = self.playing.as_ref().is_some_and(|n| n.is_youtube_music);
+        let page_resize = open
+            && ((self.page == Page::Home && had != self.playing.is_some())
+                || (self.page == Page::Music
+                    && (had != self.playing.is_some()
+                        || (self.queue_open && (prev_queue != now_queue || prev_ytm != now_ytm)))));
+        if page_resize || was_live != self.media_live() {
             self.retarget(false);
         } else {
             self.request_frame();
@@ -1476,6 +1493,14 @@ impl App {
             Action::Prev => self.media.send(Cmd::Prev),
             Action::Shuffle => self.media.send(Cmd::Shuffle),
             Action::Repeat => self.media.send(Cmd::Repeat),
+            Action::ToggleQueue => {
+                self.queue_open = !self.queue_open;
+                if self.queue_open {
+                    self.media.send(Cmd::RefreshQueue);
+                }
+                self.retarget(false);
+            }
+            Action::PlayQueue(index) => self.media.send(Cmd::PlayQueue(index)),
             Action::Seek | Action::Tooltip(_) => {}
             Action::OpenPlayer => {
                 if let Some(np) = &self.playing {
@@ -2100,6 +2125,7 @@ fn run(args: Args) -> Result<()> {
             played_at: None,
             bars: [0.0; BARS],
             scrub: None,
+            queue_open: true,
             ring_springs: HashMap::new(),
             rings: HashMap::new(),
             settled_frames: 0,
@@ -2195,6 +2221,30 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
         art: None,
         icon: None,
         accent: Some([0.95, 0.45, 0.62]),
+        is_youtube_music: true,
+        queue: vec![
+            QueueItem {
+                index: 0,
+                title: "Midnight Drive (Extended Mix)".into(),
+                artist: "Nova Lane".into(),
+                duration: "4:05".into(),
+                is_current: true,
+            },
+            QueueItem {
+                index: 1,
+                title: "Neon Rain".into(),
+                artist: "Kaito".into(),
+                duration: "3:28".into(),
+                is_current: false,
+            },
+            QueueItem {
+                index: 2,
+                title: "Starlight Echoes".into(),
+                artist: "Mina Sato".into(),
+                duration: "3:51".into(),
+                is_current: false,
+            },
+        ],
     };
     let rings: HashMap<String, [f32; 2]> = HashMap::new();
     for scale in [1.0f32, 1.5] {
@@ -2230,7 +2280,10 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
             scene("peek", Page::Home, 0.0, 1.0),
             scene("opening-50", Page::Home, 0.5, 0.0),
             scene("home", Page::Home, 1.0, 0.0),
-            scene("music", Page::Music, 1.0, 0.0),
+            Scene {
+                max_h: 430.0,
+                ..scene("music", Page::Music, 1.0, 0.0)
+            },
             scene("usage", Page::Usage, 1.0, 0.0),
             scene("report", Page::Report, 1.0, 0.0),
             scene("settings", Page::Settings, 1.0, 0.0),
@@ -2271,6 +2324,7 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
                     autostart: false,
                     logos,
                     media,
+                    queue_open: true,
                     rings,
                     mouse: None,
                     pressed: None,
