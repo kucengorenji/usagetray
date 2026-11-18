@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use crate::discovery::{is_default_claude_dir, read_claude_account};
 use crate::limits::{agy, claude, codex, grok};
 use crate::model::{Identity, Instance, InstanceKind, Provider, Reading};
-use crate::probe::{jsonl_exchange, run_capture, ProbeCmd};
+use crate::probe::{jsonl_exchange, run_capture_until_diagnostic, ProbeCmd};
 
 pub const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -257,10 +257,7 @@ pub fn passive_codex(inst: &Instance, why: String) -> InstanceRead {
 const AGY_WAKE_GRACE_SECS: u64 = 90;
 const AGY_NET_TIMEOUT: Duration = Duration::from_secs(3);
 
-/// `agy -p` refreshes its token on start, and when that refresh hits a network error it falls
-/// back to an interactive sign-in that opens the browser, even in print mode. So the probe
-/// only runs once the machine has been awake a while and Google's token endpoint answers.
-/// A skip is a note, not a failure: the last reading stays and no backoff starts.
+/// Give the network time to recover after waking before refreshing a saved session.
 async fn agy_not_ready() -> Option<String> {
     if let Some(s) = crate::platform::secs_since_wake().filter(|s| *s < AGY_WAKE_GRACE_SECS) {
         return Some(format!("skipped: woke {s}s ago, waiting for the network"));
@@ -273,18 +270,35 @@ async fn agy_not_ready() -> Option<String> {
     }
 }
 
+fn agy_needs_sign_in(line: &str) -> bool {
+    let line = line.to_ascii_lowercase();
+    line.contains("authorization code")
+        || line.contains("authentication required")
+        || line.contains("accounts.google.com/o/oauth2/")
+}
+
 pub async fn read_agy(inst: &Instance) -> InstanceRead {
-    let Some(cmd) = probe_cmd(inst, &["-p", "/usage", "--output-format", "json"]) else {
+    let Some(mut cmd) = probe_cmd(inst, &["-p", "/usage", "--output-format", "json"]) else {
         return InstanceRead::Failed("agy not found".into());
     };
     if let Some(why) = agy_not_ready().await {
         return InstanceRead::Note(why);
     }
-    match run_capture(finish(cmd, inst), Duration::from_secs(60)).await {
-        Ok(out) => match agy::parse_usage(&out, &inst.id, Utc::now()) {
+    // AGY's SSH auth flow still checks the local keyring, but prints a code prompt
+    // instead of opening a browser when the saved session can't be used.
+    cmd = cmd.env("SSH_CONNECTION", "127.0.0.1 1 127.0.0.1 22");
+    match run_capture_until_diagnostic(
+        finish(cmd, inst),
+        Duration::from_secs(15),
+        Some(agy_needs_sign_in),
+    )
+    .await
+    {
+        Ok(Some(out)) => match agy::parse_usage(&out, &inst.id, Utc::now()) {
             Ok(r) => InstanceRead::Readings(vec![r]),
             Err(e) => InstanceRead::Failed(e),
         },
+        Ok(None) => InstanceRead::Note("Antigravity sign-in required; kept saved usage".into()),
         Err(e) => InstanceRead::Failed(format!("agy: {e}")),
     }
 }

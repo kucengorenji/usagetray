@@ -251,9 +251,24 @@ pub async fn jsonl_exchange(
 
 /// Run to completion and return stdout, killing the process tree on timeout.
 pub async fn run_capture(cmd: ProbeCmd, timeout: Duration) -> anyhow::Result<String> {
+    Ok(run_capture_until_diagnostic(cmd, timeout, None)
+        .await?
+        .unwrap_or_default())
+}
+
+/// Return None if stderr indicates the probe needs interactive input.
+pub async fn run_capture_until_diagnostic(
+    cmd: ProbeCmd,
+    timeout: Duration,
+    stop: Option<fn(&str) -> bool>,
+) -> anyhow::Result<Option<String>> {
     let mut c = command(&cmd);
     c.stdin(Stdio::null());
+    if stop.is_some() {
+        c.stderr(Stdio::piped());
+    }
     let mut child = c.spawn()?;
+    let stderr = child.stderr.take();
     let mut stdout = child
         .stdout
         .take()
@@ -261,16 +276,40 @@ pub async fn run_capture(cmd: ProbeCmd, timeout: Duration) -> anyhow::Result<Str
     let mut guard = Guard::new(child);
     let mut buf = Vec::new();
     let read = tokio::time::timeout(timeout, async {
-        stdout.read_to_end(&mut buf).await?;
-        if let Some(child) = guard.child.as_mut() {
-            child.wait().await?;
+        let capture = async {
+            stdout.read_to_end(&mut buf).await?;
+            if let Some(child) = guard.child.as_mut() {
+                child.wait().await?;
+            }
+            Ok::<_, std::io::Error>(true)
+        };
+        match (stderr, stop) {
+            (Some(stderr), Some(stop)) => {
+                let diagnostic = async {
+                    let mut reader = BufReader::new(stderr);
+                    let mut line = Vec::new();
+                    while reader.read_until(b'\n', &mut line).await? != 0 {
+                        if stop(&String::from_utf8_lossy(&line)) {
+                            return Ok::<_, std::io::Error>(false);
+                        }
+                        line.clear();
+                    }
+                    std::future::pending().await
+                };
+                tokio::select! {
+                    biased;
+                    result = diagnostic => result,
+                    result = capture => result,
+                }
+            }
+            _ => capture.await,
         }
-        Ok::<_, std::io::Error>(())
     })
     .await;
     guard.kill();
     match read {
-        Ok(Ok(())) => Ok(String::from_utf8_lossy(&buf).into_owned()),
+        Ok(Ok(true)) => Ok(Some(String::from_utf8_lossy(&buf).into_owned())),
+        Ok(Ok(false)) => Ok(None),
         Ok(Err(e)) => Err(e.into()),
         Err(_) => anyhow::bail!("timed out after {}s", timeout.as_secs()),
     }
@@ -301,6 +340,22 @@ mod tests {
         let start = std::time::Instant::now();
         assert!(run_capture(cmd, Duration::from_millis(300)).await.is_err());
         assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    #[tokio::test]
+    async fn diagnostic_stops_a_probe_waiting_for_input() {
+        let cmd = ProbeCmd::new(
+            "/bin/sh",
+            &["-c", "echo 'authentication required' >&2; sleep 30"],
+        );
+        let result = run_capture_until_diagnostic(
+            cmd,
+            Duration::from_secs(2),
+            Some(|line| line.contains("authentication required")),
+        )
+        .await
+        .unwrap();
+        assert!(result.is_none());
     }
 }
 
