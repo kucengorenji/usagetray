@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 /// What scrolling does to one notch: two fingers down over the closed notch
-/// open it and up over the top band close it (D18); sideways, or Shift and
-/// scroll, steps through the tabs. Sideways over the player used to skip
+/// open it and up over the top band close it (D18); sideways, Shift and
+/// scroll, or a mouse's sideways wheel steps through the tabs. Sideways over the player used to skip
 /// tracks, which made the same gesture mean two things in one panel; the
 /// player's buttons do that.
 final class NotchScrollRouter {
@@ -28,7 +28,7 @@ final class NotchScrollRouter {
     /// Returns whether the event was used up here.
     func scrolled(_ event: NSEvent) -> Bool {
         if stepTabIfShiftScrolled(event) { return true }
-        guard event.hasPreciseScrollingDeltas else { return false }
+        guard event.hasPreciseScrollingDeltas else { return stepTabIfWheeledSideways(event) }
         if stepTabIfSwipedSideways(event) { return true }
         let location = NSEvent.mouseLocation
         let overSensor = event.window === sensorWindow
@@ -72,6 +72,25 @@ final class NotchScrollRouter {
         let sign: Double = event.isDirectionInvertedFromDevice ? -1 : 1
         let (dx, dy) = (sign * event.scrollingDeltaX, sign * event.scrollingDeltaY)
         if let step = tabScroll.add(dx: dx, dy: dy, isPrecise: event.hasPreciseScrollingDeltas) {
+            stepTab(by: -step)
+        }
+        return true
+    }
+
+    /// A mouse's sideways wheel (the MX Master's thumb wheel) over the open
+    /// notch: one tab per click, in the direction Shift and the main wheel
+    /// would go. Over a full Tray it scrolls the files instead, as two
+    /// fingers do; there only the top band switches tabs.
+    private func stepTabIfWheeledSideways(_ event: NSEvent) -> Bool {
+        let location = NSEvent.mouseLocation
+        guard model.phase == .open, event.window === panel, model.contains(location),
+              abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY),
+              isOverHeader(location) || !contentScrollsSideways
+        else {
+            return false
+        }
+        let sign: Double = event.isDirectionInvertedFromDevice ? -1 : 1
+        if let step = tabScroll.add(dx: sign * event.scrollingDeltaX, dy: 0, isPrecise: false) {
             stepTab(by: -step)
         }
         return true
