@@ -264,13 +264,20 @@ pub fn bundled_codex() -> Option<PathBuf> {
     }
 }
 
+/// The installed Antigravity app: the agent app first, then the older IDE.
 pub fn agy_launcher() -> Option<Launcher> {
     #[cfg(windows)]
     {
-        let exe = std::env::var_os("LOCALAPPDATA")
+        let programs = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)?
-            .join(r"Programs\Antigravity IDE\Antigravity IDE.exe");
-        exe.is_file().then(|| Launcher::Command {
+            .join("Programs");
+        [
+            programs.join(r"antigravity\Antigravity.exe"),
+            programs.join(r"Antigravity IDE\Antigravity IDE.exe"),
+        ]
+        .into_iter()
+        .find(|exe| exe.is_file())
+        .map(|exe| Launcher::Command {
             program: exe.display().to_string(),
             args: vec![],
         })

@@ -1603,14 +1603,6 @@ impl App {
                 });
                 self.request_frame();
             }
-            Action::Start(id) => {
-                let core = self.core.clone();
-                self.rt.spawn(async move {
-                    if let Err(e) = core.start_and_refresh(&id).await {
-                        core.log(&format!("start {id}: {e}"));
-                    }
-                });
-            }
             Action::Range(i) => {
                 self.range = i;
                 self.ensure_usage();

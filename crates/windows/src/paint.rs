@@ -12,7 +12,7 @@ use usagetray_core::fmt as format;
 use usagetray_core::model::{Provider, WindowKind};
 use usagetray_core::pricing::{format_cost, CostMode, ESTIMATE_LABEL};
 use usagetray_core::state::{
-    account_names, interval_short_label, AccountDto, AccountNames, Freshness, WindowDto,
+    account_names, interval_short_label, AccountDto, AccountNames, FoundDto, Freshness, WindowDto,
     REFRESH_CHOICES,
 };
 use usagetray_core::{StateDto, UsageReport};
@@ -110,7 +110,6 @@ pub enum Action {
     Hover,
     Page(Page),
     Refresh,
-    Start(String),
     Range(usize),
     Group(usize),
     Mode(usize),
@@ -635,11 +634,12 @@ pub fn tooltip(c: &mut Canvas, hits: &[Hit], mouse: Option<(f32, f32)>, bounds: 
     let (text, anchor) = text;
     let font = Font::text(11.5).num();
     let lines: Vec<&str> = text.lines().collect();
-    let w = lines
+    let w = (lines
         .iter()
         .map(|l| c.measure(l, font).0)
         .fold(0.0, f32::max)
-        + 20.0;
+        + 20.0)
+        .min(bounds.w - 16.0);
     let lh = 17.0;
     let h = lines.len() as f32 * lh + 12.0;
     let mut x = (anchor.right() - w).max(bounds.x + 8.0);
@@ -2062,7 +2062,7 @@ fn account_rules_tooltip(
     lines.join("\n")
 }
 
-/// One account, all of it: its name, a Start button for a stopped instance, every limit
+/// One account, all of it: its name, how old a stale reading is, every limit
 /// with its bar, what is left, when it resets and how the pace looks, and core's extras.
 /// Draws inside `r` and returns the height it needs.
 fn usage_card(
@@ -2108,23 +2108,8 @@ fn usage_card(
         });
         right = r.x - 5.0;
     }
-    let stopped = a.instances.iter().find(|i| i.can_start && !i.running);
-    if let Some(i) = stopped {
-        let label = "Start";
-        let bw = c.measure(label, Font::semibold(11.0)).0 + 20.0;
-        right -= bw;
-        pill_button(
-            c,
-            v,
-            hits,
-            right,
-            hy,
-            label,
-            Action::Start(i.id.clone()),
-            true,
-        );
-        right -= 8.0;
-    } else if a.freshness != Freshness::Fresh {
+    // No Start button: whether each source runs is shown under Settings, Sources on this PC.
+    if a.freshness != Freshness::Fresh {
         let (t, col) = match a.freshness {
             Freshness::Aging => (
                 format!("Read {}", format::ago(a.observed_at, v.now)),
@@ -2712,6 +2697,63 @@ fn report(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
 // ---------------------------------------------------------------------------------------
 // Settings.
 
+fn source_profiles(state: &StateDto) -> Vec<(String, Vec<&FoundDto>)> {
+    let mut groups = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for source in &state.found {
+        let key = match &source.account_key {
+            Some(account) => (source.provider, Some(account.as_str()), ""),
+            None => (source.provider, None, source.label.as_str()),
+        };
+        groups.entry(key).or_default().push(source);
+    }
+    let mut profiles: Vec<_> = groups
+        .into_iter()
+        .map(|((provider, account, _), sources)| {
+            let named_profile = sources
+                .iter()
+                .filter_map(|source| source.label.split_once(" · "))
+                .min_by_key(|(client, _)| !client.starts_with("WSL "));
+            let title = match named_profile {
+                Some((_, name)) => {
+                    let name = match name {
+                        "work" => "Work",
+                        "borndigital" => "Born Digital",
+                        "work" => "work",
+                        name => name,
+                    };
+                    format!("{} · {name}", provider.name())
+                }
+                None if provider == Provider::Grok
+                    && sources.iter().any(|s| s.label == "Desktop") =>
+                {
+                    "Grok Bot".into()
+                }
+                None if account.is_some() => provider.name().into(),
+                None => format!("{} {}", provider.name(), sources[0].label),
+            };
+            (title, sources)
+        })
+        .collect();
+    let mut title_counts = HashMap::new();
+    for (title, _) in &profiles {
+        *title_counts.entry(title.clone()).or_insert(0) += 1;
+    }
+    let names = account_names(&state.accounts);
+    for (title, sources) in &mut profiles {
+        if title_counts[title] > 1 {
+            if let Some(account) = state
+                .accounts
+                .iter()
+                .find(|account| Some(account.key.as_str()) == sources[0].account_key.as_deref())
+            {
+                *title = format!("{title} · {}", names.title(account));
+            }
+        }
+    }
+    profiles.sort_by_key(|(title, sources)| (sources[0].provider, title.clone()));
+    profiles
+}
+
 fn settings(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
     let s = v.state;
     let col_w = ((area.w - 16.0) / 2.0).floor();
@@ -2836,7 +2878,8 @@ fn settings(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
 
     // Right column: what was found, and about.
     let mut y = right.y;
-    let found_h = (s.found.len().max(1) as f32) * 34.0 + 34.0;
+    let profiles = source_profiles(s);
+    let found_h = (profiles.len().max(1) as f32) * 34.0 + 34.0;
     c.fill_rrect(Rect::new(right.x, y, right.w, found_h), 14.0, CARD);
     c.text(
         "Sources on this PC",
@@ -2860,12 +2903,16 @@ fn settings(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
         );
         y += 34.0;
     }
-    for f in &s.found {
+    for (title, sources) in profiles {
         let r = Rect::new(right.x, y, right.w, 34.0);
-        logo(c, v, f.provider, r.x + 22.0, r.cy(), 16.0);
-        let dot = if f.running { GREEN } else { Color::white(0.25) };
+        logo(c, v, sources[0].provider, r.x + 22.0, r.cy(), 16.0);
+        let running = sources.iter().filter(|source| source.running).count();
+        let dot = match running {
+            0 => Color::white(0.25),
+            n if n == sources.len() => GREEN,
+            _ => ORANGE,
+        };
         c.circle(r.right() - 20.0, r.y + 11.0, 3.5, dot);
-        let title = format!("{} {}", f.provider.name(), f.label);
         c.text(
             &title,
             Font::text(12.5),
@@ -2875,17 +2922,32 @@ fn settings(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
             TEXT,
             Align::Left,
         );
-        let detail = f.problem.clone().unwrap_or_else(|| f.path.clone());
-        let dcol = if f.problem.is_some() { ORANGE } else { TEXT3 };
+        let detail = format!("{running} of {} sources available", sources.len());
         c.text(
             &detail,
             Font::text(11.0),
             r.x + 38.0,
             r.y + 25.0,
             r.w - 52.0,
-            dcol,
+            TEXT2,
             Align::Left,
         );
+        let tooltip = sources
+            .iter()
+            .map(|source| {
+                let status = source.problem.as_deref().unwrap_or(if source.running {
+                    "Available"
+                } else {
+                    "Unavailable"
+                });
+                format!("{} · {status}\n{}", source.label, source.path)
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        hits.push(Hit {
+            r,
+            action: Action::Tooltip(tooltip),
+        });
         y += 34.0;
     }
     y += 2.0 + 12.0;

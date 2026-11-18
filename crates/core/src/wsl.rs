@@ -6,7 +6,7 @@
 //! not load what `.zshrc` adds to `PATH` (nvm, for example). So one `sh` script finds each
 //! CLI's absolute path first, and probes call that path directly.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::discovery::Inventory;
@@ -66,13 +66,63 @@ pub fn unc(distro: &str, linux_path: &str) -> PathBuf {
     PathBuf::from(p)
 }
 
+/// Resolve WSL symlinks with Linux semantics, in one call per running distro.
+pub fn resolve_rule_links(paths: &[&Path]) -> Vec<(usize, PathBuf)> {
+    let mut by_distro = std::collections::BTreeMap::<&str, Vec<(usize, String)>>::new();
+    let path_names: Vec<_> = paths.iter().map(|path| path.to_string_lossy()).collect();
+    for (index, path) in path_names.iter().enumerate() {
+        let Some((distro, path)) = path
+            .strip_prefix(r"\\wsl.localhost\")
+            .and_then(|path| path.split_once('\\'))
+        else {
+            continue;
+        };
+        by_distro
+            .entry(distro)
+            .or_default()
+            .push((index, format!("/{}", path.replace('\\', "/"))));
+    }
+    if by_distro.is_empty() {
+        return Vec::new();
+    }
+    let running = wsl_text(&["-l", "--running", "-q"])
+        .map(|output| names(&output))
+        .unwrap_or_default();
+    let script = r#"
+for path do
+    windows_target=
+    if [ -L "$path" ] && [ -f "$path" ]; then
+        target=$(readlink -e -- "$path")
+        [ -z "$target" ] || windows_target=$(wslpath -w "$target")
+    fi
+    printf '%s\n' "$windows_target"
+done
+"#;
+    let mut resolved = Vec::new();
+    for (distro, paths) in by_distro {
+        if !running.iter().any(|name| name == distro) {
+            continue;
+        }
+        let mut args = vec!["-d", distro, "--exec", "sh", "-c", script, "rules"];
+        args.extend(paths.iter().map(|(_, path)| path.as_str()));
+        if let Some(output) = wsl_text(&args) {
+            for ((index, _), target) in paths.into_iter().zip(output.lines()) {
+                if !target.is_empty() {
+                    resolved.push((index, PathBuf::from(target)));
+                }
+            }
+        }
+    }
+    resolved
+}
+
 /// Finds `$HOME`, every config dir, and each CLI's absolute path in one round trip.
 const INVENTORY_SCRIPT: &str = r#"
 first_exe() { for c in "$@"; do [ -n "$c" ] && [ -x "$c" ] && { echo "$c"; return; }; done; }
 echo "home=$HOME"
 echo "claude_bin=$(first_exe "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" "$HOME/.npm-global/bin/claude" "$HOME/.volta/bin/claude" "$HOME/.local/share/mise/shims/claude" "$HOME/.asdf/shims/claude" /home/linuxbrew/.linuxbrew/bin/claude /usr/local/bin/claude /usr/bin/claude)"
 echo "codex_bin=$(first_exe "$HOME/.codex/packages/standalone/current/bin/codex" $(ls -1d "$HOME"/.nvm/versions/node/*/bin/codex 2>/dev/null | sort -V -r) "$HOME/.local/bin/codex" "$HOME/.npm-global/bin/codex" "$HOME/.bun/bin/codex" "$HOME/.volta/bin/codex" "$HOME/.local/share/mise/shims/codex" "$HOME/.asdf/shims/codex" /home/linuxbrew/.linuxbrew/bin/codex /usr/local/bin/codex /usr/bin/codex)"
-echo "agy_bin=$(first_exe "$HOME/.local/bin/agy" /home/linuxbrew/.linuxbrew/bin/agy /usr/local/bin/agy)"
+echo "agy_bin=$(first_exe "$HOME/.local/bin/agy" "$HOME/.gemini/bin/agy" /home/linuxbrew/.linuxbrew/bin/agy /usr/local/bin/agy)"
 for d in "$HOME"/.claude "$HOME"/.claude-* "$HOME"/.claude_* "$HOME"/.claude.*; do [ -d "$d" ] && echo "claude_dir=$d"; done
 for d in "$HOME"/.codex "$HOME"/.codex-* "$HOME"/.codex_* "$HOME"/.codex.*; do [ -d "$d" ] && echo "codex_dir=$d"; done
 for d in "$HOME"/.grok "$HOME"/.grok-* "$HOME"/.grok_* "$HOME"/.grok.*; do [ -d "$d" ] && echo "grok_dir=$d"; done

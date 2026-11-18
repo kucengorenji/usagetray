@@ -187,6 +187,8 @@ pub struct LowestDto {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FoundDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_key: Option<String>,
     pub provider: Provider,
     pub label: String,
     pub kind: InstanceKind,
@@ -461,6 +463,7 @@ pub fn build_with(
 ) -> StateDto {
     let latest = store.latest().unwrap_or_default();
     let mut groups: BTreeMap<String, Vec<&Reading>> = BTreeMap::new();
+    let mut source_accounts = std::collections::HashMap::new();
     for r in latest
         .iter()
         .filter(|r| r.identity.provider != Provider::Cursor)
@@ -475,6 +478,12 @@ pub fn build_with(
         let key = profile
             .map(|p| p.key())
             .unwrap_or_else(|| r.identity.key.clone());
+        let source = source_accounts
+            .entry(r.instance_id.as_str())
+            .or_insert_with(|| (r.observed_at, key.clone()));
+        if r.observed_at > source.0 {
+            *source = (r.observed_at, key.clone());
+        }
         groups.entry(key).or_default().push(r);
     }
     let mut accounts = Vec::new();
@@ -660,6 +669,9 @@ pub fn build_with(
         .iter()
         .filter(|i| i.provider != Provider::Cursor)
         .map(|i| FoundDto {
+            account_key: source_accounts
+                .get(i.id.as_str())
+                .map(|(_, key)| key.clone()),
             provider: i.provider,
             label: i.label.clone(),
             kind: i.kind,

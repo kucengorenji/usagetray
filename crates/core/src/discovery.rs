@@ -282,6 +282,8 @@ pub fn find_bin(name: &str) -> Option<PathBuf> {
         home.join(".local/bin"),
         home.join(".codex/packages/standalone/current/bin"),
         home.join(".claude/local"),
+        // The Antigravity app installs and updates `agy` here, without touching PATH.
+        home.join(".gemini/bin"),
         home.join(".npm-global/bin"),
         home.join(".bun/bin"),
         home.join(".volta/bin"),
@@ -338,6 +340,12 @@ pub fn discover() -> Inventory {
         let account = read_claude_account(&dir);
         let creds = dir.join(".credentials.json").exists();
         if account.is_none() && !creds {
+            continue;
+        }
+        // On Windows the Claude desktop app's Code tab signs `~/.claude` in without any
+        // `claude` on disk. That dir is not a CLI source: the desktop app and WSL already
+        // cover the account, and its transcripts still count toward token history above.
+        if cfg!(windows) && claude_bin.is_none() {
             continue;
         }
         let problem = claude_bin
@@ -417,19 +425,27 @@ pub fn discover() -> Inventory {
             agy_home.get_or_insert(d);
         }
     }
+    // With the Antigravity app installed, `agy` is the copy that app keeps up to date, so
+    // the source is named after the app. The probe is the same `agy -p /usage` either way.
+    let agy_launcher = platform::agy_launcher();
+    let agy_label = if agy_launcher.is_some() {
+        "Desktop"
+    } else {
+        "CLI"
+    };
     if agy_bin.is_some() || agy_home.is_some() {
         inv.instances.push(Instance {
             id: "agy-cli".into(),
             provider: Provider::Antigravity,
             kind: InstanceKind::Cli,
-            label: "CLI".into(),
+            label: agy_label.into(),
             home: agy_home.unwrap_or_else(|| home.join(".gemini/antigravity")),
             running: agy_bin.is_some(),
             problem: agy_bin
                 .is_none()
                 .then(|| "agy not found on PATH".to_string()),
             bin: agy_bin,
-            launcher: platform::agy_launcher(),
+            launcher: agy_launcher,
             wsl: None,
         });
     }
