@@ -283,6 +283,41 @@ fn pick(readings: &[&Reading]) -> Option<usize> {
     }
 }
 
+/// The account's extras, with reset grants from its newest live reading. Only live probes
+/// ask for grants (Claude's reset endpoint, Codex's app-server); a newer passive reading,
+/// such as Claude Desktop's plan usage history, never carries them and must not hide the
+/// grants the last probe read. Grants past their deadline are dropped.
+fn account_extras(best: &Reading, readings: &[&Reading], now: DateTime<Utc>) -> Vec<Extra> {
+    if best.live {
+        return best.extras.clone();
+    }
+    let Some(probe) = readings
+        .iter()
+        .filter(|r| r.live)
+        .max_by_key(|r| r.observed_at)
+    else {
+        return best.extras.clone();
+    };
+    let mut extras: Vec<Extra> = best
+        .extras
+        .iter()
+        .filter(|e| e.reset.is_none())
+        .cloned()
+        .collect();
+    extras.extend(
+        probe
+            .extras
+            .iter()
+            .filter(|e| {
+                e.reset
+                    .as_ref()
+                    .is_some_and(|g| g.expires_at.is_none_or(|t| t > now))
+            })
+            .cloned(),
+    );
+    extras
+}
+
 fn history_span(kind: WindowKind) -> Duration {
     match kind {
         WindowKind::FiveHour => Duration::hours(24),
@@ -551,7 +586,7 @@ pub fn build_with(
             instances,
             left_percent: left_of(&windows),
             windows,
-            extras: best.extras.clone(),
+            extras: account_extras(best, &rs, now),
             note: best.note.clone(),
             hint,
             syncing: false,
@@ -985,6 +1020,60 @@ mod tests {
         assert_eq!(s.providers[0].best_left, Some(30.0));
         // nothing running in an empty inventory → hint only when not fresh
         assert!(a.hint.is_none());
+    }
+
+    #[test]
+    fn a_newer_passive_reading_keeps_the_probes_reset_grants() {
+        use crate::model::ResetGrant;
+        let store = Store::memory().unwrap();
+        let now = Utc::now();
+        let id = Identity {
+            key: "claude:o1".into(),
+            provider: Provider::Claude,
+            title: "a@b.c".into(),
+            subtitle: Some("Pro".into()),
+            rank: 3,
+        };
+        let grant = |label: &str, expires_at| Extra {
+            reset: Some(ResetGrant {
+                count: 1,
+                starts_at: None,
+                expires_at: Some(expires_at),
+                no_expiry: false,
+                paused: false,
+                usable_now: true,
+            }),
+            ..Extra::new(label, "1")
+        };
+        let probe = Reading {
+            identity: id.clone(),
+            instance_id: "claude-wsl:Ubuntu:/home/me/.claude".into(),
+            live: true,
+            observed_at: now - Duration::hours(2),
+            windows: vec![w(WindowKind::Weekly, 60.0, Some(now + Duration::days(4)))],
+            extras: vec![
+                grant("Full resets", now + Duration::days(22)),
+                grant("Fable resets", now - Duration::hours(1)),
+            ],
+            note: None,
+        };
+        let desktop = Reading {
+            identity: id,
+            instance_id: "claude-desktop:/x/Claude".into(),
+            live: false,
+            observed_at: now,
+            windows: vec![w(WindowKind::Weekly, 61.0, Some(now + Duration::days(4)))],
+            extras: vec![Extra::new("Weekly mix", "Claude Code 100%")],
+            note: None,
+        };
+        store.put_reading(&probe).unwrap();
+        store.put_reading(&desktop).unwrap();
+        let s = build(&store, &Inventory::default(), &Settings::default(), now);
+        let a = &s.accounts[0];
+        assert!(!a.live, "the newer desktop reading supplies the limits");
+        assert_eq!(a.windows[0].left_percent, 39.0);
+        let labels: Vec<_> = a.extras.iter().map(|e| e.label.as_str()).collect();
+        assert_eq!(labels, ["Weekly mix", "Full resets"]);
     }
 
     fn reading(
