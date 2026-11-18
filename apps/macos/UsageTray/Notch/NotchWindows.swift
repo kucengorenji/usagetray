@@ -164,6 +164,12 @@ final class NotchWindowController {
         window.backgroundColor = .clear
         window.hasShadow = false
         window.isReleasedWhenClosed = false
+        // Panels fade out on orderOut by default, in the window server where
+        // no NSAnimationContext reaches. Every show and hide here is animated
+        // by alpha or SwiftUI instead, and `relinquishKeyboard` reorders the
+        // panel in place: with the fade, the closed notch would blink out and
+        // back a moment after closing.
+        window.animationBehavior = .none
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
     }
 
@@ -357,12 +363,13 @@ final class NotchWindowController {
         guard panel.isKeyWindow else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
             guard let self, !isHidden, model.phase == .closed, panel.isKeyWindow else { return }
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0
-                context.allowsImplicitAnimation = false
-                panel.orderOut(nil)
-                panel.orderFrontRegardless()
-            }
+            // Both in one transaction, so the window server never draws a
+            // frame without the closed notch.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            panel.orderOut(nil)
+            panel.orderFrontRegardless()
+            CATransaction.commit()
         }
     }
 
