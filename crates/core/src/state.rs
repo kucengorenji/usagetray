@@ -430,10 +430,14 @@ pub fn build_with(
         .iter()
         .filter(|r| r.identity.provider != Provider::Cursor)
     {
-        let key = settings
+        let profile = settings
             .account_profiles
             .iter()
-            .find(|p| p.matches(r.identity.provider, &r.identity.key))
+            .find(|p| p.matches(r.identity.provider, &r.identity.key));
+        if profile.is_some_and(|p| p.hidden) {
+            continue;
+        }
+        let key = profile
             .map(|p| p.key())
             .unwrap_or_else(|| r.identity.key.clone());
         groups.entry(key).or_default().push(r);
@@ -1130,6 +1134,7 @@ mod tests {
                     title: "Personal".into(),
                     subtitle: Some("personal@example.com".into()),
                     account_keys: vec![cli.identity.key.clone(), desktop.identity.key.clone()],
+                    hidden: false,
                 },
                 AccountProfile {
                     name: "work".into(),
@@ -1137,6 +1142,7 @@ mod tests {
                     title: "Work".into(),
                     subtitle: Some("work@example.com".into()),
                     account_keys: vec![work.identity.key.clone()],
+                    hidden: false,
                 },
             ],
             ..Settings::default()
@@ -1158,6 +1164,13 @@ mod tests {
         assert_eq!(s.accounts[1].title, "Work");
         assert_eq!(s.accounts[2].title, "Other team");
         assert_eq!(store.latest().unwrap().len(), 4);
+
+        // A hidden profile drops out of the list; its readings stay stored.
+        let mut hiding = settings.clone();
+        hiding.account_profiles[1].hidden = true;
+        let hidden = build(&store, &Inventory::default(), &hiding, now);
+        assert!(hidden.accounts.iter().all(|a| a.title != "Work"));
+        assert_eq!(hidden.accounts.len(), s.accounts.len() - 1);
 
         // Changed usage does not move cards, and aliases never sum their percentages.
         cli.windows[0].used_percent = 2.0;

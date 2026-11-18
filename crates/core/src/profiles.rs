@@ -15,6 +15,9 @@ pub struct AccountProfile {
     pub title: String,
     pub subtitle: Option<String>,
     pub account_keys: Vec<String>,
+    /// Left out of the account list entirely, e.g. a login kept for history only.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 impl AccountProfile {

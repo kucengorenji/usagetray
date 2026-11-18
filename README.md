@@ -252,6 +252,7 @@ A profile appears only when it has an observation.
 UsageTray uses the newest reading for a shared pool, keeps the original timestamps and history, and never adds percentages together.
 Unlisted accounts and team pools stay separate.
 Account keys may appear only once, and must match the profile's provider; invalid files produce a startup error.
+Add `"hidden": true` to a profile to leave its accounts out of the list, for a login you keep but don't want to watch; its token history is still counted.
 This file contains labels and account identifiers, never credentials.
 
 ### Privacy and cost estimates
