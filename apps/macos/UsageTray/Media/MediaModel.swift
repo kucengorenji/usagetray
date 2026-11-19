@@ -17,19 +17,23 @@ final class MediaModel {
     /// instant a track is paused, nor stay forever after.
     private(set) var isLive = false
 
-    /// YouTube Music's queue, while it is shown (`isQueueShown`).
+    /// YouTube Music's queue, as last read. Kept while the queue is hidden
+    /// or the notch closed, so showing it again shows this at once while a
+    /// fresh read is under way.
     private(set) var queue: [QueueItem] = []
     /// Why there is no queue to show, if there isn't.
     private(set) var queueFailure: YouTubeMusicQueue.Failure?
-    /// The queue has been read at least once since it was shown.
+    /// The queue has been read at least once.
     private(set) var hasReadQueue = false
     /// The Music tab shows the queue under the player. Off until asked for.
-    var isQueueShown = false {
-        didSet {
-            guard !isQueueShown else { return }
-            hasReadQueue = false
-        }
-    }
+    var isQueueShown = false
+    @ObservationIgnored private var isReadingQueue = false
+    @ObservationIgnored private var queueHash: String?
+    @ObservationIgnored private var queueFailures = 0
+
+    /// Reads in a row that may fail before the queue shown is dropped: one
+    /// slow answer from a busy browser shouldn't empty it.
+    static let queueFailuresBeforeClearing = 3
 
     /// Called when `isLive` changes.
     @ObservationIgnored var onLiveChange: ((Bool) -> Void)?
@@ -185,21 +189,45 @@ final class MediaModel {
         YouTubeMusicControl.runningApp?.bundleIdentifier.flatMap(YouTubeMusicQueue.browser(ofWebApp:))
     }
 
-    /// Reads the queue again, off the main actor.
+    /// Reads the queue again, off the main actor; skipped while a read is
+    /// still under way. Pictures the page hasn't loaded yet are filled in
+    /// from earlier reads, and the rest fetched ahead.
     func refreshQueue() async {
+        guard !isReadingQueue else { return }
         guard let browser = queueBrowser else {
             queue = []
             queueFailure = .unavailable
+            hasReadQueue = true
             return
         }
-        let result = await Task.detached(priority: .userInitiated) { YouTubeMusicQueue.read(browser: browser) }.value
+        isReadingQueue = true
+        defer { isReadingQueue = false }
+        let known = queueHash
+        let result = await Task.detached(priority: .userInitiated) { () -> Result<YouTubeMusicQueue.Read, YouTubeMusicQueue.Failure> in
+            YouTubeMusicQueue.read(browser: browser, known: known).map { read in
+                guard case let .changed(items, hash) = read else { return read }
+                return .changed(QueueArtworkCache.shared.fillIn(items), hash: hash)
+            }
+        }.value
         switch result {
-        case let .success(items):
-            if items != queue { queue = items }
+        case .success(.unchanged):
+            queueFailures = 0
             queueFailure = nil
+        case let .success(.changed(items, hash)):
+            queueHash = hash
+            queueFailures = 0
+            queueFailure = nil
+            if items != queue {
+                queue = items
+                QueueArtworkCache.shared.prefetch(items.compactMap(\.thumbnail))
+            }
         case let .failure(failure):
-            queue = []
-            queueFailure = failure
+            queueHash = nil
+            queueFailures += 1
+            if queue.isEmpty || queueFailures >= Self.queueFailuresBeforeClearing {
+                queue = []
+                queueFailure = failure
+            }
         }
         hasReadQueue = true
     }

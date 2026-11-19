@@ -25,4 +25,21 @@ final class YouTubeMusicQueueTests: XCTestCase {
         XCTAssertFalse(items[2].isCurrent)
         XCTAssertEqual(items[2].artist, "")
     }
+
+    func testAnUnchangedQueueIsJustAnEqualsSign() {
+        XCTAssertEqual(YouTubeMusicQueue.parse("="), .unchanged)
+    }
+
+    func testAChangedQueueComesAfterItsHash() {
+        let read = YouTubeMusicQueue.parse("123\n[{\"i\":0,\"t\":\"Song\"}]")
+        guard case let .changed(items, hash) = read else { return XCTFail("expected a changed queue") }
+        XCTAssertEqual(hash, "123")
+        XCTAssertEqual(items.map(\.title), ["Song"])
+    }
+
+    func testAnswersThatAreNotTheScriptsAreRejected() {
+        XCTAssertNil(YouTubeMusicQueue.parse("[]"), "no hash")
+        XCTAssertNil(YouTubeMusicQueue.parse("12a\n[]"), "a hash is only digits")
+        XCTAssertNil(YouTubeMusicQueue.parse("12\nnot json"))
+    }
 }

@@ -814,6 +814,28 @@ read again every 3 seconds while it is shown and at once when the song
 changes; the panel's window keeps room for it, so showing it is only the
 shape growing.
 
+Measured on a 74-song queue, a read takes about 250 ms. Only about 60 ms of
+that is starting `osascript`; the rest is the browser. So it stays
+`osascript` rather than an in-process `NSAppleScript`, which would have to
+run on the main thread. The time goes elsewhere:
+
+- **No unchanged resend.** The script hashes the list it builds, and answers
+  only `=` when the hash is the one the app already has. An unchanged queue
+  costs no 10 KB of JSON and no decode every 3 seconds.
+- **Failures and timeouts.** A read gets 2 seconds before it is killed, and
+  reads never overlap. The queue shown is kept through one or two failed
+  reads, and kept while hidden or closed too, so showing it again needs no
+  spinner.
+- **Thumbnails the page hasn't loaded.** The page loads queue thumbnails as
+  they scroll into view, so most rows carry a 1×1 `data:` GIF (50 of the
+  74). The rows don't hold the video id either: the script runs in the
+  page's isolated world, which can't see YouTube Music's own data. So
+  `QueueArtworkCache` remembers each song's picture by title and artist
+  once the page has loaded it.
+- **The thumbnail cache.** It shrinks each thumbnail to 64 px and keeps it
+  in memory and in `Caches/…/QueueArtwork` (50 MB, least recently used
+  first out). It fetches a new queue's thumbnails ahead, four at a time.
+
 ## 13. Alcove as the style reference
 
 [Alcove](https://tryalcove.com/) is the reference for how the notch *moves and feels*; `docs/merge-plan.md` ("UI direction") still decides what is in it.

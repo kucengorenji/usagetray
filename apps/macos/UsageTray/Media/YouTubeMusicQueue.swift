@@ -28,6 +28,11 @@ nonisolated struct QueueItem: Equatable, Identifiable, Sendable, Decodable {
         self.isCurrent = isCurrent
     }
 
+    /// The same song with another picture.
+    func with(thumbnail: URL?) -> QueueItem {
+        QueueItem(index: index, title: title, artist: artist, duration: duration, thumbnail: thumbnail, isCurrent: isCurrent)
+    }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         index = try container.decode(Int.self, forKey: .index)
@@ -59,36 +64,68 @@ nonisolated enum YouTubeMusicQueue {
         case unavailable
     }
 
-    /// The song list, as JSON: every item of the page's queue, the automix
-    /// ones after the chosen ones, as the page lays them out.
+    /// What a read found.
+    enum Read: Equatable {
+        /// The queue is as it was when it hashed to the hash asked about.
+        case unchanged
+        case changed([QueueItem], hash: String)
+    }
+
+    /// The song list, as JSON, after its hash and a line break: every item
+    /// of the page's queue, the automix ones after the chosen ones, as the
+    /// page lays them out. Just `=` when the hash is `__KNOWN__`, so an
+    /// unchanged queue of 70-odd songs isn't sent and decoded every few
+    /// seconds. A picture the page hasn't loaded yet is a 1×1 `data:` GIF
+    /// (it loads them as they scroll into view): that is no picture.
     private static let readScript = """
     (() => {
       const items = [...(document.querySelector('ytmusic-player-queue')?.querySelectorAll('ytmusic-player-queue-item') ?? [])];
       const text = (item, selector) => (item.querySelector(selector)?.textContent ?? '').replace(/\\s+/g, ' ').trim();
-      return JSON.stringify(items.map((item, i) => ({
-        i,
-        t: item.querySelector('.song-title')?.getAttribute('title') || text(item, '.song-title'),
-        a: item.querySelector('.byline')?.getAttribute('title') || text(item, '.byline'),
-        d: text(item, '.duration'),
-        u: item.querySelector('img')?.src || null,
-        c: item.hasAttribute('selected') || ['playing', 'paused'].includes(item.getAttribute('play-button-state'))
-      })));
+      const json = JSON.stringify(items.map((item, i) => {
+        const src = item.querySelector('img')?.src ?? '';
+        return {
+          i,
+          t: item.querySelector('.song-title')?.getAttribute('title') || text(item, '.song-title'),
+          a: item.querySelector('.byline')?.getAttribute('title') || text(item, '.byline'),
+          d: text(item, '.duration'),
+          u: src.startsWith('http') ? src : null,
+          c: item.hasAttribute('selected') || ['playing', 'paused'].includes(item.getAttribute('play-button-state'))
+        };
+      }));
+      let h = 5381;
+      for (let i = 0; i < json.length; i++) h = ((h * 33) ^ json.charCodeAt(i)) >>> 0;
+      return String(h) === '__KNOWN__' ? '=' : h + '\\n' + json;
     })()
     """
 
     /// The songs in the queue of the YouTube Music window in the browser
-    /// `browser` (a bundle ID). Takes a moment; not on the main actor.
-    static func read(browser: String) -> Result<[QueueItem], Failure> {
-        switch run(readScript, in: browser) {
+    /// `browser` (a bundle ID), or `.unchanged` when they still hash to
+    /// `known`. Takes a moment; not on the main actor.
+    static func read(browser: String, known: String? = nil) -> Result<Read, Failure> {
+        // Only ever digits: it is spliced into the script.
+        let known = known.flatMap { $0.allSatisfy(\.isNumber) ? $0 : nil } ?? ""
+        switch run(readScript.replacingOccurrences(of: "__KNOWN__", with: known), in: browser) {
         case let .success(output):
-            guard let data = output.data(using: .utf8),
-                  let items = try? JSONDecoder().decode([QueueItem].self, from: data)
-            else { return .failure(.unavailable) }
-            return .success(items)
+            return parse(output).map(Result.success) ?? .failure(.unavailable)
         case let .failure(failure):
             return .failure(failure)
         }
     }
+
+    /// The script's answer: `=`, or the hash, a line break and the JSON.
+    static func parse(_ output: String) -> Read? {
+        if output == "=" { return .unchanged }
+        guard let newline = output.firstIndex(of: "\n") else { return nil }
+        let hash = String(output[..<newline])
+        guard !hash.isEmpty, hash.allSatisfy(\.isNumber),
+              let items = try? JSONDecoder().decode([QueueItem].self, from: Data(output[output.index(after: newline)...].utf8))
+        else { return nil }
+        return .changed(items, hash: hash)
+    }
+
+    /// Long enough for a busy browser; a read that takes longer is dropped
+    /// rather than holding up the next one.
+    static let timeout: TimeInterval = 2
 
     /// Plays the song at `index` in the queue, the way a click on it does.
     @discardableResult
@@ -144,9 +181,13 @@ nonisolated enum YouTubeMusicQueue {
         } catch {
             return .failure(.unavailable)
         }
+        let deadline = DispatchWorkItem { if process.isRunning { process.terminate() } }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: deadline)
         let data = output.fileHandleForReading.readDataToEndOfFile()
         let message = String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
         process.waitUntilExit()
+        deadline.cancel()
+        guard process.terminationReason == .exit else { return .failure(.unavailable) }
         guard process.terminationStatus == 0 else {
             // Chrome's error for the switched-off setting is number 12; macOS
             // refusing the Apple event is -1743.

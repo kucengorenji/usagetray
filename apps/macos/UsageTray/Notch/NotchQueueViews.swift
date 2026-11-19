@@ -123,21 +123,16 @@ private struct NotchQueueRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            AsyncImage(url: item.thumbnail) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                Color.white.opacity(0.08)
-                    .overlay(Image(systemName: "music.note").font(.system(size: 11)).foregroundStyle(.white.opacity(0.3)))
-            }
-            .frame(width: 32, height: 32)
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay {
-                if item.isCurrent {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(.black.opacity(0.45))
-                        .overlay(Image(systemName: "waveform").font(.system(size: 12, weight: .bold)).foregroundStyle(accent))
+            NotchQueueArtwork(url: item.thumbnail)
+                .frame(width: 32, height: 32)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay {
+                    if item.isCurrent {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(.black.opacity(0.45))
+                            .overlay(Image(systemName: "waveform").font(.system(size: 12, weight: .bold)).foregroundStyle(accent))
+                    }
                 }
-            }
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: item.title)
                     .font(.system(size: 12, weight: item.isCurrent ? .semibold : .medium))
@@ -167,6 +162,41 @@ private struct NotchQueueRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(item.isCurrent ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { if !item.isCurrent { play() } }
+    }
+}
+
+/// A song's thumbnail, from `QueueArtworkCache`: at once when it is in
+/// memory, otherwise as soon as the disk or the network has it.
+private struct NotchQueueArtwork: View {
+    let url: URL?
+    @State private var image: NSImage?
+
+    init(url: URL?) {
+        self.url = url
+        _image = State(initialValue: url.flatMap(QueueArtworkCache.shared.cached))
+    }
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image).resizable().scaledToFill()
+            } else {
+                Color.white.opacity(0.08)
+                    .overlay(Image(systemName: "music.note").font(.system(size: 11)).foregroundStyle(.white.opacity(0.3)))
+            }
+        }
+        .task(id: url) {
+            guard let url else {
+                image = nil
+                return
+            }
+            if let cached = QueueArtworkCache.shared.cached(url) {
+                image = cached
+            } else {
+                image = nil
+                image = await QueueArtworkCache.shared.image(for: url)
+            }
+        }
     }
 }
 
