@@ -437,8 +437,10 @@ pub fn build_with(
 ) -> StateDto {
     let latest = store.latest().unwrap_or_default();
     let mut groups: BTreeMap<String, Vec<&Reading>> = BTreeMap::new();
-    // Instance id → whether any reading from it is shown (false: only hidden accounts).
-    let mut shown: BTreeMap<&str, bool> = BTreeMap::new();
+    // Instance id → the account its newest reading is from, and whether that one is shown.
+    // A profile signed in to another account since keeps its old reading, but belongs to
+    // the account it is signed in to now.
+    let mut newest: BTreeMap<&str, (DateTime<Utc>, String, bool)> = BTreeMap::new();
     for r in latest
         .iter()
         .filter(|r| r.identity.provider != Provider::Cursor)
@@ -448,15 +450,23 @@ pub fn build_with(
             .iter()
             .find(|p| p.matches(r.identity.provider, &r.identity.key));
         let hidden = profile.is_some_and(|p| p.hidden);
-        *shown.entry(r.instance_id.as_str()).or_default() |= !hidden;
-        if hidden {
-            continue;
-        }
         let key = profile
             .map(|p| p.key())
             .unwrap_or_else(|| r.identity.key.clone());
+        let seen =
+            newest
+                .entry(r.instance_id.as_str())
+                .or_insert((r.observed_at, key.clone(), !hidden));
+        if r.observed_at > seen.0 {
+            *seen = (r.observed_at, key.clone(), !hidden);
+        }
+        if hidden {
+            continue;
+        }
         groups.entry(key).or_default().push(r);
     }
+    let current =
+        |instance_id: &str, key: &str| newest.get(instance_id).is_some_and(|(_, k, _)| k == key);
     let mut accounts = Vec::new();
     for (key, rs) in groups {
         let profile = settings.account_profiles.iter().find(|p| p.key() == key);
@@ -499,7 +509,7 @@ pub fn build_with(
         let mut instances: Vec<InstanceChip> = Vec::new();
         let mut present = false;
         for r in &rs {
-            if instances.iter().any(|c| c.id == r.instance_id) {
+            if instances.iter().any(|c| c.id == r.instance_id) || !current(&r.instance_id, &key) {
                 continue;
             }
             present |= inv.find(&r.instance_id).is_some();
@@ -646,7 +656,9 @@ pub fn build_with(
             path: i.home.display().to_string(),
             running: i.running,
             can_start: !i.running && i.launcher.is_some() && !others_running(&i.id),
-            hidden: shown.get(i.id.as_str()) == Some(&false),
+            hidden: newest
+                .get(i.id.as_str())
+                .is_some_and(|(_, _, shown)| !shown),
             problem: i.problem.clone(),
         })
         .collect();
@@ -1271,7 +1283,12 @@ mod tests {
         assert_eq!(s.lowest.unwrap().account, "work");
     }
 
-    fn instance(id: &str, kind: InstanceKind, running: bool, launchable: bool) -> crate::model::Instance {
+    fn instance(
+        id: &str,
+        kind: InstanceKind,
+        running: bool,
+        launchable: bool,
+    ) -> crate::model::Instance {
         crate::model::Instance {
             id: id.into(),
             provider: Provider::Claude,
@@ -1298,9 +1315,16 @@ mod tests {
     #[test]
     fn a_closed_desktop_still_counts_as_a_source() {
         let store = Store::memory().unwrap();
-        store.put_reading(&read_from("claude:a", "claude-desktop:/d")).unwrap();
+        store
+            .put_reading(&read_from("claude:a", "claude-desktop:/d"))
+            .unwrap();
         let inv = Inventory {
-            instances: vec![instance("claude-desktop:/d", InstanceKind::Desktop, false, true)],
+            instances: vec![instance(
+                "claude-desktop:/d",
+                InstanceKind::Desktop,
+                false,
+                true,
+            )],
             ..Inventory::default()
         };
         let s = build(&store, &inv, &Settings::default(), Utc::now());
@@ -1312,8 +1336,12 @@ mod tests {
     #[test]
     fn start_is_offered_only_when_no_other_source_of_the_account_runs() {
         let store = Store::memory().unwrap();
-        store.put_reading(&read_from("claude:a", "claude-desktop:/d")).unwrap();
-        store.put_reading(&read_from("claude:a", "claude-cli:/h/.claude")).unwrap();
+        store
+            .put_reading(&read_from("claude:a", "claude-desktop:/d"))
+            .unwrap();
+        store
+            .put_reading(&read_from("claude:a", "claude-cli:/h/.claude"))
+            .unwrap();
         let inv = Inventory {
             instances: vec![
                 instance("claude-desktop:/d", InstanceKind::Desktop, false, true),
@@ -1322,7 +1350,11 @@ mod tests {
             ..Inventory::default()
         };
         let s = build(&store, &inv, &Settings::default(), Utc::now());
-        let desktop = s.found.iter().find(|f| f.id == "claude-desktop:/d").unwrap();
+        let desktop = s
+            .found
+            .iter()
+            .find(|f| f.id == "claude-desktop:/d")
+            .unwrap();
         assert!(!desktop.can_start);
     }
 
@@ -1331,11 +1363,85 @@ mod tests {
         let store = Store::memory().unwrap();
         let id = "claude-wsl:Ubuntu:/home/u/.claude";
         store.put_reading(&read_from("claude:a", id)).unwrap();
-        let s = build(&store, &Inventory::default(), &Settings::default(), Utc::now());
+        let s = build(
+            &store,
+            &Inventory::default(),
+            &Settings::default(),
+            Utc::now(),
+        );
         assert!(s.accounts[0].no_source);
         let f = s.found.iter().find(|f| f.id == id).unwrap();
         assert!(!f.running);
         assert_eq!(f.can_start, cfg!(windows));
         assert_eq!(f.label, "WSL Ubuntu");
+    }
+
+    #[test]
+    fn a_profile_signed_in_to_another_account_since_belongs_to_the_new_one() {
+        let store = Store::memory().unwrap();
+        let now = Utc::now();
+        let cli = "claude-cli:/h/.claude";
+        store
+            .put_reading(&Reading {
+                observed_at: now - Duration::days(9),
+                ..read_from("claude:old", cli)
+            })
+            .unwrap();
+        store
+            .put_reading(&read_from("claude:old", "claude-cli:/h/.claude-work"))
+            .unwrap();
+        store
+            .put_reading(&Reading {
+                observed_at: now,
+                ..read_from("claude:new", cli)
+            })
+            .unwrap();
+        let inv = Inventory {
+            instances: vec![
+                instance(cli, InstanceKind::Cli, true, false),
+                instance("claude-cli:/h/.claude-work", InstanceKind::Cli, true, false),
+            ],
+            ..Inventory::default()
+        };
+        let s = build(&store, &inv, &Settings::default(), now);
+        let ids = |key: &str| -> Vec<String> {
+            s.accounts
+                .iter()
+                .find(|a| a.key == key)
+                .unwrap()
+                .instances
+                .iter()
+                .map(|c| c.id.clone())
+                .collect()
+        };
+        assert_eq!(ids("claude:old"), ["claude-cli:/h/.claude-work"]);
+        assert_eq!(ids("claude:new"), [cli]);
+    }
+
+    #[test]
+    fn an_account_whose_every_profile_moved_on_has_no_source() {
+        let store = Store::memory().unwrap();
+        let now = Utc::now();
+        let cli = "claude-cli:/h/.claude";
+        store
+            .put_reading(&Reading {
+                observed_at: now - Duration::days(9),
+                ..read_from("claude:old", cli)
+            })
+            .unwrap();
+        store
+            .put_reading(&Reading {
+                observed_at: now,
+                ..read_from("claude:new", cli)
+            })
+            .unwrap();
+        let inv = Inventory {
+            instances: vec![instance(cli, InstanceKind::Cli, true, false)],
+            ..Inventory::default()
+        };
+        let s = build(&store, &inv, &Settings::default(), now);
+        let old = s.accounts.iter().find(|a| a.key == "claude:old").unwrap();
+        assert!(old.instances.is_empty());
+        assert!(old.no_source);
     }
 }
