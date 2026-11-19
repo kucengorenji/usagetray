@@ -28,7 +28,7 @@ Three docs carry the context, keep them in sync when the relevant thing changes:
 ./build.sh                          # usagetray-core (Rust) + xcodegen (if needed) + xcodebuild Release + staged signed .app at build/UsageTray.app
 SKIP_CORE=1 ./build.sh              # the same, without rebuilding the Rust core
 open build/UsageTray.app --args --demo   # usage from core's demo data, nothing probed
-open -a "$PWD/build/UsageTray.app" dropsini://notch/usage   # open the notch on a tab (home, music, usage, tray)
+open -a "$PWD/build/UsageTray.app" dropsini://notch/usage   # open the notch on a tab (home, music, usage, tray, settings)
 open build/UsageTray.app
 
 xcodegen generate                   # regenerate the (gitignored) .xcodeproj — required after add/remove/rename of any source file

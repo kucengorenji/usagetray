@@ -201,7 +201,6 @@ pub struct Instance {
     pub kind: InstanceKind,
     pub known: bool,
     pub running: bool,
-    pub can_start: bool,
     pub problem: Option<String>,
 }
 
@@ -213,7 +212,6 @@ impl From<&s::InstanceChip> for Instance {
             kind: v.kind.into(),
             known: v.known,
             running: v.running,
-            can_start: v.can_start,
             problem: v.problem.clone(),
         }
     }
@@ -318,7 +316,8 @@ pub struct Account {
     pub extras: Vec<Extra>,
     pub resets: Vec<ResetGrant>,
     pub note: Option<String>,
-    pub hint: Option<String>,
+    /// None of this account's sources is on this machine any more.
+    pub no_source: bool,
     pub syncing: bool,
     pub left_percent: Option<f64>,
     pub rules: Vec<RuleCheck>,
@@ -366,7 +365,7 @@ impl From<&s::AccountDto> for Account {
                 })
                 .collect(),
             note: v.note.clone(),
-            hint: v.hint.clone(),
+            no_source: v.no_source,
             syncing: v.syncing,
             left_percent: v.left_percent,
             rules: v.rules.iter().map(RuleCheck::from).collect(),
@@ -414,22 +413,30 @@ impl From<&s::LowestDto> for Lowest {
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct FoundSource {
+    pub id: String,
     pub provider: Provider,
     pub label: String,
     pub kind: InstanceKind,
     pub path: String,
     pub running: bool,
+    /// Stopped, launchable, and no other source of its account is running.
+    pub can_start: bool,
+    /// Every account read from it is hidden in the account list.
+    pub hidden: bool,
     pub problem: Option<String>,
 }
 
 impl From<&s::FoundDto> for FoundSource {
     fn from(v: &s::FoundDto) -> Self {
         FoundSource {
+            id: v.id.clone(),
             provider: v.provider.into(),
             label: v.label.clone(),
             kind: v.kind.into(),
             path: v.path.clone(),
             running: v.running,
+            can_start: v.can_start,
+            hidden: v.hidden,
             problem: v.problem.clone(),
         }
     }

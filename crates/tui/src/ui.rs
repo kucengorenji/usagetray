@@ -180,13 +180,13 @@ fn draw_footer(f: &mut Frame, app: &App, t: &Theme, area: Rect) {
     let keys = match (app.editing_idr.is_some(), app.tab) {
         (true, _) => "type rupiah per US dollar · Enter save (empty = fetched rate) · Esc cancel",
         (_, Tab::Limits) => {
-            "Tab/1-3 tabs · ↑↓ jk select · r refresh · s start · o global rules · c cost · ? help · q quit"
+            "Tab/1-3 tabs · ↑↓ jk select · r refresh · o global rules · c cost · ? help · q quit"
         }
         (_, Tab::Usage) => {
             "t range · g group · c cost mode · ↑↓ scroll · r refresh · ? help · q quit"
         }
         (_, Tab::Settings) => {
-            "b refresh interval · n notifications · e IDR rate · o global rules · r refresh · q quit"
+            "s start source · b refresh interval · n notifications · e IDR rate · o global rules · r refresh · q quit"
         }
     };
     let line = match &app.message {
@@ -280,8 +280,6 @@ fn draw_limits(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
     let width = area.width as usize;
     let mut lines: Vec<Line> = Vec::new();
     let mut card_rows: Vec<(usize, usize)> = Vec::new();
-    // Start buttons as (line index, column, width, instance id).
-    let mut starts: Vec<(usize, u16, u16, String)> = Vec::new();
     let s = app.state.clone();
     let names = account_names(&s.accounts);
     if s.accounts.is_empty() {
@@ -353,27 +351,14 @@ fn draw_limits(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
             title.push(freshness_span(a, t));
             lines.push(Line::from(title));
             let mut chips = vec![Span::raw("    ")];
-            let mut col = 4u16;
             for c in &a.instances {
                 let (dot, state, style) = match (c.known, c.running) {
                     (false, _) => ("·", "…", t.dim()),
                     (true, true) => ("●", "up", t.fg(Color::Green)),
                     (true, false) => ("○", "off", t.dim()),
                 };
-                let txt = format!("{} {dot} {state}", c.label);
-                col += txt.chars().count() as u16;
-                chips.push(Span::styled(txt, style));
-                if c.can_start {
-                    let btn = " [Start]";
-                    starts.push((lines.len(), col + 1, 7, c.id.clone()));
-                    chips.push(Span::styled(
-                        btn,
-                        t.fg(Color::Cyan).add_modifier(Modifier::BOLD),
-                    ));
-                    col += btn.chars().count() as u16;
-                }
+                chips.push(Span::styled(format!("{} {dot} {state}", c.label), style));
                 chips.push(Span::raw("   "));
-                col += 3;
             }
             if !a.rules.is_empty() {
                 let all_ok = a.rules.iter().all(|r| r.state.is_linked());
@@ -397,8 +382,11 @@ fn draw_limits(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
             if let Some(n) = &a.note {
                 lines.push(Line::styled(format!("    {n}"), t.fg(Color::Yellow)));
             }
-            if let Some(h) = &a.hint {
-                lines.push(Line::styled(format!("    {h}"), t.fg(Color::Yellow)));
+            if a.no_source {
+                lines.push(Line::styled(
+                    "    No active source on this machine — see Settings",
+                    t.fg(Color::Yellow),
+                ));
             }
             lines.push(Line::raw(""));
             card_rows.push((idx, start));
@@ -417,14 +405,6 @@ fn draw_limits(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
         app.scroll = scroll as u16;
     }
     let scroll = app.scroll as usize;
-    for (line, col, w, id) in starts {
-        if line >= scroll && line < scroll + h {
-            app.hits.push((
-                Rect::new(area.x + col, area.y + (line - scroll) as u16, w, 1),
-                Hit::Start(id),
-            ));
-        }
-    }
     for (i, &(idx, start)) in card_rows.iter().enumerate() {
         let end = card_rows.get(i + 1).map(|c| c.1).unwrap_or(lines.len());
         let (a, b) = (start.max(scroll), end.min(scroll + h));
@@ -617,17 +597,27 @@ fn draw_settings(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
     if s.found.is_empty() {
         lines.push(Line::styled("   nothing yet", t.dim()));
     }
-    for d in &s.found {
+    let first_startable = s.found.iter().position(|d| d.can_start);
+    for (i, d) in s.found.iter().enumerate() {
         let (dot, style) = if d.running {
             ("● up ", t.fg(Color::Green))
         } else {
             ("○ off", t.dim())
         };
-        lines.push(Line::from(vec![
-            Span::raw(format!("   {:<12} {:<16} ", d.provider.name(), d.label)),
+        let name = if d.hidden { t.dim() } else { Style::default() };
+        let mut row = vec![
+            Span::styled(format!("   {:<12} {:<16} ", d.provider.name(), d.label), name),
             Span::styled(dot, style),
             Span::styled(format!("  {}", d.path), t.dim()),
-        ]));
+        ];
+        if d.hidden {
+            row.push(Span::styled("  (hidden)", t.dim()));
+        }
+        if d.can_start {
+            let key = if Some(i) == first_startable { "  [s] start" } else { "  can start" };
+            row.push(Span::styled(key, t.fg(Color::Cyan).add_modifier(Modifier::BOLD)));
+        }
+        lines.push(Line::from(row));
         if let Some(p) = &d.problem {
             lines.push(Line::styled(format!("      {p}"), t.fg(Color::Yellow)));
         }
@@ -748,13 +738,13 @@ fn draw_help(f: &mut Frame, t: &Theme) {
         Line::raw("Tab / 1-3     switch tabs"),
         Line::raw("↑ ↓ / j k     select account (Limits) or scroll"),
         Line::raw("r             refresh now"),
-        Line::raw("s             start the selected account's stopped instance"),
+        Line::raw("s             Settings: start the first stopped source"),
         Line::raw("c             cost mode: USD → Credits → IDR → Tokens"),
         Line::raw("t / g         Usage: range / group by"),
         Line::raw("n / e         Settings: notifications / IDR rate"),
         Line::raw("q / Esc       quit"),
         Line::raw(""),
-        Line::styled("Mouse: click tabs, cards and [Start].", t.dim()),
+        Line::styled("Mouse: click tabs and cards.", t.dim()),
         Line::styled(
             "Auto-refresh: 1, 2 or 3 hours since the last refresh.",
             t.dim(),

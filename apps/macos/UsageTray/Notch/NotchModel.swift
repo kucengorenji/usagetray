@@ -191,6 +191,7 @@ final class NotchModel {
         case .usage:
             usage.failure == nil && !usage.accounts.isEmpty ? usagePlan.size : CGSize(width: 700, height: 196)
         case .tray: CGSize(width: 660, height: 128)
+        case .settings: NotchSettingsLayout.size(groups: usage.sourceGroups)
         }
         return CGSize(width: max(size.width, minimumOpenWidth), height: size.height)
     }

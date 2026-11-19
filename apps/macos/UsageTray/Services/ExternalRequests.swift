@@ -32,7 +32,7 @@ enum ExternalRequest {
     }
 
     /// `usagetray://notch` opens the notch on the tab it was last on;
-    /// `usagetray://notch/usage` (or `home`, `music`, `tray`) on that tab.
+    /// `usagetray://notch/usage` (or `home`, `music`, `tray`, `settings`) on that tab.
     struct NotchRoute: Equatable {
         let tab: NotchTab?
 

@@ -117,16 +117,16 @@ final class UsageModel {
         NSWorkspace.shared.open(URL(fileURLWithPath: target))
     }
 
-    func startInstance(_ instance: Instance) {
-        guard let core, !starting.contains(instance.id) else { return }
-        starting.insert(instance.id)
+    func startSource(_ source: FoundSource) {
+        guard let core, !starting.contains(source.id) else { return }
+        starting.insert(source.id)
         Task {
             do {
-                try await core.startInstance(id: instance.id)
+                try await core.startInstance(id: source.id)
             } catch {
-                Log.app.error("Starting \(instance.label, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+                Log.app.error("Starting \(source.label, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
             }
-            starting.remove(instance.id)
+            starting.remove(source.id)
         }
     }
 

@@ -64,6 +64,16 @@
         }
       }
     },
+    "%@ · hidden": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · disembunyikan"
+          }
+        }
+      }
+    },
     "%@, %@: %@ left": {
       "localizations": {
         "id": {
@@ -254,6 +264,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aksesibilitas"
+          }
+        }
+      }
+    },
+    "Active": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktif"
           }
         }
       }
@@ -514,6 +534,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tampilan"
+          }
+        }
+      }
+    },
+    "At 80% and 95% used, and when a limit resets": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saat terpakai 80% dan 95%, dan saat limit direset"
           }
         }
       }
@@ -1012,6 +1042,16 @@
         }
       }
     },
+    "Couldn't update: %@": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gagal memperbarui: %@"
+          }
+        }
+      }
+    },
     "Counters": {
       "comment": "Shake Diagnostics is a developer tool and stays in English.",
       "shouldTranslate": false
@@ -1286,12 +1326,82 @@
         }
       }
     },
+    "More Settings…": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pengaturan Lainnya…"
+          }
+        }
+      }
+    },
+    "No Account Read Yet": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum Ada Akun Terbaca"
+          }
+        }
+      }
+    },
+    "No active source on this Mac · Settings": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak ada sumber aktif di Mac ini · Pengaturan"
+          }
+        }
+      }
+    },
     "No limits reported": {
       "localizations": {
         "id": {
           "stringUnit": {
             "state": "translated",
             "value": "Tidak ada limit yang dilaporkan"
+          }
+        }
+      }
+    },
+    "Not active": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak aktif"
+          }
+        }
+      }
+    },
+    "Notifications": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notifikasi"
+          }
+        }
+      }
+    },
+    "Open UsageTray when you log in": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka UsageTray saat kamu login"
+          }
+        }
+      }
+    },
+    "Opening shows saved usage. Refresh manually anytime.": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Membuka menampilkan usage tersimpan. Refresh manual kapan saja."
           }
         }
       }
@@ -1322,6 +1432,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Habis %@"
+          }
+        }
+      }
+    },
+    "Show the sources in Settings": {
+      "localizations": {
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampilkan sumber di Pengaturan"
           }
         }
       }

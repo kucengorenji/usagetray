@@ -43,7 +43,6 @@ impl Tab {
 #[derive(Clone)]
 pub enum Hit {
     Tab(Tab),
-    Start(String),
     Card(usize),
 }
 
@@ -99,15 +98,14 @@ impl App {
         self.report.as_ref().expect("set above")
     }
 
-    fn start_selected(&mut self) {
-        let Some(acc) = self.state.accounts.get(self.selected) else {
+    /// Start the first stopped source listed in Settings.
+    fn start_source(&mut self) {
+        let Some(src) = self.state.found.iter().find(|d| d.can_start) else {
+            self.message = Some("No stopped source needs starting".into());
             return;
         };
-        let Some(chip) = acc.instances.iter().find(|c| c.can_start) else {
-            self.message = Some("Nothing to start for this account".into());
-            return;
-        };
-        self.start(chip.id.clone(), chip.label.clone());
+        let label = format!("{} {}", src.provider.name(), src.label);
+        self.start(src.id.clone(), label);
     }
 
     fn start(&mut self, id: String, label: String) {
@@ -210,7 +208,7 @@ impl App {
             KeyCode::Char('3') => self.tab = Tab::Settings,
             KeyCode::Char('?') => self.help = true,
             KeyCode::Char('r') => self.refresh(),
-            KeyCode::Char('s') => self.start_selected(),
+            KeyCode::Char('s') if self.tab == Tab::Settings => self.start_source(),
             KeyCode::Char('o') => self.open_global_rules(),
             KeyCode::Char('c') => self.set_mode(self.mode.next()),
             KeyCode::Down | KeyCode::Char('j') => {
@@ -277,17 +275,6 @@ impl App {
             Some(Hit::Tab(t)) => {
                 self.tab = t;
                 self.scroll = 0;
-            }
-            Some(Hit::Start(id)) => {
-                let label = self
-                    .state
-                    .accounts
-                    .iter()
-                    .flat_map(|a| &a.instances)
-                    .find(|c| c.id == id)
-                    .map(|c| c.label.clone())
-                    .unwrap_or_default();
-                self.start(id, label);
             }
             Some(Hit::Card(i)) => self.selected = i,
             None => {}

@@ -257,8 +257,12 @@ private struct NotchOpenView: View {
         switch candidate {
         case .home: NotchHomeTab(model: model)
         case .music: NotchMusicTab(media: model.media, isActive: isActive)
-        case .usage: NotchUsageTab(usage: model.usage, plan: model.usagePlan)
+        case .usage:
+            NotchUsageTab(usage: model.usage, plan: model.usagePlan) {
+                withAnimation(Motion.notchTab) { model.send(.tabSelected(.settings)) }
+            }
         case .tray: NotchTrayTab(tray: model.tray, isActive: isActive)
+        case .settings: NotchSettingsTab(usage: model.usage)
         }
     }
 

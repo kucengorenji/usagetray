@@ -140,8 +140,8 @@ fn print_once(s: &StateDto) {
             if let Some(n) = &a.note {
                 println!("    note: {n}");
             }
-            if let Some(h) = &a.hint {
-                println!("    {h}");
+            if a.no_source {
+                println!("    no active source on this machine");
             }
         }
     }

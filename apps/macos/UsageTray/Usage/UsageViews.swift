@@ -8,6 +8,8 @@ import SwiftUI
 struct NotchUsageTab: View {
     let usage: UsageModel
     let plan: UsageLayout.Plan
+    /// Opens the Settings tab, where the sources are.
+    let showSources: () -> Void
 
     var body: some View {
         // Relative times ("in 2h", "5 min ago") move on while the tab is
@@ -30,7 +32,7 @@ struct NotchUsageTab: View {
                         ForEach(Array(plan.columns.enumerated()), id: \.offset) { _, column in
                             VStack(spacing: UsageLayout.gap) {
                                 ForEach(column.filter(accounts.indices.contains), id: \.self) { index in
-                                    UsageAccountCard(usage: usage, account: accounts[index], names: names, now: context.date)
+                                    UsageAccountCard(usage: usage, account: accounts[index], names: names, now: context.date, showSources: showSources)
                                 }
                             }
                             .frame(width: UsageLayout.cardWidth)
@@ -45,7 +47,14 @@ struct NotchUsageTab: View {
 
 extension UsageLayout.Card {
     init(_ account: Account) {
-        self.init(windows: account.windows.count, extras: account.extras.count, hasNote: (account.hint ?? account.note) != nil)
+        self.init(windows: account.windows.count, extras: account.extras.count, hasNote: account.hasFooter)
+    }
+}
+
+extension Account {
+    /// The line under the limits: "No active source", or core's note.
+    var hasFooter: Bool {
+        noSource || note != nil
     }
 }
 
@@ -109,44 +118,16 @@ private struct UsageMessage: View {
     }
 }
 
-/// The green pill that starts a stopped instance, as the reference's Join.
-private struct UsageStartButton: View {
-    let usage: UsageModel
-    let instance: Instance
-
-    var body: some View {
-        let busy = usage.starting.contains(instance.id)
-        Button {
-            usage.startInstance(instance)
-        } label: {
-            Group {
-                if busy {
-                    ProgressView().controlSize(.mini)
-                } else {
-                    Text("Start")
-                }
-            }
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 10)
-            .frame(height: 20)
-            .background(Capsule().fill(Color(nsColor: .systemGreen)))
-        }
-        .buttonStyle(.plain)
-        .fixedSize()
-        .disabled(busy)
-        .help(Text("Start \(instance.label)"))
-    }
-}
-
 /// One account, all of it: a stripe in the provider's colour, its name,
-/// a Start button for a stopped instance, every limit with its bar, what is
-/// left, when it resets and how the pace looks, and core's extras.
+/// how old its reading is, every limit with its bar, what is left, when it
+/// resets and how the pace looks, and core's extras. Starting a source lives
+/// in the Settings tab; a card with none left only links there.
 private struct UsageAccountCard: View {
     let usage: UsageModel
     let account: Account
     let names: AccountNames
     let now: Date
+    let showSources: () -> Void
 
     var body: some View {
         let hasRules = !account.rules.isEmpty
@@ -159,11 +140,11 @@ private struct UsageAccountCard: View {
                     .font(.system(size: 10))
                     .foregroundStyle(.white.opacity(0.45))
                     .frame(height: UsageLayout.emptyRow)
-                    .padding(.trailing, account.extras.isEmpty && (account.hint ?? account.note) == nil ? trailingClearance : 0)
+                    .padding(.trailing, account.extras.isEmpty && !account.hasFooter ? trailingClearance : 0)
             } else {
                 VStack(alignment: .leading, spacing: UsageLayout.windowSpacing) {
                     ForEach(Array(account.windows.enumerated()), id: \.offset) { idx, window in
-                        let isBottomRow = idx == account.windows.count - 1 && account.extras.isEmpty && (account.hint ?? account.note) == nil
+                        let isBottomRow = idx == account.windows.count - 1 && account.extras.isEmpty && !account.hasFooter
                         UsageLimitRow(window: window, now: now, bottomTrailingInset: isBottomRow ? trailingClearance : 0)
                             .frame(height: UsageLayout.windowRow)
                     }
@@ -172,7 +153,7 @@ private struct UsageAccountCard: View {
             if !account.extras.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(account.extras.enumerated()), id: \.offset) { idx, extra in
-                        let isBottomExtra = idx == account.extras.count - 1 && (account.hint ?? account.note) == nil
+                        let isBottomExtra = idx == account.extras.count - 1 && !account.hasFooter
                         Text(verbatim: "\(extra.label): \(extra.detail)")
                             .font(.system(size: 10))
                             .foregroundStyle(.white.opacity(0.6))
@@ -183,11 +164,8 @@ private struct UsageAccountCard: View {
                 }
                 .padding(.top, UsageLayout.windowSpacing - UsageLayout.headerSpacing)
             }
-            if let note = account.hint ?? account.note {
-                Text(verbatim: note)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.white.opacity(0.5))
-                    .lineLimit(2)
+            if account.hasFooter {
+                footer
                     .padding(.trailing, trailingClearance)
                     .frame(height: UsageLayout.note, alignment: .topLeading)
                     .padding(.top, UsageLayout.windowSpacing - UsageLayout.headerSpacing)
@@ -243,15 +221,32 @@ private struct UsageAccountCard: View {
             if account.syncing {
                 ProgressView().controlSize(.mini)
             }
-            if let stopped = account.instances.first(where: { $0.canStart && !$0.running }) {
-                UsageStartButton(usage: usage, instance: stopped)
-            } else if account.freshness != .fresh {
+            if account.freshness != .fresh {
                 Text("Read \(UsageTime.relative.localizedString(for: account.observedAt, relativeTo: now))")
                     .font(.system(size: 10))
                     .foregroundStyle(.white.opacity(0.45))
             }
         }
         .lineLimit(1)
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+        if account.noSource {
+            Button(action: showSources) {
+                Text("No active source on this Mac · Settings")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color(nsColor: .systemOrange))
+                    .lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            .help(Text("Show the sources in Settings"))
+        } else if let note = account.note {
+            Text(verbatim: note)
+                .font(.system(size: 10))
+                .foregroundStyle(.white.opacity(0.5))
+                .lineLimit(2)
+        }
     }
 }
 

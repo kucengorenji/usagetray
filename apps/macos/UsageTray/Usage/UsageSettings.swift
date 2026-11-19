@@ -78,19 +78,37 @@ private struct UsageSettingsForm: View {
                 Text("Costs are estimates at API prices, not what your plan bills. Leave the rate empty to use today's rate.").settingsFooter()
             }
 
-            Section {
-                if let found = usage.state?.found, !found.isEmpty {
-                    ForEach(Array(found.enumerated()), id: \.offset) { _, source in
-                        UsageSourceRow(source: source)
-                    }
-                } else {
+            let groups = usage.sourceGroups
+            if groups.isEmpty {
+                Section {
                     Text("No signed-in apps or CLIs found yet.")
                         .foregroundStyle(.secondary)
+                } header: {
+                    Text("Sources on This Mac")
+                } footer: {
+                    UsageSourcesFooter()
                 }
-            } header: {
-                Text("Sources on This Mac")
-            } footer: {
-                Text("Usage is read through the apps and CLIs you're already signed in to. Login tokens are never read, and no prompt is ever sent.").settingsFooter()
+            }
+            // One section per account, named the way the Usage tab names it.
+            ForEach(groups) { group in
+                Section {
+                    ForEach(Array(group.sources.enumerated()), id: \.offset) { _, source in
+                        UsageSourceRow(usage: usage, source: source)
+                    }
+                } header: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if group.id == groups.first?.id {
+                            Text("Sources on This Mac")
+                        }
+                        Text(verbatim: [group.title, group.subtitle].compactMap(\.self).joined(separator: " · "))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                } footer: {
+                    if group.id == groups.last?.id {
+                        UsageSourcesFooter()
+                    }
+                }
             }
 
             if let dataDir = usage.state?.dataDir {
@@ -125,14 +143,24 @@ private struct UsageSettingsForm: View {
     }
 }
 
+private struct UsageSourcesFooter: View {
+    var body: some View {
+        Text("Usage is read through the apps and CLIs you're already signed in to. Login tokens are never read, and no prompt is ever sent.").settingsFooter()
+    }
+}
+
+/// One source: green dot while active, grey while not, and Start only on a
+/// stopped source whose account has nothing else running.
 private struct UsageSourceRow: View {
+    let usage: UsageModel
     let source: FoundSource
 
     var body: some View {
         HStack(spacing: 8) {
             ProviderLogo(provider: source.provider, size: 18)
             VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: source.label)
+                Text(verbatim: source.title)
+                    .foregroundStyle(source.hidden ? .secondary : .primary)
                 Text(verbatim: source.problem ?? source.path)
                     .font(.caption)
                     .foregroundStyle(source.problem == nil ? Color.secondary : Color.orange)
@@ -140,9 +168,10 @@ private struct UsageSourceRow: View {
                     .truncationMode(.middle)
             }
             Spacer()
-            Text(source.running ? "Running" : "Not running")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            if source.canStart {
+                UsageSourceStartButton(usage: usage, source: source)
+            }
+            UsageSourceDot(running: source.running)
         }
     }
 }

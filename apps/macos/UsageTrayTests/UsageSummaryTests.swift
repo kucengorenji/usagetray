@@ -247,7 +247,7 @@ final class UsageSummaryTests: XCTestCase {
     }
 
     private func cli(_ id: String) -> Instance {
-        Instance(id: id, label: "CLI", kind: .cli, known: true, running: true, canStart: false, problem: nil)
+        Instance(id: id, label: "CLI", kind: .cli, known: true, running: true, problem: nil)
     }
 
     private func window(_ label: String, kind: WindowKind = .fiveHour, left: Double) -> LimitWindow {
@@ -285,7 +285,7 @@ final class UsageSummaryTests: XCTestCase {
             extras: [],
             resets: [],
             note: nil,
-            hint: nil,
+            noSource: false,
             syncing: false,
             leftPercent: windows.map(\.leftPercent).min(),
             rules: []

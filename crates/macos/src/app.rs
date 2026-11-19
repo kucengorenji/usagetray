@@ -64,7 +64,6 @@ pub struct Ivars {
     window: OnceCell<Retained<NSWindow>>,
     tab_docs: OnceCell<[Retained<FlippedView>; 3]>,
     tabs: OnceCell<Retained<NSTabView>>,
-    start_ids: RefCell<Vec<String>>,
     range: Cell<usize>,
     group: Cell<usize>,
     popover_dirty: Cell<bool>,
@@ -159,8 +158,9 @@ define_class!(
 
         #[unsafe(method(start:))]
         fn start(&self, sender: &NSButton) {
+            // The tag is the source's index in `found`, as shown in Settings.
             let idx = sender.tag() as usize;
-            let Some(id) = self.ivars().start_ids.borrow().get(idx).cloned() else {
+            let Some(id) = self.ivars().state.borrow().found.get(idx).map(|d| d.id.clone()) else {
                 return;
             };
             let core = self.ivars().core.clone();
@@ -518,7 +518,10 @@ impl Controller {
                 body.addArrangedSubview(&x);
             }
         }
-        for (text, tone) in [(&a.note, Tone::Yellow), (&a.hint, Tone::Yellow)] {
+        let no_source = a
+            .no_source
+            .then(|| "No active source on this machine — see Settings".to_string());
+        for (text, tone) in [(&a.note, Tone::Yellow), (&no_source, Tone::Yellow)] {
             if let Some(t) = text {
                 let x = label(mtm, t, 10.5, false, tone);
                 x.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByWordWrapping);
@@ -530,7 +533,7 @@ impl Controller {
         Panel::wrap(mtm, &body, width, PAD)
     }
 
-    /// Instance chips, wrapped so a Start button is never clipped to "St…".
+    /// Instance chips, wrapped to the card width.
     fn instance_chips(&self, a: &AccountDto, inner: f64) -> Retained<NSStackView> {
         let mtm = self.mtm();
         let rows = stack(mtm, true, 4.0);
@@ -545,25 +548,8 @@ impl Controller {
             let chip = stack(mtm, false, 3.0);
             chip.addArrangedSubview(&label(mtm, dot, 9.0, false, tone));
             chip.addArrangedSubview(&label(mtm, &c.label, 11.0, false, Tone::Secondary));
-            let mut extra = 0.0;
-            let start = if c.can_start {
-                let mut ids = self.ivars().start_ids.borrow_mut();
-                ids.push(c.id.clone());
-                let b = button(
-                    mtm,
-                    "Start",
-                    self.target(),
-                    sel!(start:),
-                    (ids.len() - 1) as isize,
-                );
-                b.setControlSize(objc2_app_kit::NSControlSize::Mini);
-                extra = 58.0;
-                Some(b)
-            } else {
-                None
-            };
             // 11pt label, plus the dot. Wrap before the row runs past the card.
-            let need = 18.0 + c.label.chars().count() as f64 * 6.6 + extra;
+            let need = 18.0 + c.label.chars().count() as f64 * 6.6;
             if used > 0.0 && used + 8.0 + need > inner {
                 rows.addArrangedSubview(&row);
                 row = flow_row(mtm, 8.0);
@@ -571,9 +557,6 @@ impl Controller {
             }
             used += if used > 0.0 { 8.0 } else { 0.0 } + need;
             row.addArrangedSubview(&chip);
-            if let Some(b) = start {
-                row.addArrangedSubview(&b);
-            }
         }
         rows.addArrangedSubview(&row);
         rows
@@ -582,7 +565,6 @@ impl Controller {
     /// Provider sections, each a heading plus a grid of account cards.
     fn limits_sections(&self, full: bool, width: f64, cols: usize) -> Retained<NSStackView> {
         let mtm = self.mtm();
-        self.ivars().start_ids.borrow_mut().clear();
         let s = self.ivars().state.borrow().clone();
         let root = stack(mtm, true, 14.0);
         if s.demo {
@@ -1138,7 +1120,7 @@ impl Controller {
         };
 
         let found = stack(mtm, true, 6.0);
-        for d in &s.found {
+        for (i, d) in s.found.iter().enumerate() {
             let row = stack(mtm, false, 10.0);
             row.addArrangedSubview(&provider_mark(
                 mtm,
@@ -1151,7 +1133,11 @@ impl Controller {
                 &format!("{} · {}", d.provider.name(), d.label),
                 12.0,
                 false,
-                Tone::Primary,
+                if d.hidden {
+                    Tone::Secondary
+                } else {
+                    Tone::Primary
+                },
             );
             fixed_width(&name, 220.0);
             row.addArrangedSubview(&name);
@@ -1169,8 +1155,13 @@ impl Controller {
             fixed_width(&st, 36.0);
             row.addArrangedSubview(&st);
             let path = label(mtm, &d.path, 11.0, false, Tone::Secondary);
-            fixed_width(&path, width - 340.0);
+            fixed_width(&path, width - 340.0 - if d.can_start { 64.0 } else { 0.0 });
             row.addArrangedSubview(&path);
+            if d.can_start {
+                let b = button(mtm, "Start", self.target(), sel!(start:), i as isize);
+                b.setControlSize(objc2_app_kit::NSControlSize::Mini);
+                row.addArrangedSubview(&b);
+            }
             found.addArrangedSubview(&row);
             if let Some(p) = &d.problem {
                 found.addArrangedSubview(&indent(
@@ -1520,7 +1511,6 @@ pub fn main() {
             window: OnceCell::new(),
             tab_docs: OnceCell::new(),
             tabs: OnceCell::new(),
-            start_ids: RefCell::new(Vec::new()),
             range: Cell::new(1),
             group: Cell::new(1),
             popover_dirty: Cell::new(true),

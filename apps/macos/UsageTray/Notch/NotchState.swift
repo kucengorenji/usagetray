@@ -18,6 +18,7 @@ nonisolated enum NotchTab: String, CaseIterable, Sendable {
     case music
     case usage
     case tray
+    case settings
 }
 
 /// What the user chose in Settings → Notch.

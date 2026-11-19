@@ -64,7 +64,8 @@ These describe the current source; an older installed binary may differ.
 - [x] Token totals, estimated cost and daily charts.
 - [x] Reports grouped by provider, model, agent or device, from 24 hours through all history.
 - [x] Repository-owned cross-device token history through committed per-device JSON files.
-- [x] Start stopped instances from their account cards.
+- [x] Usage needs no app open: CLI sources are probed directly; cards show no Start button.
+- [x] Settings lists every source with an active dot, and offers Start only for a stopped source whose account has nothing else running.
 - [x] Global rules (`AGENTS.md`) quick-open and per-agent symlink / Markdown pointer status checks across profiles.
 
 <details>
@@ -138,8 +139,8 @@ usagetray --demo                  # labelled demo data, touches nothing
 
 The exit code is non-zero when no account could be read.
 
-Keys: `Tab` / `1-3` switch tabs, `↑↓` / `jk` select, `r` refresh, `s` start the selected account's stopped instance, `o` open global rules (`AGENTS.md`), `c` cost mode, `t` / `g` change the usage range and grouping, `?` help, `q` quit.
-You can also click tabs, cards and **[Start]** with the mouse.
+Keys: `Tab` / `1-3` switch tabs, `↑↓` / `jk` select, `r` refresh, `s` (Settings tab) start a stopped source, `o` open global rules (`AGENTS.md`), `c` cost mode, `t` / `g` change the usage range and grouping, `?` help, `q` quit.
+You can also click tabs and cards with the mouse.
 Colors use the 16 ANSI colors of your terminal theme, and `NO_COLOR` turns them off.
 
 ### The macOS notch
@@ -215,7 +216,9 @@ The pill on the right shows the time until reset.
 
 The same account seen in several places (CLI, desktop, WSL) becomes one card, keyed by organization id (Claude) or account id (Codex).
 Each card lists its instances as chips, for example `CLI ● up` or `Desktop ○ off`.
-A stopped instance gets a **Start** button.
+Cards have no Start button: CLI sources are read without opening anything.
+A card whose account has no source left on this machine shows **No active source**, linking to Settings.
+Settings lists the sources with a green (active) or grey dot; **Start** appears only on a stopped source (Claude Desktop, a WSL distro) whose account has no other running source.
 
 ### Account profiles
 

@@ -2062,7 +2062,7 @@ fn account_rules_tooltip(
     lines.join("\n")
 }
 
-/// One account, all of it: its name, a Start button for a stopped instance, every limit
+/// One account, all of it: its name, how old its reading is, every limit
 /// with its bar, what is left, when it resets and how the pace looks, and core's extras.
 /// Draws inside `r` and returns the height it needs.
 fn usage_card(
@@ -2108,23 +2108,7 @@ fn usage_card(
         });
         right = r.x - 5.0;
     }
-    let stopped = a.instances.iter().find(|i| i.can_start && !i.running);
-    if let Some(i) = stopped {
-        let label = "Start";
-        let bw = c.measure(label, Font::semibold(11.0)).0 + 20.0;
-        right -= bw;
-        pill_button(
-            c,
-            v,
-            hits,
-            right,
-            hy,
-            label,
-            Action::Start(i.id.clone()),
-            true,
-        );
-        right -= 8.0;
-    } else if a.freshness != Freshness::Fresh {
+    if a.freshness != Freshness::Fresh {
         let (t, col) = match a.freshness {
             Freshness::Aging => (
                 format!("Read {}", format::ago(a.observed_at, v.now)),
@@ -2204,17 +2188,22 @@ fn usage_card(
             y += 17.0;
         }
     }
-    for t in [&a.hint, &a.note].into_iter().flatten().take(1) {
+    // Starting a source lives in Settings; the card only links there.
+    let line = if a.no_source {
+        Some(("No active source on this PC · Settings", true))
+    } else {
+        a.note.as_deref().map(|n| (n, false))
+    };
+    if let Some((t, link)) = line {
         y += 6.0;
-        c.text(
-            t,
-            Font::text(11.5),
-            x,
-            y + 8.0,
-            (inner - if a.rules.is_empty() { 0.0 } else { 26.0 }).max(40.0),
-            ORANGE,
-            Align::Left,
-        );
+        let w = (inner - if a.rules.is_empty() { 0.0 } else { 26.0 }).max(40.0);
+        let tw = c.text(t, Font::text(11.5), x, y + 8.0, w, ORANGE, Align::Left);
+        if link {
+            hits.push(Hit {
+                r: Rect::new(x, y, tw, 17.0),
+                action: Action::Page(Page::Settings),
+            });
+        }
         y += 17.0;
     }
     let needed = y + CARD_PAD - r.y;
@@ -2865,14 +2854,35 @@ fn settings(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
         logo(c, v, f.provider, r.x + 22.0, r.cy(), 16.0);
         let dot = if f.running { GREEN } else { Color::white(0.25) };
         c.circle(r.right() - 20.0, r.y + 11.0, 3.5, dot);
-        let title = format!("{} {}", f.provider.name(), f.label);
+        // Only a stopped source whose account has nothing else running offers Start.
+        let start_w = if f.can_start {
+            let bw = c.measure("Start", Font::semibold(11.0)).0 + 20.0;
+            pill_button(
+                c,
+                v,
+                hits,
+                r.right() - 32.0 - bw,
+                r.cy(),
+                "Start",
+                Action::Start(f.id.clone()),
+                true,
+            );
+            bw + 8.0
+        } else {
+            0.0
+        };
+        let title = if f.hidden {
+            format!("{} {} · hidden", f.provider.name(), f.label)
+        } else {
+            format!("{} {}", f.provider.name(), f.label)
+        };
         c.text(
             &title,
             Font::text(12.5),
             r.x + 38.0,
             r.y + 11.0,
-            r.w - 70.0,
-            TEXT,
+            r.w - 70.0 - start_w,
+            if f.hidden { TEXT3 } else { TEXT },
             Align::Left,
         );
         let detail = f.problem.clone().unwrap_or_else(|| f.path.clone());
@@ -2882,7 +2892,7 @@ fn settings(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
             Font::text(11.0),
             r.x + 38.0,
             r.y + 25.0,
-            r.w - 52.0,
+            r.w - 52.0 - start_w,
             dcol,
             Align::Left,
         );
@@ -2978,7 +2988,7 @@ mod tests {
             windows,
             extras: Vec::new(),
             note: None,
-            hint: None,
+            no_source: false,
             syncing: false,
             left_percent: None,
             rules: Vec::new(),

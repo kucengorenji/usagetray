@@ -3,8 +3,8 @@ import SwiftUI
 /// The tabs, in the open notch's top band: a row of icons that never
 /// changes width, so switching tabs moves nothing but the highlight. Either
 /// side of the notch, on every display, hugging it the way a MacBook's
-/// camera has them: the tabs on the left, Settings and the current tab's
-/// name on the right. The simulated notch on an external display gets the
+/// camera has them: the tabs on the left, Settings last among them, and the
+/// current tab's name on the right. The simulated notch on an external display gets the
 /// same layout, so the controls don't wander to the corners there.
 struct NotchTabBar: View {
     let model: NotchModel
@@ -19,10 +19,10 @@ struct NotchTabBar: View {
             .frame(maxWidth: .infinity)
             Color.clear.frame(width: model.notchSize.width + 2 * Self.cameraMargin)
             HStack(spacing: 6) {
-                settings
                 title
                 Spacer(minLength: 0)
             }
+            .padding(.leading, 6)
             .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, 6)
@@ -74,12 +74,6 @@ struct NotchTabBar: View {
             .transition(.opacity)
             .accessibilityAddTraits(.isHeader)
     }
-
-    private var settings: some View {
-        NotchIconButton(systemName: "gearshape.fill", help: "Settings") {
-            AppDelegate.shared?.openSettings()
-        }
-    }
 }
 
 /// One tab: its icon, the same width whether it is the current one or not.
@@ -120,6 +114,7 @@ extension NotchTab {
         case .music: "Music"
         case .usage: "Usage"
         case .tray: "Tray"
+        case .settings: "Settings"
         }
     }
 
@@ -129,6 +124,7 @@ extension NotchTab {
         case .music: "play.fill"
         case .usage: "gauge.with.dots.needle.67percent"
         case .tray: "tray.full.fill"
+        case .settings: "gearshape.fill"
         }
     }
 }

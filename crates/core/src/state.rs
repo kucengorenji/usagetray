@@ -142,7 +142,6 @@ pub struct InstanceChip {
     /// False until the first inventory after startup; `running` is meaningless then.
     pub known: bool,
     pub running: bool,
-    pub can_start: bool,
     pub problem: Option<String>,
 }
 
@@ -159,7 +158,10 @@ pub struct AccountDto {
     pub windows: Vec<WindowDto>,
     pub extras: Vec<Extra>,
     pub note: Option<String>,
-    pub hint: Option<String>,
+    /// None of this account's sources is on this machine any more (a removed profile, a
+    /// stopped WSL distro). A source whose app is merely closed still counts.
+    #[serde(default)]
+    pub no_source: bool,
     /// A probe for one of this account's instances is running right now.
     pub syncing: bool,
     /// Lowest percent left over the 5-hour and weekly windows (or all windows).
@@ -187,11 +189,20 @@ pub struct LowestDto {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FoundDto {
+    /// The instance id, for `Core::start_instance`.
+    #[serde(default)]
+    pub id: String,
     pub provider: Provider,
     pub label: String,
     pub kind: InstanceKind,
     pub path: String,
     pub running: bool,
+    /// Stopped, launchable, and no other source of its account is running.
+    #[serde(default)]
+    pub can_start: bool,
+    /// Every account read from it is hidden in the account list.
+    #[serde(default)]
+    pub hidden: bool,
     pub problem: Option<String>,
 }
 
@@ -426,6 +437,8 @@ pub fn build_with(
 ) -> StateDto {
     let latest = store.latest().unwrap_or_default();
     let mut groups: BTreeMap<String, Vec<&Reading>> = BTreeMap::new();
+    // Instance id → whether any reading from it is shown (false: only hidden accounts).
+    let mut shown: BTreeMap<&str, bool> = BTreeMap::new();
     for r in latest
         .iter()
         .filter(|r| r.identity.provider != Provider::Cursor)
@@ -434,7 +447,9 @@ pub fn build_with(
             .account_profiles
             .iter()
             .find(|p| p.matches(r.identity.provider, &r.identity.key));
-        if profile.is_some_and(|p| p.hidden) {
+        let hidden = profile.is_some_and(|p| p.hidden);
+        *shown.entry(r.instance_id.as_str()).or_default() |= !hidden;
+        if hidden {
             continue;
         }
         let key = profile
@@ -482,10 +497,12 @@ pub fn build_with(
             .map(|w| window_dto(w, &snaps, now))
             .collect();
         let mut instances: Vec<InstanceChip> = Vec::new();
+        let mut present = false;
         for r in &rs {
             if instances.iter().any(|c| c.id == r.instance_id) {
                 continue;
             }
+            present |= inv.find(&r.instance_id).is_some();
             let chip = match inv.find(&r.instance_id) {
                 Some(i) => InstanceChip {
                     id: i.id.clone(),
@@ -493,7 +510,6 @@ pub fn build_with(
                     kind: i.kind,
                     known: true,
                     running: i.running,
-                    can_start: !i.running && i.launcher.is_some(),
                     problem: i.problem.clone(),
                 },
                 // Seen before but not found now: a stopped WSL distro, a removed profile.
@@ -509,7 +525,6 @@ pub fn build_with(
                     },
                     known: inv_loaded,
                     running: false,
-                    can_start: inv_loaded && r.instance_id.contains("-wsl:"),
                     problem: None,
                 },
             };
@@ -519,14 +534,6 @@ pub fn build_with(
         // Stable: 5-hour stays above weekly, and a provider's own order is kept.
         windows.sort_by_key(|a| a.kind.order());
         let freshness = Freshness::of(best.observed_at, now);
-        let hint =
-            (inv_loaded && freshness != Freshness::Fresh && !instances.iter().any(|c| c.running))
-                .then(|| {
-                    instances
-                        .first()
-                        .map(|c| format!("Start {} to refresh", c.label))
-                })
-                .flatten();
         let instance_ids: Vec<String> = instances.iter().map(|c| c.id.clone()).collect();
         let rules = crate::rules::rules_for_account(&instance_ids, &inv.rules);
         accounts.push(AccountDto {
@@ -553,7 +560,7 @@ pub fn build_with(
             windows,
             extras: best.extras.clone(),
             note: best.note.clone(),
-            hint,
+            no_source: inv_loaded && !present,
             syncing: false,
             rules,
         });
@@ -620,19 +627,54 @@ pub fn build_with(
             window: w.label.clone(),
         });
 
-    let found = inv
+    // Starting an instance only helps when its account has no other running source.
+    let others_running = |id: &str| {
+        accounts.iter().any(|a| {
+            a.instances.iter().any(|c| c.id == id)
+                && a.instances.iter().any(|c| c.id != id && c.running)
+        })
+    };
+    let mut found: Vec<FoundDto> = inv
         .instances
         .iter()
         .filter(|i| i.provider != Provider::Cursor)
         .map(|i| FoundDto {
+            id: i.id.clone(),
             provider: i.provider,
             label: i.label.clone(),
             kind: i.kind,
             path: i.home.display().to_string(),
             running: i.running,
+            can_start: !i.running && i.launcher.is_some() && !others_running(&i.id),
+            hidden: shown.get(i.id.as_str()) == Some(&false),
             problem: i.problem.clone(),
         })
         .collect();
+    // A WSL distro that is not running is missing from the inventory, but can still be started.
+    if inv_loaded {
+        for a in &accounts {
+            for c in &a.instances {
+                if c.kind != InstanceKind::Wsl
+                    || inv.find(&c.id).is_some()
+                    || found.iter().any(|f| f.id == c.id)
+                {
+                    continue;
+                }
+                found.push(FoundDto {
+                    id: c.id.clone(),
+                    provider: a.provider,
+                    label: c.label.clone(),
+                    kind: c.kind,
+                    path: String::new(),
+                    running: false,
+                    // Only Windows can boot a distro (`Core::start_instance`).
+                    can_start: cfg!(windows) && !others_running(&c.id),
+                    hidden: false,
+                    problem: Some("Distro is not running".into()),
+                });
+            }
+        }
+    }
 
     StateDto {
         generated_at: now,
@@ -983,8 +1025,8 @@ mod tests {
             (30.0, "Weekly", "a")
         );
         assert_eq!(s.providers[0].best_left, Some(30.0));
-        // nothing running in an empty inventory → hint only when not fresh
-        assert!(a.hint.is_none());
+        // An empty inventory still counts as loaded, so no instance is present.
+        assert!(a.no_source);
     }
 
     fn reading(
@@ -1227,5 +1269,73 @@ mod tests {
             Some("me@company.com · Team")
         );
         assert_eq!(s.lowest.unwrap().account, "work");
+    }
+
+    fn instance(id: &str, kind: InstanceKind, running: bool, launchable: bool) -> crate::model::Instance {
+        crate::model::Instance {
+            id: id.into(),
+            provider: Provider::Claude,
+            kind,
+            label: id.into(),
+            home: std::path::PathBuf::from("/h"),
+            bin: None,
+            launcher: launchable.then(|| crate::model::Launcher::MacApp {
+                app: "Claude".into(),
+            }),
+            running,
+            problem: None,
+            wsl: None,
+        }
+    }
+
+    fn read_from(key: &str, instance_id: &str) -> Reading {
+        Reading {
+            instance_id: instance_id.into(),
+            ..reading(key, Provider::Claude, "ada@x.test", None, 10.0)
+        }
+    }
+
+    #[test]
+    fn a_closed_desktop_still_counts_as_a_source() {
+        let store = Store::memory().unwrap();
+        store.put_reading(&read_from("claude:a", "claude-desktop:/d")).unwrap();
+        let inv = Inventory {
+            instances: vec![instance("claude-desktop:/d", InstanceKind::Desktop, false, true)],
+            ..Inventory::default()
+        };
+        let s = build(&store, &inv, &Settings::default(), Utc::now());
+        assert!(!s.accounts[0].no_source);
+        assert!(s.found[0].can_start);
+        assert!(!s.found[0].hidden);
+    }
+
+    #[test]
+    fn start_is_offered_only_when_no_other_source_of_the_account_runs() {
+        let store = Store::memory().unwrap();
+        store.put_reading(&read_from("claude:a", "claude-desktop:/d")).unwrap();
+        store.put_reading(&read_from("claude:a", "claude-cli:/h/.claude")).unwrap();
+        let inv = Inventory {
+            instances: vec![
+                instance("claude-desktop:/d", InstanceKind::Desktop, false, true),
+                instance("claude-cli:/h/.claude", InstanceKind::Cli, true, false),
+            ],
+            ..Inventory::default()
+        };
+        let s = build(&store, &inv, &Settings::default(), Utc::now());
+        let desktop = s.found.iter().find(|f| f.id == "claude-desktop:/d").unwrap();
+        assert!(!desktop.can_start);
+    }
+
+    #[test]
+    fn a_stopped_wsl_distro_is_listed_as_a_startable_source() {
+        let store = Store::memory().unwrap();
+        let id = "claude-wsl:Ubuntu:/home/u/.claude";
+        store.put_reading(&read_from("claude:a", id)).unwrap();
+        let s = build(&store, &Inventory::default(), &Settings::default(), Utc::now());
+        assert!(s.accounts[0].no_source);
+        let f = s.found.iter().find(|f| f.id == id).unwrap();
+        assert!(!f.running);
+        assert_eq!(f.can_start, cfg!(windows));
+        assert_eq!(f.label, "WSL Ubuntu");
     }
 }

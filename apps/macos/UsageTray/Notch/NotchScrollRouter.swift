@@ -132,7 +132,7 @@ final class NotchScrollRouter {
     private var contentScrollsSideways: Bool {
         switch model.state.tab {
         case .tray: !model.tray.store.items.isEmpty
-        case .home, .music, .usage: false
+        case .home, .music, .usage, .settings: false
         }
     }
 

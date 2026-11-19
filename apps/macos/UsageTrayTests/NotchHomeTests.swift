@@ -57,7 +57,7 @@ final class NotchHomeTests: XCTestCase {
         ]
         let window = LimitWindow(label: "5-hour", kind: .fiveHour, usedPercent: 24, leftPercent: 76, resetsAt: nil, resetSinceCheck: false, elapsedPercent: nil, pace: nil, history: [])
         let account = Account(key: "test", provider: .codex, title: "Preview account", subtitle: nil, freshness: .fresh, observedAt: now,
-                              live: true, instances: [], windows: [window], extras: [], resets: resets, note: nil, hint: nil, syncing: false, leftPercent: 76, rules: [])
+                              live: true, instances: [], windows: [window], extras: [], resets: resets, note: nil, noSource: false, syncing: false, leftPercent: 76, rules: [])
         let gauge = try XCTUnwrap(UsageGauge.gauges(in: [account]).first)
         var exhausted = account
         exhausted.key = "empty"
@@ -154,12 +154,12 @@ final class NotchHomeTests: XCTestCase {
             key: "codex:1", provider: .codex, title: "work", subtitle: "ops@example.com · Team",
             freshness: .fresh, observedAt: now, live: true, instances: [],
             windows: [fiveHour, weekly], extras: [Extra(label: "Credits", detail: "12.50")],
-            resets: [], note: nil, hint: nil, syncing: false, leftPercent: 48, rules: [linkedRule]
+            resets: [], note: nil, noSource: false, syncing: false, leftPercent: 48, rules: [linkedRule]
         )
         let grok = Account(
             key: "grok:1", provider: .grok, title: "Grok", subtitle: "SuperGrok plan",
             freshness: .fresh, observedAt: now, live: false, instances: [],
-            windows: [weekly], extras: [], resets: [], note: nil, hint: nil,
+            windows: [weekly], extras: [], resets: [], note: nil, noSource: false,
             syncing: false, leftPercent: 48, rules: [missingRule]
         )
         return RulesPreviewData(codex: codex, grok: grok, globalRules: globalRules)
