@@ -23,6 +23,21 @@ final class UsageSourceGroupTests: XCTestCase {
         XCTAssertEqual(groups[2].sources.map(\.id), ["codex-cli:/h/.codex"])
     }
 
+    func testOneAccountSignedInFromSeveralProfilesIsSplitByProfile() {
+        let found = [
+            source("claude-cli:/h/.claude"),
+            source("claude-cli:/h/.claude-work"),
+            source("claude-desktop:/L/Claude"),
+            source("claude-desktop:/L/Claude-Blue")
+        ]
+        let ids = found.map(\.id)
+        let accounts = [account("claude:a", title: "me@x.test", instances: ids)]
+        let groups = UsageSourceGroup.groups(found: found, accounts: accounts, names: AccountNames(accounts))
+
+        XCTAssertEqual(groups.map(\.title), ["me@x.test", "me@x.test · work", "me@x.test · Blue"])
+        XCTAssertEqual(groups[0].sources.map(\.id), ["claude-cli:/h/.claude", "claude-desktop:/L/Claude"])
+    }
+
     func testASourceReadByTwoAccountsIsListedOnce() {
         let found = [source("claude-desktop:/d")]
         let accounts = [

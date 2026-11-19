@@ -328,10 +328,14 @@ nonisolated struct AccountNames: Equatable, Sendable {
     /// `claude-desktop:/…/Claude-Blue` → "Blue". Nil for an instance without
     /// a folder of its own.
     static func profile(of instance: Instance, provider: Provider) -> String? {
-        guard let slash = instance.id.firstIndex(of: "/") else { return nil }
-        let folder = String(instance.id[slash...]).split(separator: "/").last.map(String.init) ?? ""
-        let name = folder.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
-        guard !name.isEmpty else { return nil }
+        guard let name = folderName(of: instance.id) else { return nil }
+        return profileSuffix(of: instance.id, provider: provider) ?? name
+    }
+
+    /// Only a named profile's part: "work" for `…/.claude-work`, "Blue" for
+    /// `…/Claude-Blue`; nil for the provider's default folder.
+    static func profileSuffix(of instanceID: String, provider: Provider) -> String? {
+        guard let name = folderName(of: instanceID) else { return nil }
         for prefix in [provider.coreID, provider == .antigravity ? "agy" : provider.coreID] {
             guard name.lowercased().hasPrefix(prefix), name.count > prefix.count else { continue }
             let rest = name.dropFirst(prefix.count)
@@ -339,7 +343,14 @@ nonisolated struct AccountNames: Equatable, Sendable {
             let suffix = rest.trimmingCharacters(in: CharacterSet(charactersIn: "-_. "))
             if !suffix.isEmpty { return suffix }
         }
-        return name
+        return nil
+    }
+
+    private static func folderName(of instanceID: String) -> String? {
+        guard let slash = instanceID.firstIndex(of: "/") else { return nil }
+        let folder = String(instanceID[slash...]).split(separator: "/").last.map(String.init) ?? ""
+        let name = folder.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        return name.isEmpty ? nil : name
     }
 
     /// No profile tells them apart: the workspace core names, or the key.

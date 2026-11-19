@@ -24,9 +24,11 @@ enum NotchSettingsLayout {
     }
 }
 
-/// The sources one account reads from, under that account's name as its
-/// Usage card shows it. Sources no shown account reads from (nothing read
-/// yet, or only hidden profiles) come last, together.
+/// The sources of one profile of one account, under the account's name as
+/// its Usage card shows it, plus the profile's when the account is signed in
+/// from more than one (`~/.claude` and Claude Desktop are its default,
+/// `~/.claude-work` is "work"). Sources no shown account reads from (nothing
+/// read yet, or only hidden profiles) come last, together.
 struct UsageSourceGroup: Equatable, Identifiable {
     let id: String
     let provider: Provider?
@@ -42,13 +44,30 @@ struct UsageSourceGroup: Equatable, Identifiable {
             let members = found.indices.filter { !taken.contains($0) && ids.contains(found[$0].id) }
             guard !members.isEmpty else { continue }
             taken.formUnion(members)
-            groups.append(UsageSourceGroup(
-                id: account.key,
-                provider: account.provider,
-                title: names.title(account),
-                subtitle: names.subtitle(account),
-                sources: members.map { found[$0] }
-            ))
+            // Default profile first, then named ones in the order found.
+            var profiles: [String?] = []
+            var byProfile: [String: [FoundSource]] = [:]
+            for index in members {
+                let profile = AccountNames.profileSuffix(of: found[index].id, provider: account.provider)
+                let key = profile?.lowercased() ?? ""
+                if byProfile[key] == nil {
+                    profiles.append(profile)
+                }
+                byProfile[key, default: []].append(found[index])
+            }
+            profiles = profiles.filter { $0 == nil } + profiles.filter { $0 != nil }
+            let title = names.title(account)
+            for profile in profiles {
+                let key = profile?.lowercased() ?? ""
+                let named = profiles.count > 1 ? profile.map { "\(title) · \($0)" } : nil
+                groups.append(UsageSourceGroup(
+                    id: "\(account.key)|\(key)",
+                    provider: account.provider,
+                    title: named ?? title,
+                    subtitle: names.subtitle(account),
+                    sources: byProfile[key] ?? []
+                ))
+            }
         }
         let rest = found.indices.filter { !taken.contains($0) }.map { found[$0] }
         if !rest.isEmpty {
