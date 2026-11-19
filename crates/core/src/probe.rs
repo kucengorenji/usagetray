@@ -36,37 +36,6 @@ impl ProbeCmd {
         self.env.push((k.to_string(), v.into()));
         self
     }
-
-    /// Run the same command inside a WSL distro, where `program` is a Linux path.
-    ///
-    /// Uses `--exec` with `env`, never a shell: `wsl.exe -- <cmd>` re-parses the line with the
-    /// user's login shell and breaks quoting. `PATH` starts with the program's own directory,
-    /// so a Node CLI installed with nvm finds its `node`.
-    pub fn in_wsl(self, distro: &str) -> Self {
-        let program = self.program.to_string_lossy().replace('\\', "/");
-        let dir = program.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
-        let mut args: Vec<String> = ["-d", distro, "--cd", "~", "--exec", "env"]
-            .into_iter()
-            .map(String::from)
-            .collect();
-        for k in &self.env_remove {
-            args.push("-u".into());
-            args.push(k.clone());
-        }
-        args.push(format!(
-            "PATH={dir}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-        ));
-        for (k, v) in &self.env {
-            args.push(format!("{k}={v}"));
-        }
-        args.push(program);
-        args.extend(self.args);
-        ProbeCmd {
-            program: PathBuf::from("wsl.exe"),
-            args,
-            ..Default::default()
-        }
-    }
 }
 
 /// Owns a probe's process tree. On Unix the child leads its own process group; on Windows
@@ -359,39 +328,3 @@ mod tests {
     }
 }
 
-#[cfg(test)]
-mod wsl_tests {
-    use super::*;
-
-    #[test]
-    fn wsl_wrap_execs_without_a_shell() {
-        let c = ProbeCmd::new(
-            "/home/u/.nvm/versions/node/v24/bin/codex",
-            &["--a", "it's", ""],
-        )
-        .env("CODEX_HOME", "/home/u/.codex-w")
-        .env_remove("CLAUDE_CONFIG_DIR")
-        .in_wsl("Ubuntu");
-        assert_eq!(c.program, PathBuf::from("wsl.exe"));
-        assert_eq!(
-            c.args,
-            [
-                "-d",
-                "Ubuntu",
-                "--cd",
-                "~",
-                "--exec",
-                "env",
-                "-u",
-                "CLAUDE_CONFIG_DIR",
-                "PATH=/home/u/.nvm/versions/node/v24/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-                "CODEX_HOME=/home/u/.codex-w",
-                "/home/u/.nvm/versions/node/v24/bin/codex",
-                "--a",
-                "it's",
-                "",
-            ]
-        );
-        assert!(c.env.is_empty() && c.env_remove.is_empty());
-    }
-}

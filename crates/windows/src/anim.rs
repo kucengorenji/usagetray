@@ -56,6 +56,21 @@ impl Feel {
         stiffness: 120.0,
         damping_ratio: 1.0,
     };
+    /// Hover swell: macOS `notchHover` (0.25 s / 0.78).
+    pub const HOVER: Feel = Feel {
+        stiffness: 631.7,
+        damping_ratio: 0.78,
+    };
+    /// Hover settle back to closed: macOS `notchUnhover` (0.4 s / 0.85).
+    pub const UNHOVER: Feel = Feel {
+        stiffness: 246.7,
+        damping_ratio: 0.85,
+    };
+    /// Press squash: macOS `notchPress` (0.3 s / 0.71).
+    pub const PRESS: Feel = Feel {
+        stiffness: 438.6,
+        damping_ratio: 0.71,
+    };
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -169,6 +184,9 @@ mod tests {
         assert!((Feel::response(0.5, 0.86).stiffness - Feel::GROW.stiffness).abs() < 0.5);
         assert!((Feel::response(0.45, 0.86).stiffness - Feel::SHRINK.stiffness).abs() < 0.5);
         assert!((Feel::response(0.4, 1.0).stiffness - Feel::CLOSE.stiffness).abs() < 0.5);
+        assert!((Feel::response(0.25, 0.78).stiffness - Feel::HOVER.stiffness).abs() < 0.5);
+        assert!((Feel::response(0.4, 0.85).stiffness - Feel::UNHOVER.stiffness).abs() < 0.5);
+        assert!((Feel::response(0.3, 0.71).stiffness - Feel::PRESS.stiffness).abs() < 0.5);
     }
 
     #[test]

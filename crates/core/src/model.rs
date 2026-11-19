@@ -194,16 +194,6 @@ pub struct Instance {
     pub running: bool,
     /// Why this instance cannot be read, if it cannot.
     pub problem: Option<String>,
-    /// Set when the instance lives in a WSL distro; probes then run through `wsl.exe`.
-    #[serde(default)]
-    pub wsl: Option<WslTarget>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WslTarget {
-    pub distro: String,
-    /// Config dir as a Linux path inside the distro.
-    pub home: String,
 }
 
 /// One token-usage record parsed from a local transcript.

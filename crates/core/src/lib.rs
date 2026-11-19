@@ -16,8 +16,6 @@ pub mod state;
 pub mod store;
 pub mod usage;
 pub mod util;
-#[cfg(windows)]
-pub mod wsl;
 
 pub use crate::core::{Core, CoreOptions, UsageReport};
 pub use crate::state::StateDto;

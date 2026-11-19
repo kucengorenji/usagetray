@@ -28,7 +28,7 @@ $Shortcut = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\UsageT
 function Say($msg) { Write-Host $msg }
 
 function Stop-UsageTray {
-    $running = Get-Process -Name 'UsageTrayNotch', 'usage-tray' -ErrorAction SilentlyContinue
+    $running = Get-Process -Name 'UsageTrayNotch', 'usagetray', 'usage-tray' -ErrorAction SilentlyContinue
     if ($running) {
         $running | Stop-Process -Force
         $running | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
@@ -97,10 +97,18 @@ Remove-TauriBuild
 Stop-UsageTray
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 # Copy to a temporary name first, so a failed copy never leaves a half-written exe.
+# Windows PowerShell 5.1 `Move-Item -Force` refuses to overwrite a file, so swap with .NET.
 foreach ($exe in 'UsageTrayNotch.exe', 'usagetray.exe') {
     $tmp = Join-Path $InstallDir ".$exe.new"
+    $dest = Join-Path $InstallDir $exe
     Copy-Item -LiteralPath (Join-Path 'target\release' $exe) -Destination $tmp -Force
-    Move-Item -LiteralPath $tmp -Destination (Join-Path $InstallDir $exe) -Force
+    Invoke-Fresh {
+        if (Test-Path -LiteralPath $dest) {
+            [System.IO.File]::Replace($tmp, $dest, [NullString]::Value)
+        } else {
+            [System.IO.File]::Move($tmp, $dest)
+        }
+    }
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install.ps1') -Destination (Join-Path $InstallDir 'install.ps1') -Force
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
@@ -137,6 +145,6 @@ if (Get-ItemProperty -Path $RunKey -Name 'UsageTray' -ErrorAction SilentlyContin
 Set-UserPath $InstallDir $true
 
 Say "Installed UsageTray $version to $InstallDir"
-Say 'Open it from the Start menu. The notch sits at the top of every display; hover it to open.'
+Say 'Open it from the Start menu. The notch sits at the top of every display; push upward into the top edge and click to open.'
 Say 'In a new terminal, run `usagetray` for the terminal app or `usagetray --once` for a summary.'
 if (-not $NoLaunch) { Invoke-Fresh { Start-Process -FilePath $app -ErrorAction Stop } | Out-Null }

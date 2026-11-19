@@ -164,7 +164,7 @@ pub struct AccountDto {
     pub syncing: bool,
     /// Lowest percent left over the 5-hour and weekly windows (or all windows).
     pub left_percent: Option<f64>,
-    /// Global rule symlink checks for this account's CLI/WSL profiles.
+    /// Global rule symlink checks for this account's CLI profiles.
     #[serde(default)]
     pub rules: Vec<crate::rules::RuleCheck>,
 }
@@ -540,20 +540,20 @@ pub fn build_with(
                     can_start: !i.running && i.launcher.is_some(),
                     problem: i.problem.clone(),
                 },
-                // Seen before but not found now: a stopped WSL distro, a removed profile.
+                // WSL is no longer a source; its saved readings stay as history only.
+                None if r.instance_id.contains("-wsl:") => continue,
+                // Seen before but not found now: a removed profile.
                 None => InstanceChip {
                     id: r.instance_id.clone(),
                     label: offline_label(&r.instance_id),
-                    kind: if r.instance_id.contains("-wsl:") {
-                        InstanceKind::Wsl
-                    } else if r.instance_id.starts_with("grok-desktop:") {
+                    kind: if r.instance_id.starts_with("grok-desktop:") {
                         InstanceKind::Desktop
                     } else {
                         InstanceKind::Cli
                     },
                     known: inv_loaded,
                     running: false,
-                    can_start: inv_loaded && r.instance_id.contains("-wsl:"),
+                    can_start: false,
                     problem: None,
                 },
             };
@@ -816,10 +816,6 @@ fn instance_profile_name(inst: &InstanceChip, provider: Provider) -> Option<Stri
 }
 
 fn offline_label(id: &str) -> String {
-    if let Some(rest) = id.split("-wsl:").nth(1) {
-        let distro = rest.split(':').next().unwrap_or("WSL");
-        return format!("WSL {distro}");
-    }
     let (kind, path) = id.split_once(':').unwrap_or(("", id));
     let name = std::path::Path::new(path)
         .file_name()
@@ -911,10 +907,6 @@ mod tests {
         );
         assert_eq!(offline_label("codex-cli:/h/.codex"), "CLI");
         assert_eq!(offline_label("agy-cli"), "CLI");
-        assert_eq!(
-            offline_label("codex-wsl:Ubuntu:/home/u/.codex"),
-            "WSL Ubuntu"
-        );
     }
 
     fn w(kind: WindowKind, used: f64, resets: Option<DateTime<Utc>>) -> LimitWindow {
@@ -1059,7 +1051,7 @@ mod tests {
         };
         let probe = Reading {
             identity: id.clone(),
-            instance_id: "claude-wsl:Ubuntu:/home/me/.claude".into(),
+            instance_id: "claude-cli:/home/me/.claude".into(),
             live: true,
             observed_at: now - Duration::hours(2),
             windows: vec![w(WindowKind::Weekly, 60.0, Some(now + Duration::days(4)))],

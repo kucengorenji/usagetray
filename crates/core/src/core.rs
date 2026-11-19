@@ -334,7 +334,10 @@ impl Core {
             let core = self.clone();
             move || {
                 core.update_liveness();
-                core.inventory(false)
+                let inv = core.inventory(false);
+                // Rule files are cheap to stat and change outside the 30-minute inventory.
+                core.refresh_rules();
+                inv
             }
         })
         .await
@@ -474,15 +477,8 @@ impl Core {
 
     pub fn start_instance(&self, id: &str) -> anyhow::Result<()> {
         let inv = self.inventory(false);
-        let launcher = match inv.find(id).and_then(|i| i.launcher.clone()) {
-            Some(l) => l,
-            None => {
-                #[cfg(windows)]
-                if let Some(d) = id.split("-wsl:").nth(1).and_then(|r| r.split(':').next()) {
-                    return platform::launch(&crate::wsl::launcher(d));
-                }
-                anyhow::bail!("no launcher for {id}")
-            }
+        let Some(launcher) = inv.find(id).and_then(|i| i.launcher.clone()) else {
+            anyhow::bail!("no launcher for {id}")
         };
         platform::launch(&launcher)
     }

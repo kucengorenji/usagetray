@@ -457,7 +457,6 @@ fn codex_profiles(inv: &mut Inventory) {
             bin: bin.clone(),
             running: bin.is_some(),
             problem: bin.is_none().then(|| "codex.exe not found".to_string()),
-            wsl: None,
         });
     }
 }
@@ -614,7 +613,6 @@ fn discover_windows_from_wsl(inv: &mut Inventory) {
                 bin: None,
                 running: false,
                 problem: None,
-                wsl: None,
             });
         }
 
@@ -646,7 +644,6 @@ fn discover_windows_from_wsl(inv: &mut Inventory) {
                     bin: None,
                     launcher: None,
                     problem: None,
-                    wsl: None,
                 });
             }
         }
@@ -706,7 +703,6 @@ fn discover_windows_from_wsl(inv: &mut Inventory) {
                     launcher: None,
                     running: false,
                     problem: None,
-                    wsl: None,
                 });
             }
         }
@@ -731,20 +727,18 @@ fn discover_windows_from_wsl(inv: &mut Inventory) {
                     problem: None,
                     bin: None,
                     launcher: None,
-                    wsl: None,
                 });
             }
         }
     }
 }
 
-/// Platform-only discovery: WSL distros when running on Windows, and Windows passive sources from WSL.
+/// Platform-only discovery: Codex profiles on Windows, and Windows passive sources from WSL.
 #[allow(unused_variables)]
 pub fn discover_extra(inv: &mut Inventory, running: &[String]) {
     #[cfg(windows)]
     {
         codex_profiles(inv);
-        crate::wsl::discover(inv);
     }
     #[cfg(target_os = "linux")]
     if is_wsl() {

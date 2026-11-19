@@ -219,7 +219,6 @@ fn discover_grok_desktops(inv: &mut Inventory, base: &Path, running: &[String]) 
             bin: None,
             launcher: None,
             problem: None,
-            wsl: None,
         });
     }
 }
@@ -361,7 +360,6 @@ pub fn discover() -> Inventory {
             launcher: None,
             running: claude_bin.is_some(),
             problem,
-            wsl: None,
         });
     }
 
@@ -382,7 +380,6 @@ pub fn discover() -> Inventory {
             bin: None,
             running: is_running,
             problem: None,
-            wsl: None,
         });
     }
 
@@ -409,7 +406,6 @@ pub fn discover() -> Inventory {
             launcher: None,
             running: codex_bin.is_some(),
             problem,
-            wsl: None,
         });
     }
 
@@ -446,7 +442,6 @@ pub fn discover() -> Inventory {
                 .then(|| "agy not found on PATH".to_string()),
             bin: agy_bin,
             launcher: agy_launcher,
-            wsl: None,
         });
     }
 
@@ -487,7 +482,6 @@ pub fn discover() -> Inventory {
             problem: None,
             bin,
             launcher: None,
-            wsl: None,
         });
     }
 

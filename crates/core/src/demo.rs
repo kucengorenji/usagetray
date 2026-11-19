@@ -25,7 +25,6 @@ fn inst(id: &str, provider: Provider, kind: InstanceKind, label: &str, running: 
         }),
         running,
         problem: None,
-        wsl: None,
     }
 }
 

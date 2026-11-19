@@ -269,8 +269,9 @@ pub fn inspect_rule(
         }
     }
 
-    // 2. Native Windows / cross-FS Markdown pointer (`Read and follow .../AgentMemoryBank/AGENTS.md`).
-    if meta.is_file() {
+    // 2. Native Windows / cross-FS Markdown pointer (`Read and follow .../AgentMemoryBank/AGENTS.md`),
+    //    directly or through a symlink to a pointer, as Windows profiles chain to `~/.claude`.
+    if rule_path.is_file() {
         if let Some(head) = read_head(rule_path, 4096) {
             if let Some(target) = extract_pointer_target(&head).filter(|target| {
                 canonical_real.is_none_or(|expected| {
@@ -420,26 +421,6 @@ pub fn collect(home: &Path, inv: &Inventory) -> GlobalRulesDto {
             None,
             home.join(".config/opencode/AGENTS.md"),
         );
-    }
-
-    #[cfg(windows)]
-    {
-        let paths: Vec<_> = checks.iter().map(|check| Path::new(&check.path)).collect();
-        for (index, target) in crate::wsl::resolve_rule_links(&paths) {
-            let target_real = std::fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
-            let linked = canonical_real.as_ref().is_none_or(|expected| {
-                dir_key(&target_real) == dir_key(expected)
-                    || canonical
-                        .as_ref()
-                        .is_some_and(|path| dir_key(&target) == dir_key(path))
-            });
-            checks[index].target = Some(portable_path(&target, home));
-            checks[index].state = if linked {
-                RuleState::Linked
-            } else {
-                RuleState::Unlinked
-            };
-        }
     }
 
     let linked_count = checks.iter().filter(|c| c.state.is_linked()).count();

@@ -103,8 +103,8 @@ These describe the current source; an older installed binary may differ.
 - [x] Icon navigation centred at the top of the notch.
 - [x] Home quota rings, alert/reset badges and a mini music player.
 - [x] Global rules (`AGENTS.md`) header button and per-account symlink / pointer badges in Usage, with hover tooltips and click-to-open.
-- [x] Hover to open, click to pin and outside click to dismiss.
-- [ ] macOS-style edge-push activation.
+- [x] Push upward against the display edge, spring feedback, then click to open.
+- [x] Ordinary hover and unarmed clicks leave the notch closed.
 - [ ] Pinning the notch to a specific display role (built-in vs external) instead of all monitors.
 - [x] Now Playing artwork, previous / play / next controls and seeking.
 - [x] Shuffle and repeat when supported by the media session.
@@ -116,7 +116,7 @@ These describe the current source; an older installed binary may differ.
 - [ ] Watched folders and custom file actions.
 - [x] Notch on all monitors, fullscreen hiding and launch at login.
 - [x] System tray icon with the lowest quota remaining.
-- [x] Read Claude, Codex, Antigravity and Grok accounts from already-running WSL distros.
+- [x] Read Claude, Codex, Antigravity and Grok accounts from the Windows desktop apps and the CLIs installed for PowerShell; WSL distros are not probed.
 
 </details>
 
@@ -155,8 +155,10 @@ Reduced Motion removes the spring movement while preserving the ready state.
 ### The Windows notch
 
 The notch appears at the top centre of every connected display.
-Hover to open it; move away and it closes.
-Click it, or the tray icon, to pin it until an outside click.
+Push the pointer upward against the screen's top edge over the notch to make it spring out, then click and release to open it.
+Ordinary hover, sideways travel along the top edge and unarmed clicks leave it closed.
+Move away, click outside, or press `Esc` to close it.
+Click the system tray icon to open or dismiss it directly.
 Its top-centred icon navigation opens Home, Music, Usage, Report and Settings.
 Home combines quota rings and a mini player; Music includes the player and YouTube Music queue; Usage shows account cards; Report shows token totals, cost and daily charts.
 Settings includes fullscreen hiding, startup, transparency, minimal mode, media, live visualizer and refresh intervals.
@@ -194,7 +196,7 @@ The pill on the right shows the time until reset.
 | Claude CLI | `~/.claude`, `~/.claude-*`, `CLAUDE_CONFIG_DIR`, `profiles.conf`; identity from `.claude.json` | same, plus `.credentials.json` as the "signed in" marker | `%USERPROFILE%\.claude*`, `CLAUDE_CONFIG_DIR`, `profiles.conf`, plus running WSL distros |
 | Claude desktop | `~/Library/Application Support/Claude*/plan-usage-history.json` | `~/.config/Claude*/plan-usage-history.json` (plus `/mnt/c/Users/*` from WSL) | `%LOCALAPPDATA%\Claude-Data\claude_*`, `%APPDATA%\Claude`, `%USERPROFILE%\ClaudeProfiles\*\UserData` |
 | Codex | `~/.codex`, `~/.codex-*`, `CODEX_HOME`, `profiles.conf` (`auth.json` or Keychain) | same (plus passive `/mnt/c/Users/*` rollouts from WSL) | same, plus `Documents\Codex\Profiles\*\codex-home` and running WSL distros |
-| Antigravity | `agy` on `PATH` or in `~/.local/bin`; `~/.gemini/antigravity*/conversations` | same | `agy` in running WSL distros; IDE conversations for token history |
+| Antigravity | `agy` on `PATH` or in `~/.local/bin`; `~/.gemini/antigravity*/conversations` | same | `agy` on the Windows `PATH`; IDE conversations for token history |
 | Grok | CLI: `~/.grok*` (`GROK_HOME`) sessions and billing logs; Bot: `~/Library/Application Support/Grok Bot*/sand-client-persistence` | CLI logs (plus `/mnt/c/Users/*` Bot caches and CLI logs from WSL) | CLI logs (native and running WSL distros); Bot: `%APPDATA%\Grok Bot*\sand-client-persistence` |
 | Global rules | `~/Developer/AgentMemoryBank/AGENTS.md` and symlinks in `.claude*/CLAUDE.md`, `.codex*/AGENTS.md`, `.gemini/GEMINI.md`, `.grok*/AGENTS.md`, `.agents/AGENTS.md`, `.cursorrules`, `.config/opencode/AGENTS.md` | same (plus `/mnt/c/Users/*/Developer/AgentMemoryBank` fallback in WSL) | `%USERPROFILE%\Developer\AgentMemoryBank\AGENTS.md` (or WSL bank pointer) and symlinks / Markdown pointers |
 
@@ -210,10 +212,10 @@ The pill on the right shows the time until reset.
   Link clients sharing a quota with `profiles.json` (below).
 - **Token history** comes from `projects/**/*.jsonl` (Claude), `sessions/**/*.jsonl` (Codex), the Antigravity conversation DBs and Grok's `sessions/**/updates.jsonl`.
   Files are scanned incrementally.
-- **WSL from Windows**: only distros that are already running are read, because touching a stopped one would boot it.
-  One script finds every config dir and each CLI's path, then probes run with `wsl.exe --exec`, never through a shell.
+- **Windows reads only Windows sources**: the desktop apps and the CLIs installed for PowerShell.
+  WSL distros are never probed, so a CLI used only inside WSL does not show up; readings saved from WSL earlier stay as history.
 
-The same account seen in several places (CLI, desktop, WSL) becomes one card, keyed by organization id (Claude) or account id (Codex).
+The same account seen in several places (CLI, desktop) becomes one card, keyed by organization id (Claude) or account id (Codex).
 Each card lists its instances as chips, for example `CLI ● up` or `Desktop ○ off`.
 A stopped instance gets a **Start** button.
 

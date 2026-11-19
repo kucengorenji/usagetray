@@ -20,11 +20,8 @@ pub async fn read(inst: &Instance) -> Result<Vec<Extra>, &'static str> {
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .ok_or("login unavailable")?;
-    let mut version_cmd =
+    let version_cmd =
         ProbeCmd::new(inst.bin.as_ref().ok_or("CLI unavailable")?, &["--version"]);
-    if let Some(w) = &inst.wsl {
-        version_cmd = version_cmd.in_wsl(&w.distro);
-    }
     let version_output = run_capture(version_cmd, Duration::from_secs(5))
         .await
         .map_err(|_| "CLI version unavailable")?;
@@ -75,7 +72,7 @@ pub async fn read(inst: &Instance) -> Result<Vec<Extra>, &'static str> {
 
 async fn credentials(inst: &Instance) -> Option<Value> {
     #[cfg(target_os = "macos")]
-    if inst.wsl.is_none() {
+    {
         use sha2::{Digest, Sha256};
         let suffix = if crate::discovery::is_default_claude_dir(&inst.home) {
             String::new()
@@ -103,7 +100,6 @@ async fn credentials(inst: &Instance) -> Option<Value> {
             }
         }
     }
-    // WSL instances use their UNC home on Windows, keeping named logins separate.
     let path = inst.home.join(".credentials.json");
     tokio::task::spawn_blocking(move || {
         let raw = std::fs::read(path).ok()?;

@@ -23,23 +23,13 @@ pub enum InstanceRead {
     Failed(String),
 }
 
-/// The CLI's own path; for a WSL instance a Linux path that `finish` wraps in `wsl.exe`.
+/// The CLI's own path.
 fn probe_cmd(inst: &Instance, args: &[&str]) -> Option<ProbeCmd> {
     inst.bin.clone().map(|b| ProbeCmd::new(b, args))
 }
 
-fn finish(cmd: ProbeCmd, inst: &Instance) -> ProbeCmd {
-    match &inst.wsl {
-        Some(w) => cmd.in_wsl(&w.distro),
-        None => cmd,
-    }
-}
-
 fn config_home(inst: &Instance) -> String {
-    match &inst.wsl {
-        Some(w) => w.home.clone(),
-        None => inst.home.display().to_string(),
-    }
+    inst.home.display().to_string()
 }
 
 pub async fn read_claude_cli(inst: &Instance) -> InstanceRead {
@@ -67,17 +57,12 @@ pub async fn read_claude_cli(inst: &Instance) -> InstanceRead {
         .env_remove("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")
         .env_remove("ANTHROPIC_API_KEY")
         .env_remove("CLAUDE_CODE_OAUTH_TOKEN");
-    let default_dir = match &inst.wsl {
-        Some(w) => w.home.ends_with("/.claude"),
-        None => is_default_claude_dir(&inst.home),
-    };
-    if !default_dir {
+    if !is_default_claude_dir(&inst.home) {
         cmd = cmd.env("CLAUDE_CONFIG_DIR", config_home(inst));
     } else {
         // An inherited value would point the probe at another account.
         cmd = cmd.env_remove("CLAUDE_CONFIG_DIR");
     }
-    let cmd = finish(cmd, inst);
     let lines = [
         json!({"type":"control_request","request_id":"init","request":{"subtype":"initialize"}})
             .to_string(),
@@ -149,11 +134,9 @@ pub async fn read_codex_cli(inst: &Instance) -> InstanceRead {
     let Some(cmd) = probe_cmd(inst, &["app-server"]) else {
         return passive_codex(inst, "codex CLI not found".into());
     };
-    let cmd = finish(
-        cmd.env("CODEX_HOME", config_home(inst))
-            .env_remove("OPENAI_API_KEY"),
-        inst,
-    );
+    let cmd = cmd
+        .env("CODEX_HOME", config_home(inst))
+        .env_remove("OPENAI_API_KEY");
     let lines = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"usage_tray","title":"UsageTray","version":CLIENT_VERSION},"capabilities":{"experimentalApi":true}}}).to_string(),
         json!({"jsonrpc":"2.0","method":"initialized"}).to_string(),
@@ -288,7 +271,7 @@ pub async fn read_agy(inst: &Instance) -> InstanceRead {
     // instead of opening a browser when the saved session can't be used.
     cmd = cmd.env("SSH_CONNECTION", "127.0.0.1 1 127.0.0.1 22");
     match run_capture_until_diagnostic(
-        finish(cmd, inst),
+        cmd,
         Duration::from_secs(15),
         Some(agy_needs_sign_in),
     )
