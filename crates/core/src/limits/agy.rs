@@ -27,10 +27,15 @@ pub fn parse_usage(output: &str, instance_id: &str, now: DateTime<Utc>) -> Resul
         .and_then(|d| d.get("groups"))
         .and_then(Value::as_array)
         .ok_or("agy /usage has no groups")?;
+    let names: Vec<String> = groups
+        .iter()
+        .map(|g| str_of(g, "name").unwrap_or_default())
+        .collect();
+    let main = main_group(&names);
     let mut windows = Vec::new();
-    for g in groups {
-        let gname = str_of(g, "name").unwrap_or_default();
-        let google = is_google(&gname);
+    for (gi, g) in groups.iter().enumerate() {
+        let gname = names[gi].clone();
+        let is_main = main == Some(gi);
         for b in g
             .get("buckets")
             .and_then(Value::as_array)
@@ -47,9 +52,10 @@ pub fn parse_usage(output: &str, instance_id: &str, now: DateTime<Utc>) -> Resul
                 Some(o) => (o.to_string(), WindowKind::Other, None),
                 None => ("Limit".to_string(), WindowKind::Other, None),
             };
-            // Antigravity also meters partner models (Claude, GPT). Those stay on the card but
-            // are not the account's own limits, so they never drive its rings or the headline.
-            let kind = if google { kind } else { WindowKind::Other };
+            // Only the shared Gemini quota is the account's own limit. Single-model quotas
+            // (Gemini 4 Argon) and partner models (Claude, GPT) stay on the card as side
+            // limits, so they never drive its rings or the headline.
+            let kind = if is_main { kind } else { WindowKind::Other };
             let label = if !gname.is_empty() && bname.starts_with(&gname) {
                 bname.clone()
             } else if gname.is_empty() {
@@ -57,6 +63,8 @@ pub fn parse_usage(output: &str, instance_id: &str, now: DateTime<Utc>) -> Resul
             } else {
                 format!("{gname} · {wlabel}")
             };
+            // A window opens on the first use after a reset and keeps its reset time; an
+            // untouched bucket reports now + the window length.
             windows.push(
                 LimitWindow::new(label, kind, (1.0 - rem) * 100.0)
                     .resets(b.get("reset_time").and_then(parse_time))
@@ -81,11 +89,15 @@ pub fn parse_usage(output: &str, instance_id: &str, now: DateTime<Utc>) -> Resul
     })
 }
 
-/// Google's own model groups ("Gemini Models", "Gemini 4 Argon"), as opposed to partner
-/// models Antigravity also serves.
-fn is_google(group: &str) -> bool {
-    let g = group.to_ascii_lowercase();
-    g.is_empty() || g.contains("gemini") || g.contains("google")
+/// The group holding the account's shared quota: "Gemini Models", else the first of
+/// Google's own groups. Partner models (Claude, GPT) never qualify.
+fn main_group(names: &[String]) -> Option<usize> {
+    let lower: Vec<String> = names.iter().map(|n| n.to_ascii_lowercase()).collect();
+    lower.iter().position(|g| g == "gemini models").or_else(|| {
+        lower
+            .iter()
+            .position(|g| g.is_empty() || g.contains("gemini") || g.contains("google"))
+    })
 }
 
 #[cfg(test)]
@@ -115,6 +127,8 @@ trailing"#;
         );
         assert_eq!(r.windows[0].used_percent, 25.0);
         assert_eq!(r.windows[1].kind, WindowKind::FiveHour);
+        // Argon's own weekly quota is a side limit, not the account's weekly.
+        assert_eq!(r.windows[2].kind, WindowKind::Other);
     }
 
     #[test]

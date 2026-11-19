@@ -334,7 +334,9 @@ pub fn pace(
     points: &[(DateTime<Utc>, f64)],
     now: DateTime<Utc>,
 ) -> Option<PaceDto> {
-    if !window.kind.is_primary() || window.used_percent >= 100.0 {
+    // Side quotas with a known length (Antigravity's Argon, partner models) get a pace too.
+    let limit = window.kind.is_primary() || window.window_mins.is_some();
+    if !limit || window.used_percent >= 100.0 {
         return None;
     }
     let mut rate = None;
@@ -946,6 +948,18 @@ mod tests {
         assert!((p.per_hour - 10.0).abs() < 0.1);
         assert!(p.lasts_until_reset);
         assert!(pace(&w(WindowKind::FiveHour, 100.0, None), &[], now).is_none());
+    }
+
+    #[test]
+    fn side_quota_with_a_length_has_pace_and_expected_line() {
+        let now = Utc::now();
+        // Antigravity's Argon: 70% used, opened a day ago, resets in 6 days.
+        let win = LimitWindow::new("Gemini 4 Argon Weekly Limit", WindowKind::Other, 70.0)
+            .resets(Some(now + Duration::days(6)))
+            .mins(Some(10080));
+        let dto = window_dto(&win, &[], now);
+        assert!((dto.pace.unwrap().per_hour - 70.0 / 24.0).abs() < 0.1);
+        assert!((dto.elapsed_percent.unwrap() - 100.0 / 7.0).abs() < 0.1);
     }
 
     #[test]

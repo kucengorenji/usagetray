@@ -267,12 +267,14 @@ pub async fn read_agy(inst: &Instance) -> InstanceRead {
     if let Some(why) = agy_not_ready().await {
         return InstanceRead::Note(why);
     }
-    // AGY's SSH auth flow still checks the local keyring, but prints a code prompt
-    // instead of opening a browser when the saved session can't be used.
-    cmd = cmd.env("SSH_CONNECTION", "127.0.0.1 1 127.0.0.1 22");
+    // In an SSH session agy switches to file-based token storage and never refreshes the
+    // keyring token the user signed in with, so every probe would demand a new sign-in.
+    for k in ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"] {
+        cmd = cmd.env_remove(k);
+    }
     match run_capture_until_diagnostic(
         cmd,
-        Duration::from_secs(15),
+        Duration::from_secs(30),
         Some(agy_needs_sign_in),
     )
     .await

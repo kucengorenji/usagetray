@@ -1066,6 +1066,31 @@ pub struct Gauge<'a> {
     pub inner: &'a WindowDto,
     pub outer: Option<&'a WindowDto>,
     pub alert: Option<Alert>,
+    /// Side limits the rings don't show (Antigravity's Argon or partner-model quotas) that
+    /// are low or used up, tightest first.
+    pub side: Vec<(&'a WindowDto, Alert)>,
+}
+
+impl Gauge<'_> {
+    fn side_alert(&self) -> Option<Alert> {
+        self.side.first().map(|(_, a)| *a)
+    }
+}
+
+/// "Gemini 4 Argon Weekly Limit: 70% used · resets in 5d 23h".
+fn side_tooltip(side: &[(&WindowDto, Alert)], now: DateTime<Utc>) -> String {
+    side.iter()
+        .map(|(w, alert)| {
+            let mut s = format!("{}: {:.0}% used ({})", w.label, w.used_percent, alert.label());
+            if let Some(t) = w.resets_at.filter(|t| *t > now) {
+                s.push_str(&format!(" · resets in {} ({})", format::until(t, now), when(t, now)));
+            } else if w.reset_since_check {
+                s.push_str(" · reset since last check");
+            }
+            s
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn is_weekly(k: WindowKind) -> bool {
@@ -1087,11 +1112,19 @@ pub fn gauges(accounts: &[AccountDto]) -> Vec<Gauge<'_>> {
             let tightest_left = weekly
                 .map(|w| w.left_percent.min(inner.left_percent))
                 .unwrap_or(inner.left_percent);
+            let mut side: Vec<_> = a
+                .windows
+                .iter()
+                .filter(|w| w.kind == WindowKind::Other && !std::ptr::eq(*w, inner))
+                .filter_map(|w| Some((w, Alert::of(w.left_percent)?)))
+                .collect();
+            side.sort_by(|x, y| x.0.left_percent.total_cmp(&y.0.left_percent));
             Some(Gauge {
                 account: a,
                 inner,
                 outer: weekly.filter(|w| !std::ptr::eq(*w, inner)),
                 alert: Alert::of(tightest_left),
+                side,
             })
         })
         .collect()
@@ -1317,6 +1350,14 @@ fn ring_cell(
     if let Some(alert) = g.alert {
         let (ax, ay) = (cx + RING_D / 2.0 - 2.0, cy - RING_D / 2.0 + 3.0);
         draw_alert_badge(c, ax, ay, 8.0, alert);
+    }
+    if let Some(alert) = g.side_alert() {
+        let (ax, ay) = (cx + RING_D / 2.0 - 2.0, cy + RING_D / 2.0 - 3.0);
+        draw_alert_badge(c, ax, ay, 7.0, alert);
+        hits.push(Hit {
+            r: Rect::new(ax - 9.0, ay - 9.0, 18.0, 18.0),
+            action: Action::Tooltip(side_tooltip(&g.side, v.now)),
+        });
     }
     let ty = cy + RING_D / 2.0 + 13.0;
     c.text(
