@@ -88,7 +88,7 @@ final class UsageSummaryTests: XCTestCase {
         let gauges = UsageGauge.gauges(in: [
             account("a", windows: [window("5-hour", left: 80), window("Weekly", kind: .weekly, left: 40)])
         ])
-        XCTAssertEqual(gauges.first?.window, "5-hour")
+        XCTAssertEqual(gauges.first?.inner?.window, "5-hour")
         XCTAssertEqual(gauges.first?.percentLeft, 80)
     }
 
@@ -96,7 +96,7 @@ final class UsageSummaryTests: XCTestCase {
         let gauges = UsageGauge.gauges(in: [
             account("a", windows: [window("Weekly", kind: .weekly, left: 70), window("Monthly", kind: .monthly, left: 30)])
         ])
-        XCTAssertEqual(gauges.first?.window, "Monthly")
+        XCTAssertEqual(gauges.first?.inner?.window, "Monthly")
     }
 
     func testAGaugeHasTheFiveHourLimitInsideAndTheWeeklyOutside() throws {
@@ -107,14 +107,14 @@ final class UsageSummaryTests: XCTestCase {
                 window("Weekly · Opus", kind: .weeklyScoped, left: 40)
             ])
         ]).first)
-        XCTAssertEqual(gauge.inner.window, "5-hour")
+        XCTAssertEqual(gauge.inner?.window, "5-hour")
         XCTAssertEqual(gauge.outer?.window, "Weekly · Opus")
         XCTAssertEqual(gauge.outer?.percentLeft, 40)
     }
 
     func testAWeeklyOnlyAccountHasOneRing() throws {
         let gauge = try XCTUnwrap(UsageGauge.gauges(in: [account("a", windows: [window("Weekly", kind: .weekly, left: 50)])]).first)
-        XCTAssertEqual(gauge.inner.window, "Weekly")
+        XCTAssertEqual(gauge.inner?.window, "Weekly")
         XCTAssertNil(gauge.outer)
     }
 
@@ -174,6 +174,47 @@ final class UsageSummaryTests: XCTestCase {
     func testGaugesClampOutOfRangeReadings() {
         let gauges = UsageGauge.gauges(in: [account("a", windows: [window("5h", left: -5)])])
         XCTAssertEqual(gauges.first?.percentLeft, 0)
+    }
+
+    func testAntigravityRingsUseGeminiAndWarnForTheTightestOtherModel() throws {
+        let gemini = [
+            window("Gemini Models · 5-hour", left: 100),
+            window("Gemini Models · Weekly", kind: .weekly, left: 83)
+        ]
+        let argon = window("Gemini 4 Argon Weekly Limit", kind: .weekly, left: 5)
+        let partner = window("Claude and GPT models · 5-hour", kind: .other, left: 0)
+        let gauge = try XCTUnwrap(UsageGauge.gauges(in: [
+            account("agy", provider: .antigravity, windows: [argon, partner] + gemini)
+        ]).first)
+        XCTAssertEqual(gauge.percentLeft, 100)
+        XCTAssertEqual(gauge.outer?.window, "Gemini Models · Weekly")
+        XCTAssertEqual(gauge.outer?.percentLeft, 83)
+        XCTAssertEqual(gauge.level, .plenty)
+        XCTAssertNil(gauge.alert)
+        XCTAssertEqual(gauge.otherModelLimit, UsageGauge.Ring(partner))
+
+        let low = try XCTUnwrap(UsageGauge.gauges(in: [
+            account("agy", provider: .antigravity, windows: gemini + [argon])
+        ]).first)
+        XCTAssertEqual(low.otherModelLimit, UsageGauge.Ring(argon))
+
+        var available = argon
+        available.leftPercent = 5.1
+        let healthy = UsageGauge.gauges(in: [
+            account("agy", provider: .antigravity, windows: gemini + [available])
+        ]).first
+        XCTAssertNil(healthy?.otherModelLimit)
+    }
+
+    func testAntigravityWithOnlyOtherModelLimitsShowsNoRingValue() throws {
+        let argon = window("Gemini 4 Argon Weekly Limit", kind: .weekly, left: 0)
+        let gauge = try XCTUnwrap(UsageGauge.gauges(in: [
+            account("agy", provider: .antigravity, windows: [argon])
+        ]).first)
+        XCTAssertNil(gauge.inner)
+        XCTAssertNil(gauge.outer)
+        XCTAssertNil(gauge.alert)
+        XCTAssertEqual(gauge.otherModelLimit, UsageGauge.Ring(argon))
     }
 
     // MARK: - Names

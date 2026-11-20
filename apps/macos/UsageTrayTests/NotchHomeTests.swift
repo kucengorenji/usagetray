@@ -71,6 +71,23 @@ final class NotchHomeTests: XCTestCase {
         low.windows[0].usedPercent = 97
         let emptyGauge = try XCTUnwrap(UsageGauge.gauges(in: [exhausted]).first)
         let lowGauge = try XCTUnwrap(UsageGauge.gauges(in: [low]).first)
+        var antigravity = account
+        antigravity.key = "agy"
+        antigravity.provider = .antigravity
+        antigravity.title = "Antigravity"
+        antigravity.windows[0].label = "Gemini Models · 5-hour"
+        antigravity.windows.append(
+            LimitWindow(label: "Gemini Models · Weekly", kind: .weekly, usedPercent: 30, leftPercent: 70,
+                        resetsAt: nil, resetSinceCheck: false, elapsedPercent: nil, pace: nil, history: [])
+        )
+        antigravity.windows.append(
+            LimitWindow(label: "Gemini 4 Argon Weekly Limit", kind: .weekly, usedPercent: 97, leftPercent: 3,
+                        resetsAt: nil, resetSinceCheck: false, elapsedPercent: nil, pace: nil, history: [])
+        )
+        let agyLow = try XCTUnwrap(UsageGauge.gauges(in: [antigravity]).first)
+        antigravity.windows[2].leftPercent = 0
+        antigravity.windows[2].usedPercent = 100
+        let agyEmpty = try XCTUnwrap(UsageGauge.gauges(in: [antigravity]).first)
         let source = Source()
         let media = MediaModel(source: source, clients: nil)
         let track = NowPlaying(bundleIdentifier: "com.github.th-ch.youtube-music", title: "Preview track", artist: "YouTube Music", playbackRate: 1, isPlaying: true)
@@ -80,6 +97,8 @@ final class NotchHomeTests: XCTestCase {
                 UsageRingCell(gauge: gauge, resets: resets, now: now).frame(width: 70)
                 UsageRingCell(gauge: emptyGauge, resets: [], now: now).frame(width: 70)
                 UsageRingCell(gauge: lowGauge, resets: [], now: now).frame(width: 70)
+                UsageRingCell(gauge: agyLow, resets: [], now: now).frame(width: 70)
+                UsageRingCell(gauge: agyEmpty, resets: [], now: now).frame(width: 70)
             }
             .frame(maxWidth: .infinity)
             .notchCard()
@@ -87,7 +106,7 @@ final class NotchHomeTests: XCTestCase {
             NotchHomeMediaBar(media: media, track: track).frame(height: NotchHomeLayout.mediaHeight)
         }
         .padding(16)
-        .frame(width: 360)
+        .frame(width: 470)
         .background(Color.black)
         .environment(\.colorScheme, .dark)
         let renderer = ImageRenderer(content: content)

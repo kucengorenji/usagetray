@@ -3,8 +3,8 @@ import SwiftUI
 
 /// One account on the Home tab: its 5-hour limit as the inner ring and its
 /// weekly limit as the outer one, around the provider's logo. Under them, how much of the
-/// 5-hour limit is left and whose; on them, the notch's warning sign while
-/// the weekly limit is nearly gone.
+/// 5-hour limit is left and whose. Antigravity shows other model warnings
+/// below the rings.
 struct UsageRingCell: View {
     let gauge: UsageGauge
     let resets: [ResetGrant]
@@ -12,7 +12,7 @@ struct UsageRingCell: View {
     @State private var isHovered = false
 
     var body: some View {
-        let colour = gauge.level.colour
+        let colour = gauge.level?.colour ?? .white.opacity(0.5)
         VStack(spacing: 5) {
             UsageGaugeRings(gauge: gauge)
                 .overlay(ProviderLogo(provider: gauge.provider, size: gauge.outer == nil ? 20 : 17))
@@ -29,9 +29,16 @@ struct UsageRingCell: View {
                             .offset(x: -8, y: -4)
                     }
                 }
+                .overlay(alignment: .bottomTrailing) {
+                    if let other = gauge.otherModelLimit, let alert = UsageAlertLevel(left: other.percentLeft) {
+                        UsageAlertSign(level: alert, size: 13)
+                            .offset(x: 3, y: 3)
+                            .accessibilityHidden(true)
+                    }
+                }
                 .frame(width: 50, height: 50)
             VStack(spacing: 0) {
-                Text(verbatim: percentText(gauge.percentLeft))
+                Text(verbatim: gauge.percentLeft.map(percentText) ?? "—")
                     .font(.system(size: 12, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(colour)
@@ -49,15 +56,15 @@ struct UsageRingCell: View {
         .onHover { isHovered = $0 }
         .animation(Motion.snappy, value: isHovered)
         .animation(Motion.smooth, value: gauge.percentLeft)
-        .help(Text(verbatim: helpText))
+        .help(Text(verbatim: ([gauge.provider.displayName, gauge.title] + limitDescriptions).joined(separator: " · ")))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text("\(gauge.title), \(gauge.window): \(percentText(gauge.percentLeft)) left"))
+        .accessibilityLabel(Text(verbatim: ([gauge.title] + limitDescriptions).joined(separator: ", ")))
     }
 
-    /// "Claude · me · 5-hour: 81% · Weekly: 60%".
-    private var helpText: String {
-        let rings = [gauge.inner, gauge.outer].compactMap(\.self).map { "\($0.window): \(percentText($0.percentLeft))" }
-        return ([gauge.provider.displayName, gauge.title] + rings).joined(separator: " · ")
+    private var limitDescriptions: [String] {
+        [gauge.inner, gauge.outer, gauge.otherModelLimit].compactMap(\.self).map {
+            "\($0.window): \(percentText($0.percentLeft)) left"
+        }
     }
 }
 
@@ -71,14 +78,16 @@ private struct UsageGaugeRings: View {
     private static let gap: CGFloat = 2.5
 
     var body: some View {
-        if let outer = gauge.outer {
+        if let inner = gauge.inner, let outer = gauge.outer, let level = gauge.level {
             ZStack {
                 UsageRing(ring: outer, lineWidth: Self.outerWidth)
-                UsageRing(fraction: gauge.inner.percentLeft / 100, colour: gauge.level.colour, lineWidth: Self.innerWidth)
+                UsageRing(fraction: inner.percentLeft / 100, colour: level.colour, lineWidth: Self.innerWidth)
                     .padding(Self.outerWidth + Self.gap)
             }
+        } else if let inner = gauge.inner {
+            UsageRing(ring: inner, lineWidth: 5)
         } else {
-            UsageRing(ring: gauge.inner, lineWidth: 5)
+            UsageRing(fraction: 0, colour: .clear)
         }
     }
 }

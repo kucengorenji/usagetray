@@ -149,9 +149,8 @@ nonisolated struct UsageWarning: Equatable, Sendable {
 }
 
 /// One account on the Home tab: two rings, its 5-hour limit inside and its
-/// weekly limit around it, and whether the weekly limit warns. Without a
-/// 5-hour limit the inner ring is the account's tightest; without a weekly
-/// one there is only the inner ring.
+/// weekly limit around it. Antigravity uses the shared Gemini pool for both
+/// rings and shows warnings for other model pools separately.
 nonisolated struct UsageGauge: Equatable, Sendable, Identifiable {
     /// One ring: what is left of a limit.
     struct Ring: Equatable, Sendable {
@@ -169,25 +168,22 @@ nonisolated struct UsageGauge: Equatable, Sendable, Identifiable {
     let provider: Provider
     /// What the account is called under its ring (`AccountNames.short`).
     let title: String
-    let inner: Ring
+    let inner: Ring?
     /// The tightest weekly limit, unless it is already the inner ring.
     let outer: Ring?
-    /// Set while the account's weekly limit is nearly or fully used up.
+    /// Set while a displayed limit is nearly or fully used up.
     let alert: UsageAlertLevel?
+    let otherModelLimit: Ring?
 
-    /// The limit the number under the rings is for.
-    var window: String {
-        inner.window
-    }
-
-    var percentLeft: Double {
-        inner.percentLeft
+    var percentLeft: Double? {
+        inner?.percentLeft
     }
 
     /// The inner ring's colour, and its number's: its own level, except red
     /// whenever the weekly limit is red. What is left of five hours can't be
     /// used past what is left of the week.
-    var level: UsageLevel {
+    var level: UsageLevel? {
+        guard let percentLeft else { return nil }
         if let outer, UsageLevel(left: outer.percentLeft) == .critical {
             return .critical
         }
@@ -198,19 +194,41 @@ nonisolated struct UsageGauge: Equatable, Sendable, Identifiable {
     static func gauges(in accounts: [Account], names: AccountNames? = nil, limit: Int = 12) -> [UsageGauge] {
         let names = names ?? AccountNames(accounts)
         let gauges = AccountOrder.sorted(accounts, names: names).compactMap { account -> UsageGauge? in
-            let tightest = { (windows: [LimitWindow]) in windows.min(by: { $0.leftPercent < $1.leftPercent }) }
-            guard let shown = tightest(account.windows.filter { $0.kind == .fiveHour }) ?? tightest(account.windows) else { return nil }
-            let weekly = tightest(account.windows.filter { $0.kind == .weekly || $0.kind == .weeklyScoped })
+            guard !account.windows.isEmpty else { return nil }
+            func tightest(_ windows: [LimitWindow]) -> LimitWindow? {
+                windows.min { $0.leftPercent < $1.leftPercent }
+            }
+            let ringWindows: [LimitWindow]
+            var otherModelLimit: Ring?
+            if account.provider == .antigravity {
+                ringWindows = account.windows.filter(isAntigravityGeminiLimit)
+                if let other = tightest(account.windows.filter { !isAntigravityGeminiLimit($0) }),
+                   UsageAlertLevel(left: other.leftPercent) != nil {
+                    otherModelLimit = Ring(other)
+                }
+            } else {
+                ringWindows = account.windows
+            }
+            let shown = tightest(ringWindows.filter { $0.kind == .fiveHour }) ?? tightest(ringWindows)
+            let weekly = tightest(ringWindows.filter { $0.kind == .weekly || $0.kind == .weeklyScoped })
             return UsageGauge(
                 id: account.key,
                 provider: account.provider,
                 title: names.short(account),
-                inner: Ring(shown),
+                inner: shown.map(Ring.init),
                 outer: weekly.flatMap { $0 == shown ? nil : Ring($0) },
-                alert: UsageAlertLevel(left: min(shown.leftPercent, weekly?.leftPercent ?? 100))
+                alert: shown.flatMap { UsageAlertLevel(left: min($0.leftPercent, weekly?.leftPercent ?? 100)) },
+                otherModelLimit: otherModelLimit
             )
         }
         return Array(gauges.prefix(limit))
+    }
+
+    private static func isAntigravityGeminiLimit(_ window: LimitWindow) -> Bool {
+        let label = window.label.lowercased()
+        return label.hasPrefix("gemini models ")
+            || (window.kind == .weekly && label == "weekly")
+            || (window.kind == .fiveHour && label == "5-hour")
     }
 }
 
