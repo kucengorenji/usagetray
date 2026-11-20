@@ -1452,10 +1452,8 @@ impl App {
             dwFlags: if on { RIDEV_INPUTSINK } else { RIDEV_REMOVE },
             hwndTarget: if on { self.tray_hwnd } else { HWND::default() },
         };
-        if unsafe {
-            RegisterRawInputDevices(&[dev], std::mem::size_of::<RAWINPUTDEVICE>() as u32)
-        }
-        .is_ok()
+        if unsafe { RegisterRawInputDevices(&[dev], std::mem::size_of::<RAWINPUTDEVICE>() as u32) }
+            .is_ok()
             || !on
         {
             self.raw_mouse = on;
@@ -2677,6 +2675,7 @@ fn run(args: Args) -> Result<()> {
         let logos = crate::logos::bitmaps(&surface.dc, &logo_src);
         let state = rx.borrow_and_update().clone();
         let prefs = Prefs::load(core.data_dir());
+        let data_dir = core.data_dir().to_path_buf();
         let pages = paint::pages(prefs.now_playing);
         let mut app = App {
             hwnd,
@@ -2738,7 +2737,7 @@ fn run(args: Args) -> Result<()> {
             content_cache: None,
             hover: None,
             clear_checks: 0,
-            media: crate::media::Media::start(hwnd, WM_MEDIA),
+            media: crate::media::Media::start(hwnd, WM_MEDIA, data_dir),
             audio: Audio::start(),
             playing: None,
             art: None,
@@ -3163,9 +3162,39 @@ mod tests {
 
     #[test]
     fn geo_for_hover_swells_and_press_squashes() {
-        let closed = geo_for(CLOSED, 0.0, 1.0, 0.0, 0.0, (500.0, 300.0), (500.0, 300.0), 1000.0, (false, true));
-        let hovered = geo_for(CLOSED, 0.0, HOVER_SCALE, 0.0, 0.0, (500.0, 300.0), (500.0, 300.0), 1000.0, (false, true));
-        let pressed = geo_for(CLOSED, 0.0, PRESS_SCALE, 0.0, 0.0, (500.0, 300.0), (500.0, 300.0), 1000.0, (false, true));
+        let closed = geo_for(
+            CLOSED,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            (500.0, 300.0),
+            (500.0, 300.0),
+            1000.0,
+            (false, true),
+        );
+        let hovered = geo_for(
+            CLOSED,
+            0.0,
+            HOVER_SCALE,
+            0.0,
+            0.0,
+            (500.0, 300.0),
+            (500.0, 300.0),
+            1000.0,
+            (false, true),
+        );
+        let pressed = geo_for(
+            CLOSED,
+            0.0,
+            PRESS_SCALE,
+            0.0,
+            0.0,
+            (500.0, 300.0),
+            (500.0, 300.0),
+            1000.0,
+            (false, true),
+        );
         assert!((hovered.w - CLOSED.0 * HOVER_SCALE).abs() < 0.01);
         assert!((hovered.h - CLOSED.1 * HOVER_SCALE).abs() < 0.01);
         assert!((hovered.lift - 0.45).abs() < 0.01);
@@ -3173,7 +3202,17 @@ mod tests {
         assert!((pressed.h - CLOSED.1 * PRESS_SCALE).abs() < 0.01);
         assert_eq!(closed.lift, 0.0);
 
-        let min_hover = geo_for(MINIMAL, 0.0, HOVER_SCALE, 0.0, 0.0, (500.0, 300.0), (500.0, 300.0), 1000.0, (true, true));
+        let min_hover = geo_for(
+            MINIMAL,
+            0.0,
+            HOVER_SCALE,
+            0.0,
+            0.0,
+            (500.0, 300.0),
+            (500.0, 300.0),
+            1000.0,
+            (true, true),
+        );
         assert!((min_hover.h - 12.0).abs() < 0.01);
         assert!((min_hover.r - 6.0).abs() < 0.01);
         assert!((min_hover.lift - 0.45).abs() < 0.01);

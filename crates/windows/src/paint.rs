@@ -1081,9 +1081,18 @@ impl Gauge<'_> {
 fn side_tooltip(side: &[(&WindowDto, Alert)], now: DateTime<Utc>) -> String {
     side.iter()
         .map(|(w, alert)| {
-            let mut s = format!("{}: {:.0}% used ({})", w.label, w.used_percent, alert.label());
+            let mut s = format!(
+                "{}: {:.0}% used ({})",
+                w.label,
+                w.used_percent,
+                alert.label()
+            );
             if let Some(t) = w.resets_at.filter(|t| *t > now) {
-                s.push_str(&format!(" · resets in {} ({})", format::until(t, now), when(t, now)));
+                s.push_str(&format!(
+                    " · resets in {} ({})",
+                    format::until(t, now),
+                    when(t, now)
+                ));
             } else if w.reset_since_check {
                 s.push_str(" · reset since last check");
             }
