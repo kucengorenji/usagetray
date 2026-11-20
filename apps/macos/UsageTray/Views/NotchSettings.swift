@@ -21,7 +21,6 @@ struct NotchSettings: View {
     @State private var hidesInFullscreen = NotchPreferences.hidesInFullscreen
     @State private var mediaEnabled = NotchPreferences.mediaEnabled
     @State private var prefersYouTubeMusic = NotchPreferences.prefersYouTubeMusic
-    @State private var showsMenuBarIcon = NotchPreferences.showsMenuBarIcon
     @State private var appearance = NotchPreferences.appearance
 
     private var app: AppDelegate? {
@@ -36,7 +35,6 @@ struct NotchSettings: View {
                         NotchPreferences.isEnabled = newValue
                         app?.notch.refresh()
                         NotchDropTarget.shared.refresh()
-                        showsMenuBarIcon = NotchPreferences.showsMenuBarIcon
                         app?.applyMenuBarIconVisibility()
                     }
                 Picker("Show On", selection: $displayMode) {
@@ -109,19 +107,6 @@ struct NotchSettings: View {
                 Text("Music and video from any app, with its controls on the Home tab and its cover in the closed notch. While the YouTube Music app (installed from Chrome) is open, the notch shows it, playing or paused, and its controls go to YouTube Music, even if a YouTube video played more recently.").settingsFooter()
             }
             .disabled(!isEnabled)
-
-            Section {
-                Toggle("Show Icon in Menu Bar", isOn: $showsMenuBarIcon)
-                    .disabled(!isEnabled)
-                    .onChange(of: showsMenuBarIcon) { _, newValue in
-                        NotchPreferences.showsMenuBarIcon = newValue
-                        app?.applyMenuBarIconVisibility()
-                    }
-            } header: {
-                Text("Menu Bar")
-            } footer: {
-                Text("Without it, right-click the notch for Settings. It stays while the notch is off.").settingsFooter()
-            }
         }
         .formStyle(.grouped)
     }

@@ -181,10 +181,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         applyMenuBarIconVisibility()
     }
 
-    /// Settings → Notch can hide the icon; the notch's own menu then reaches
-    /// Settings.
     func applyMenuBarIconVisibility() {
-        statusItem?.isVisible = NotchPreferences.showsMenuBarIcon
+        statusItem?.isVisible = NotchPreferences.needsMenuBarFallback
     }
 
     /// New files in a watched folder land on a shelf the way a drop on the

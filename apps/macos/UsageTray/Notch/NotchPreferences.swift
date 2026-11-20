@@ -14,7 +14,6 @@ nonisolated enum NotchPreferences {
         static let hidesInFullscreen = "notch.hidesInFullscreen"
         static let mediaEnabled = "notch.media"
         static let prefersYouTubeMusic = "notch.prefersYouTubeMusic"
-        static let showsMenuBarIcon = "showsMenuBarIcon"
         static let appearance = "notch.appearance"
     }
 
@@ -61,16 +60,12 @@ nonisolated enum NotchPreferences {
         set { defaults.set(newValue, forKey: Key.prefersYouTubeMusic) }
     }
 
-    /// The menu bar icon (D17). Off unless switched on: the notch is the
-    /// app's home, and its gear and right-click menu reach Settings and
-    /// Quit. Always shown while the notch is off — otherwise nothing would
-    /// be left to reach Settings from.
-    @MainActor static var showsMenuBarIcon: Bool {
-        get {
-            let missingDisplay = NotchGeometry.placements(for: NSScreen.screens.map(NotchGeometry.screen), mode: displayMode).isEmpty
-            return !isEnabled || missingDisplay || (defaults.object(forKey: Key.showsMenuBarIcon) as? Bool ?? false)
-        }
-        set { defaults.set(newValue, forKey: Key.showsMenuBarIcon) }
+    /// Keeps Settings reachable when the notch is off or has no display.
+    @MainActor static var needsMenuBarFallback: Bool {
+        !isEnabled || NotchGeometry.placements(
+            for: NSScreen.screens.map(NotchGeometry.screen),
+            mode: displayMode
+        ).isEmpty
     }
 
     /// How the open notch is drawn (`docs/merge-plan.md`, UI direction).
