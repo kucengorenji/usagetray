@@ -1,6 +1,9 @@
 //! Read-only reset status using the same profile login as the Claude CLI probe.
 
-use std::time::Duration;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -9,8 +12,77 @@ use crate::probe::{run_capture, ProbeCmd};
 
 const STATUS_URL: &str = "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1";
 
-/// The CLI refreshes its own login before this runs. Never refresh or write credentials here.
+/// How long to leave the endpoint alone after a 429 without `Retry-After`.
+const BACKOFF: Duration = Duration::from_secs(15 * 60);
+
+#[derive(Default)]
+struct Cached {
+    body: Option<Value>,
+    blocked_until: Option<Instant>,
+    /// 429s in a row; each doubles the wait, up to an hour.
+    strikes: u32,
+}
+
+/// Per profile: the last good body and the 429 backoff. The endpoint's rate limit is
+/// shared with every Claude client on the login, so a probe must not add to it.
+static CACHE: Mutex<Option<HashMap<PathBuf, Cached>>> = Mutex::new(None);
+
+fn with_cache<T>(inst: &Instance, f: impl FnOnce(&mut Cached) -> T) -> T {
+    let mut g = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    f(g.get_or_insert_with(HashMap::new)
+        .entry(inst.home.clone())
+        .or_default())
+}
+
+/// True while the endpoint answered 429 and its wait has not passed. The CLI's
+/// `get_usage` reads the same endpoint, so the probe skips it too.
+pub fn blocked(inst: &Instance) -> bool {
+    with_cache(inst, |c| c.blocked_until.is_some_and(|t| t > Instant::now()))
+}
+
+/// Reset grants from the usage endpoint. While the endpoint is unavailable, the grants
+/// from its last good answer that have not expired yet.
 pub async fn read(inst: &Instance) -> Result<Vec<Extra>, &'static str> {
+    let body = match fetch(inst).await {
+        Ok(b) => b,
+        Err(e) => {
+            let cached = with_cache(inst, |c| c.body.clone()).ok_or(e)?;
+            let now = chrono::Utc::now();
+            return resets(&cached).map(|v| {
+                v.into_iter()
+                    .filter(|x| {
+                        x.reset
+                            .as_ref()
+                            .is_some_and(|r| r.expires_at.is_none_or(|t| t > now))
+                    })
+                    .collect()
+            });
+        }
+    };
+    resets(&body)
+}
+
+fn resets(body: &Value) -> Result<Vec<Extra>, &'static str> {
+    let status = body
+        .get("cedar_ember")
+        .filter(|v| v.is_object())
+        .ok_or("status unavailable")?;
+    if matches!(
+        status.get("ineligible_reason").and_then(Value::as_str),
+        Some("unavailable" | "surface" | "cli_version")
+    ) {
+        return Err("status unavailable");
+    }
+    Ok(super::claude::parse_resets(status))
+}
+
+/// The whole usage endpoint body: the plan windows (`five_hour`, `seven_day`, ...) and
+/// `cedar_ember`. The CLI refreshes its own login before this runs. Never refresh or
+/// write credentials here.
+pub async fn fetch(inst: &Instance) -> Result<Value, &'static str> {
+    if blocked(inst) {
+        return Err("rate limited");
+    }
     let credentials = credentials(inst).await.ok_or("login unavailable")?;
     let oauth = credentials
         .get("claudeAiOauth")
@@ -53,21 +125,34 @@ pub async fn read(inst: &Instance) -> Result<Vec<Extra>, &'static str> {
         .send()
         .await
         .map_err(|_| "connection unavailable")?;
-    if !response.status().is_success() {
-        return Err("status unavailable");
+    match response.status().as_u16() {
+        200..=299 => {}
+        401 | 403 => return Err("login rejected"),
+        429 => {
+            let hinted = response
+                .headers()
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.trim().parse::<u64>().ok())
+                .map(Duration::from_secs)
+                .unwrap_or_default();
+            with_cache(inst, |c| {
+                let ours = BACKOFF * 2u32.pow(c.strikes.min(2));
+                c.strikes = c.strikes.saturating_add(1);
+                let wait = hinted.max(ours).min(Duration::from_secs(3600));
+                c.blocked_until = Some(Instant::now() + wait);
+            });
+            return Err("rate limited");
+        }
+        _ => return Err("status unavailable"),
     }
     let body: Value = response.json().await.map_err(|_| "invalid response")?;
-    let status = body
-        .get("cedar_ember")
-        .filter(|v| v.is_object())
-        .ok_or("status unavailable")?;
-    if matches!(
-        status.get("ineligible_reason").and_then(Value::as_str),
-        Some("unavailable" | "surface" | "cli_version")
-    ) {
-        return Err("status unavailable");
-    }
-    Ok(super::claude::parse_resets(status))
+    with_cache(inst, |c| {
+        c.body = Some(body.clone());
+        c.blocked_until = None;
+        c.strikes = 0;
+    });
+    Ok(body)
 }
 
 async fn credentials(inst: &Instance) -> Option<Value> {

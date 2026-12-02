@@ -432,6 +432,22 @@ mod tests {
     }
 
     #[test]
+    fn usage_endpoint_body_as_rate_limits() {
+        let v = json!({"subscription_type":"pro", "rate_limits_available":true, "rate_limits": {
+            "five_hour": {"utilization": 6.0, "resets_at": "2026-12-02T14:00:00Z"},
+            "seven_day": {"utilization": 70.0, "resets_at": "2026-12-06T13:00:00Z"},
+            "cedar_ember": {"grants": [
+                {"type":"full", "resets_left":4, "ends_at":"2026-12-10T22:00:00Z", "usable_now":true}
+            ]}
+        }});
+        let r = parse_usage(&v, &acct(), "i", Utc::now()).unwrap();
+        assert_eq!(r.windows.len(), 2);
+        assert_eq!(r.extras.len(), 1);
+        assert_eq!(r.extras[0].label, "Full resets");
+        assert_eq!(r.extras[0].reset.as_ref().unwrap().count, 4);
+    }
+
+    #[test]
     fn old_shape_limits() {
         let v = json!({
             "rate_limits_available": true,

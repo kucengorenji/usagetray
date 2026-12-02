@@ -46,6 +46,10 @@ pub async fn read_claude_cli(inst: &Instance) -> InstanceRead {
         "--no-chrome",
         "--disable-slash-commands",
     ];
+    if crate::limits::claude_resets::blocked(inst) {
+        // Keep the last snapshot and let the shared rate limit recover.
+        return InstanceRead::Failed("claude: usage endpoint rate limited, waiting".into());
+    }
     let Some(mut cmd) = probe_cmd(inst, ARGS) else {
         return InstanceRead::Failed("claude CLI not found".into());
     };
@@ -108,10 +112,42 @@ pub async fn read_claude_cli(inst: &Instance) -> InstanceRead {
     let body = usage.get("response").unwrap_or(&empty);
     match claude::parse_usage(body, &account, &inst.id, Utc::now()) {
         // `rate_limits: null` happens now and then; keep the last good snapshot instead.
+        // Newer CLIs answer `rate_limits: null` or `rate_limits_available: false` even for
+        // a plan login; read the windows and reset grants from the endpoint the CLI uses.
+        // No plan at all: the CLI lost its login (e.g. a failed token refresh). Keep the
+        // last snapshot rather than storing an empty card.
         Some(r)
-            if r.windows.is_empty() && r.note.as_deref() == Some(claude::NO_LIMITS_RETURNED) =>
+            if r.windows.is_empty()
+                && body.get("subscription_type").is_none_or(Value::is_null)
+                && body.get("rate_limits_available").and_then(Value::as_bool) != Some(true) =>
         {
-            InstanceRead::Failed("claude: get_usage returned no limits this time".into())
+            InstanceRead::Failed(
+                "claude: CLI is signed out here; run `claude` and /login again".into(),
+            )
+        }
+        Some(r) if r.windows.is_empty() => {
+            let plan = body.get("subscription_type").cloned().unwrap_or(Value::Null);
+            match crate::limits::claude_resets::fetch(inst).await {
+                Ok(rl) => {
+                    let resp = json!({
+                        "subscription_type": plan,
+                        "rate_limits_available": true,
+                        "rate_limits": rl,
+                    });
+                    match claude::parse_usage(&resp, &account, &inst.id, Utc::now()) {
+                        Some(full) if !full.windows.is_empty() => {
+                            InstanceRead::Readings(vec![full])
+                        }
+                        _ => no_windows(r),
+                    }
+                }
+                Err(e) => match no_windows(r) {
+                    InstanceRead::Failed(m) => {
+                        InstanceRead::Failed(format!("{m}; usage endpoint: {e}"))
+                    }
+                    other => other,
+                },
+            }
         }
         Some(mut r) => {
             if !r.extras.iter().any(|e| e.reset.is_some()) {
@@ -123,6 +159,16 @@ pub async fn read_claude_cli(inst: &Instance) -> InstanceRead {
             InstanceRead::Readings(vec![r])
         }
         None => InstanceRead::Note("Claude account has no id".into()),
+    }
+}
+
+/// A Claude read without windows from either source. A missing `rate_limits` keeps the
+/// last snapshot; a login without plan limits is reported as such.
+fn no_windows(r: crate::model::Reading) -> InstanceRead {
+    if r.note.as_deref() == Some(claude::NO_LIMITS_RETURNED) {
+        InstanceRead::Failed("claude: get_usage returned no limits".into())
+    } else {
+        InstanceRead::Readings(vec![r])
     }
 }
 
