@@ -638,6 +638,7 @@ pub fn discover() -> Inventory {
 
     // Codex
     let codex_bin = find_bin("codex").or_else(platform::bundled_codex);
+    let codex_app = platform::codex_desktop_installed();
     for (dir, suf) in merge_profile_dirs(&home, ".codex", "codex", "CODEX_HOME") {
         if dir.join("sessions").is_dir() {
             inv.codex_homes
@@ -653,7 +654,12 @@ pub fn discover() -> Inventory {
             id: format!("codex-cli:{}", dir.display()),
             provider: Provider::Codex,
             kind: InstanceKind::Cli,
-            label: label("CLI", suf),
+            // The desktop app shares the default home, so this source is both.
+            label: if codex_app && suf.is_none() {
+                "CLI + Desktop".to_string()
+            } else {
+                label("CLI", suf)
+            },
             home: dir,
             bin: codex_bin.clone(),
             launcher: None,
@@ -678,7 +684,7 @@ pub fn discover() -> Inventory {
     // the source is named after the app. The probe is the same `agy -p /usage` either way.
     let agy_launcher = platform::agy_launcher();
     let agy_label = if agy_launcher.is_some() {
-        "Desktop"
+        "CLI + Desktop"
     } else {
         "CLI"
     };

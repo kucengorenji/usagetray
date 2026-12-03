@@ -201,6 +201,8 @@ The pill on the right shows the time until reset.
 | Global rules | `~/Developer/AgentMemoryBank/AGENTS.md` and symlinks in `.claude*/CLAUDE.md`, `.codex*/AGENTS.md`, `.gemini/GEMINI.md`, `.grok*/AGENTS.md`, `.agents/AGENTS.md`, `.cursorrules`, `.config/opencode/AGENTS.md` | same (plus `/mnt/c/Users/*/Developer/AgentMemoryBank` fallback in WSL) | `%USERPROFILE%\Developer\AgentMemoryBank\AGENTS.md` (or WSL bank pointer) and symlinks / Markdown pointers |
 
 - **Claude limits** come from `claude` in stream-json mode with the `get_usage` control request, run once per config dir.
+  When the CLI is signed out or rate limited, Claude Desktop's newer percentages keep the reset times and reset grants of the last CLI probe until they pass or expire; the last grant status and the 429 wait are kept in `claude-resets.json` in the data directory (no credentials).
+- **Codex Desktop and the Antigravity app** share the login of their CLI (`~/.codex`, `agy`), so one probe reads both and the source chip says `CLI + Desktop`.
 - **Codex limits** come from `codex app-server` (`account/rateLimits/read`).
   If that fails, they fall back to the newest rollout file.
   On Windows without `codex` on `PATH`, the copy the Codex desktop app keeps in `%USERPROFILE%\.codex` is used.

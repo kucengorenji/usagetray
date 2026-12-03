@@ -27,11 +27,95 @@ struct Cached {
 /// shared with every Claude client on the login, so a probe must not add to it.
 static CACHE: Mutex<Option<HashMap<PathBuf, Cached>>> = Mutex::new(None);
 
+/// What survives a restart, per profile: the reset-grant status from the last good answer
+/// (`cedar_ember` only, never the windows or any credential) and the end of the 429 wait.
+/// Without it a signed-out or rate-limited CLI loses its grants at every app restart and
+/// every one-shot `usagetray --json`, and each run asks the endpoint again.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Saved {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cedar_ember: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    blocked_until: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default)]
+    strikes: u32,
+}
+
+fn saved_path() -> PathBuf {
+    crate::platform::data_dir().join("claude-resets.json")
+}
+
+fn load_saved() -> HashMap<PathBuf, Cached> {
+    let Ok(raw) = std::fs::read(saved_path()) else {
+        return HashMap::new();
+    };
+    let saved: HashMap<PathBuf, Saved> = serde_json::from_slice(&raw).unwrap_or_default();
+    let now = chrono::Utc::now();
+    saved
+        .into_iter()
+        .map(|(home, s)| {
+            let blocked_until = s
+                .blocked_until
+                .and_then(|t| (t - now).to_std().ok())
+                .map(|left| Instant::now() + left);
+            let body = s
+                .cedar_ember
+                .map(|c| serde_json::json!({ "cedar_ember": c }));
+            (
+                home,
+                Cached {
+                    body,
+                    blocked_until,
+                    strikes: s.strikes,
+                },
+            )
+        })
+        .collect()
+}
+
+fn store_saved(all: &HashMap<PathBuf, Cached>) {
+    let now = Instant::now();
+    let wall = chrono::Utc::now();
+    let saved: HashMap<&PathBuf, Saved> = all
+        .iter()
+        .map(|(home, c)| {
+            (
+                home,
+                Saved {
+                    cedar_ember: c.body.as_ref().and_then(|b| b.get("cedar_ember")).cloned(),
+                    blocked_until: c
+                        .blocked_until
+                        .and_then(|t| t.checked_duration_since(now))
+                        .and_then(|left| chrono::Duration::from_std(left).ok())
+                        .map(|left| wall + left),
+                    strikes: c.strikes,
+                },
+            )
+        })
+        .collect();
+    let Ok(raw) = serde_json::to_vec_pretty(&saved) else {
+        return;
+    };
+    let path = saved_path();
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, raw).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
+}
+
 fn with_cache<T>(inst: &Instance, f: impl FnOnce(&mut Cached) -> T) -> T {
     let mut g = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    f(g.get_or_insert_with(HashMap::new)
+    f(g.get_or_insert_with(load_saved)
         .entry(inst.home.clone())
         .or_default())
+}
+
+/// Like `with_cache`, then writes the cache to disk.
+fn update_cache(inst: &Instance, f: impl FnOnce(&mut Cached)) {
+    let mut g = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let all = g.get_or_insert_with(load_saved);
+    f(all.entry(inst.home.clone()).or_default());
+    store_saved(all);
 }
 
 /// True while the endpoint answered 429 and its wait has not passed. The CLI's
@@ -136,7 +220,7 @@ pub async fn fetch(inst: &Instance) -> Result<Value, &'static str> {
                 .and_then(|v| v.trim().parse::<u64>().ok())
                 .map(Duration::from_secs)
                 .unwrap_or_default();
-            with_cache(inst, |c| {
+            update_cache(inst, |c| {
                 let ours = BACKOFF * 2u32.pow(c.strikes.min(2));
                 c.strikes = c.strikes.saturating_add(1);
                 let wait = hinted.max(ours).min(Duration::from_secs(3600));
@@ -147,7 +231,7 @@ pub async fn fetch(inst: &Instance) -> Result<Value, &'static str> {
         _ => return Err("status unavailable"),
     }
     let body: Value = response.json().await.map_err(|_| "invalid response")?;
-    with_cache(inst, |c| {
+    update_cache(inst, |c| {
         c.body = Some(body.clone());
         c.blocked_until = None;
         c.strikes = 0;

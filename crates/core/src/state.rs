@@ -293,10 +293,15 @@ fn account_extras(best: &Reading, readings: &[&Reading], now: DateTime<Utc>) -> 
     if best.live {
         return best.extras.clone();
     }
+    // A probe whose grant request failed (rate limited, login rejected) carries none, so
+    // take the newest probe that did return grants; expired ones are dropped below.
+    let has_grants = |r: &&&Reading| r.extras.iter().any(|e| e.reset.is_some());
     let Some(probe) = readings
         .iter()
         .filter(|r| r.live)
+        .filter(has_grants)
         .max_by_key(|r| r.observed_at)
+        .or_else(|| readings.iter().filter(|r| r.live).max_by_key(|r| r.observed_at))
     else {
         return best.extras.clone();
     };
@@ -318,6 +323,39 @@ fn account_extras(best: &Reading, readings: &[&Reading], now: DateTime<Utc>) -> 
             .cloned(),
     );
     extras
+}
+
+/// The best reading's windows, with reset times a passive reading lacks taken from the
+/// newest live probe of the same account. Claude Desktop's plan usage history stores only
+/// percentages, so when the CLI is signed out or rate limited the card still shows when
+/// the 5-hour and weekly windows reset. Only reset times still in the future carry over.
+fn with_known_resets(
+    best: &Reading,
+    readings: &[&Reading],
+    now: DateTime<Utc>,
+) -> Vec<LimitWindow> {
+    let mut windows = best.windows.clone();
+    if best.live {
+        return windows;
+    }
+    for w in windows.iter_mut().filter(|w| w.resets_at.is_none()) {
+        let known = readings
+            .iter()
+            .filter(|r| r.live)
+            .filter_map(|r| {
+                r.windows
+                    .iter()
+                    .find(|x| x.kind == w.kind && x.label == w.label)
+                    .and_then(|x| x.resets_at.map(|t| (r.observed_at, t, x.window_mins)))
+            })
+            .filter(|(_, t, _)| *t > now)
+            .max_by_key(|(at, _, _)| *at);
+        if let Some((_, t, mins)) = known {
+            w.resets_at = Some(t);
+            w.window_mins = w.window_mins.or(mins);
+        }
+    }
+    windows
 }
 
 fn history_span(kind: WindowKind) -> Duration {
@@ -550,8 +588,7 @@ pub fn build_with(
             .collect();
         snaps.sort_by_key(|(at, _)| *at);
         snaps.dedup_by_key(|(at, _)| *at);
-        let mut windows: Vec<WindowDto> = best
-            .windows
+        let mut windows: Vec<WindowDto> = with_known_resets(best, &rs, now)
             .iter()
             .map(|w| window_dto(w, &snaps, now))
             .collect();
@@ -1136,6 +1173,93 @@ mod tests {
         assert_eq!(a.windows[0].left_percent, 39.0);
         let labels: Vec<_> = a.extras.iter().map(|e| e.label.as_str()).collect();
         assert_eq!(labels, ["Weekly mix", "Full resets"]);
+    }
+
+    #[test]
+    fn signed_out_cli_keeps_reset_times_and_grants_under_desktop_readings() {
+        use crate::model::ResetGrant;
+        let store = Store::memory().unwrap();
+        let now = DateTime::from_timestamp_millis(Utc::now().timestamp_millis()).unwrap();
+        let id = Identity {
+            key: "claude:o1".into(),
+            provider: Provider::Claude,
+            title: "a@b.c".into(),
+            subtitle: Some("Pro".into()),
+            rank: 3,
+        };
+        let full = Extra {
+            reset: Some(ResetGrant {
+                count: 2,
+                starts_at: None,
+                expires_at: Some(now + Duration::days(7)),
+                no_expiry: false,
+                paused: false,
+                usable_now: true,
+            }),
+            ..Extra::new("Full resets", "2")
+        };
+        let five_reset = now + Duration::minutes(50);
+        let week_reset = now + Duration::days(3);
+        // An older probe that read the grants.
+        let with_grants = Reading {
+            identity: id.clone(),
+            instance_id: "claude-cli:/home/me/.claude-work".into(),
+            live: true,
+            observed_at: now - Duration::hours(3),
+            windows: vec![
+                w(WindowKind::FiveHour, 10.0, Some(now - Duration::minutes(10))),
+                w(WindowKind::Weekly, 70.0, Some(week_reset)),
+            ],
+            extras: vec![full],
+            note: None,
+        };
+        // A newer probe on another profile whose grant request was rate limited.
+        let without_grants = Reading {
+            identity: id.clone(),
+            instance_id: "claude-cli:/home/me/.claude".into(),
+            live: true,
+            observed_at: now - Duration::hours(1),
+            windows: vec![
+                w(WindowKind::FiveHour, 4.0, Some(five_reset)),
+                w(WindowKind::Weekly, 74.0, Some(week_reset)),
+            ],
+            extras: vec![Extra::new("Weekly mix", "Claude Code 100%")],
+            note: None,
+        };
+        // The newest reading: Claude Desktop, percentages only.
+        let desktop = Reading {
+            identity: id,
+            instance_id: "claude-desktop:/x/Claude".into(),
+            live: false,
+            observed_at: now,
+            windows: vec![
+                w(WindowKind::FiveHour, 6.0, None),
+                w(WindowKind::Weekly, 75.0, None),
+            ],
+            extras: vec![],
+            note: None,
+        };
+        for r in [&with_grants, &without_grants, &desktop] {
+            store.put_reading(r).unwrap();
+        }
+        let s = build(&store, &Inventory::default(), &Settings::default(), now);
+        let a = &s.accounts[0];
+        assert_eq!(a.observed_at, desktop.observed_at);
+        assert_eq!(a.windows[0].used_percent, 6.0);
+        assert_eq!(a.windows[0].resets_at, Some(five_reset));
+        assert_eq!(a.windows[1].used_percent, 75.0);
+        assert_eq!(a.windows[1].resets_at, Some(week_reset));
+        let labels: Vec<_> = a.extras.iter().map(|e| e.label.as_str()).collect();
+        assert_eq!(labels, ["Full resets"]);
+
+        // Once the known reset has passed, the desktop window shows no stale time.
+        let later = build(
+            &store,
+            &Inventory::default(),
+            &Settings::default(),
+            now + Duration::hours(1),
+        );
+        assert_eq!(later.accounts[0].windows[0].resets_at, None);
     }
 
     fn reading(

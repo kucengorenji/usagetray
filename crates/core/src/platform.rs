@@ -233,6 +233,23 @@ pub fn claude_desktop_launcher(dir: &std::path::Path) -> Option<Launcher> {
     }
 }
 
+/// True when the Codex desktop app is installed. It keeps its login and limits in the
+/// default `~/.codex`, the same home the CLI uses, so one probe reads both.
+pub fn codex_desktop_installed() -> bool {
+    #[cfg(windows)]
+    {
+        package_family("OpenAI.Codex_").is_some()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::path::Path::new("/Applications/Codex.app").is_dir()
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        false
+    }
+}
+
 /// Codex CLI shipped inside the desktop app, when it is not on `PATH`.
 pub fn bundled_codex() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
