@@ -327,6 +327,23 @@ pub fn cursor_running(cmdlines: &[String]) -> bool {
     })
 }
 
+#[cfg(windows)]
+pub fn grok_bot_installed(cmdlines: &[String]) -> bool {
+    cmdlines
+        .iter()
+        .any(|line| line.to_ascii_lowercase().contains(r"\grok bot.exe"))
+        || [
+            ("LOCALAPPDATA", r"Programs\Grok Bot\Grok Bot.exe"),
+            ("ProgramFiles", r"Grok Bot\Grok Bot.exe"),
+            ("ProgramFiles(x86)", r"Grok Bot\Grok Bot.exe"),
+        ]
+        .into_iter()
+        .filter_map(|(root, relative)| {
+            std::env::var_os(root).map(|p| PathBuf::from(p).join(relative))
+        })
+        .any(|exe| exe.is_file())
+}
+
 /// Profile name for a desktop data dir that lives in a per-profile folder
 /// (`ClaudeProfiles\<name>\UserData` on Windows or `/mnt/c/Users/.../ClaudeProfiles/<name>/UserData` in WSL).
 pub fn profile_name(dir: &std::path::Path) -> Option<String> {

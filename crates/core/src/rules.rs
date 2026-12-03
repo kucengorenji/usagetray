@@ -182,6 +182,12 @@ pub fn instance_rule_path(inst: &Instance, home: &Path) -> Option<(String, PathB
             };
             Some((lbl, inst.home.join("AGENTS.md")))
         }
+        (Provider::Antigravity, _)
+            if inst.id.starts_with(crate::discovery::AGY_SNAPSHOT_PREFIX)
+                || inst.id.starts_with(crate::discovery::AGY_SSH_PREFIX) =>
+        {
+            None
+        }
         (Provider::Antigravity, InstanceKind::Cli | InstanceKind::Wsl) => {
             // Antigravity / Gemini reads GEMINI.md from its parent `.gemini` folder.
             let gemini_dir = inst

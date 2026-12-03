@@ -464,12 +464,35 @@ pub fn build_with(
     now: DateTime<Utc>,
 ) -> StateDto {
     let latest = store.latest().unwrap_or_default();
+    let bot_accounts: std::collections::HashSet<_> = latest
+        .iter()
+        .filter(|r| {
+            r.instance_id.starts_with("grok-desktop:") && inv.find(&r.instance_id).is_some()
+        })
+        .map(|r| r.identity.key.as_str())
+        .collect();
     let mut groups: BTreeMap<String, Vec<&Reading>> = BTreeMap::new();
     let mut source_accounts = std::collections::HashMap::new();
     for r in latest
         .iter()
         .filter(|r| r.identity.provider != Provider::Cursor)
     {
+        if inv_loaded {
+            let source = r.instance_id.split_once(':').map(|(kind, _)| kind);
+            if matches!(
+                source,
+                Some("codex-cli" | "codex-wsl" | "grok-cli" | "grok-desktop")
+            ) && inv.find(&r.instance_id).is_none()
+            {
+                continue;
+            }
+            // The CLI may have supplied a reading under a desktop account's key.
+            if r.identity.key.starts_with("grok:bot:")
+                && !bot_accounts.contains(r.identity.key.as_str())
+            {
+                continue;
+            }
+        }
         let profile = settings
             .account_profiles
             .iter()
@@ -496,12 +519,17 @@ pub fn build_with(
             .iter()
             .copied()
             .filter(|r| {
-                r.windows
-                    .iter()
-                    .any(|w| w.resets_at.is_none_or(|t| t > now))
+                r.windows.iter().any(|w| match w.resets_at {
+                    Some(reset) => reset > now,
+                    None if r.identity.provider == Provider::Claude => w
+                        .window_mins
+                        .is_none_or(|mins| r.observed_at + Duration::minutes(mins) > now),
+                    None => true,
+                })
             })
             .collect();
-        let candidates = if profile.is_some() && !measured.is_empty() {
+        let prefer_measured = profile.is_some() || rs[0].identity.provider == Provider::Claude;
+        let candidates = if prefer_measured && !measured.is_empty() {
             &measured
         } else {
             &rs
@@ -837,6 +865,14 @@ fn offline_label(id: &str) -> String {
             crate::platform::profile_name(std::path::Path::new(path)).or_else(|| suffix("Claude")),
         ),
         "agy-cli" | "" if id == "agy-cli" => return "CLI".into(),
+        "agy-ssh" => (
+            "SSH",
+            crate::discovery::agy_ssh_profile(std::path::Path::new(&name)),
+        ),
+        "agy-snapshot" => (
+            "Snapshot",
+            crate::discovery::agy_snapshot_profile(std::path::Path::new(&name)),
+        ),
         _ => return name,
     };
     match s.filter(|x| !x.is_empty()) {
@@ -909,6 +945,14 @@ mod tests {
         );
         assert_eq!(offline_label("codex-cli:/h/.codex"), "CLI");
         assert_eq!(offline_label("agy-cli"), "CLI");
+        assert_eq!(
+            offline_label("agy-snapshot:/shared/agy-agy2.json"),
+            "Snapshot · agy2"
+        );
+        assert_eq!(
+            offline_label(r"agy-ssh:C:\Users\Microsoft\.local\bin\agy2.cmd"),
+            "SSH · agy2"
+        );
     }
 
     fn w(kind: WindowKind, used: f64, resets: Option<DateTime<Utc>>) -> LimitWindow {
@@ -1119,6 +1163,86 @@ mod tests {
     }
 
     #[test]
+    fn empty_claude_read_does_not_hide_a_measured_window() {
+        let store = Store::memory().unwrap();
+        let now = DateTime::from_timestamp_millis(Utc::now().timestamp_millis()).unwrap();
+        let mut cached = reading("claude:work", Provider::Claude, "Work", None, 58.0);
+        cached.instance_id = "claude-desktop:/h/Claude".into();
+        cached.observed_at = now - Duration::hours(2);
+        let mut empty = cached.clone();
+        empty.instance_id = "claude-cli:/h/.claude-work".into();
+        empty.live = true;
+        empty.observed_at = now;
+        empty.windows.clear();
+        empty.note = Some("This login has no plan limits".into());
+        store.put_reading(&cached).unwrap();
+        store.put_reading(&empty).unwrap();
+
+        let state = build(&store, &Inventory::default(), &Settings::default(), now);
+        let account = &state.accounts[0];
+        assert_eq!(account.windows[0].used_percent, 58.0);
+        assert_eq!(account.observed_at, cached.observed_at);
+        assert_eq!(account.note, None);
+
+        let later = build(
+            &store,
+            &Inventory::default(),
+            &Settings::default(),
+            now + Duration::days(7),
+        );
+        assert!(later.accounts[0].windows.is_empty());
+    }
+
+    #[test]
+    fn removed_grok_bot_hides_its_cache_and_previously_merged_cli() {
+        let store = Store::memory().unwrap();
+        let now = Utc::now();
+        let mut desktop = reading("grok:bot:account", Provider::Grok, "Grok Bot", None, 12.0);
+        desktop.instance_id = "grok-desktop:/h/Grok Bot".into();
+        let mut merged_cli = desktop.clone();
+        merged_cli.instance_id = "grok-cli:/h/.grok".into();
+        let cli = crate::limits::grok::reading(None, &merged_cli.instance_id, now);
+        for r in [&desktop, &merged_cli, &cli] {
+            store.put_reading(r).unwrap();
+        }
+        let state = build(&store, &Inventory::default(), &Settings::default(), now);
+        assert!(state.accounts.is_empty());
+        assert_eq!(store.latest().unwrap().len(), 3);
+
+        let mut installed = Inventory {
+            instances: vec![crate::model::Instance {
+                id: cli.instance_id,
+                provider: Provider::Grok,
+                kind: InstanceKind::Cli,
+                label: "CLI".into(),
+                home: "/h/.grok".into(),
+                bin: None,
+                launcher: None,
+                running: false,
+                problem: None,
+            }],
+            ..Inventory::default()
+        };
+        let state = build(&store, &installed, &Settings::default(), now);
+        assert_eq!(state.accounts.len(), 1);
+        assert_eq!(state.accounts[0].title, "Grok");
+
+        installed.instances.push(crate::model::Instance {
+            id: desktop.instance_id,
+            provider: Provider::Grok,
+            kind: InstanceKind::Desktop,
+            label: "Desktop".into(),
+            home: "/h/Grok Bot".into(),
+            bin: None,
+            launcher: None,
+            running: false,
+            problem: None,
+        });
+        let state = build(&store, &installed, &Settings::default(), now);
+        assert!(state.accounts.iter().any(|a| a.title == "Grok Bot"));
+    }
+
+    #[test]
     fn list_order_stays_stable_and_plan_names_do_not_define_accounts() {
         let store = Store::memory().unwrap();
         let now = Utc::now();
@@ -1172,7 +1296,13 @@ mod tests {
             };
             store.put_reading(&r).unwrap();
         }
-        let s = build(&store, &Inventory::default(), &Settings::default(), now);
+        let s = build_with(
+            &store,
+            &Inventory::default(),
+            false,
+            &Settings::default(),
+            now,
+        );
         let names: Vec<_> = s.providers.iter().map(|p| p.provider).collect();
         assert_eq!(
             names,
@@ -1254,7 +1384,7 @@ mod tests {
             ],
             ..Settings::default()
         };
-        let s = build(&store, &Inventory::default(), &settings, now);
+        let s = build_with(&store, &Inventory::default(), false, &settings, now);
         assert_eq!(s.providers[0].accounts, 3);
         let a = &s.accounts[0];
         assert_eq!(a.title, "Personal");
@@ -1275,7 +1405,7 @@ mod tests {
         // A hidden profile drops out of the list; its readings stay stored.
         let mut hiding = settings.clone();
         hiding.account_profiles[1].hidden = true;
-        let hidden = build(&store, &Inventory::default(), &hiding, now);
+        let hidden = build_with(&store, &Inventory::default(), false, &hiding, now);
         assert!(hidden.accounts.iter().all(|a| a.title != "Work"));
         assert_eq!(hidden.accounts.len(), s.accounts.len() - 1);
 
@@ -1283,7 +1413,7 @@ mod tests {
         cli.windows[0].used_percent = 2.0;
         cli.observed_at = now;
         store.put_reading(&cli).unwrap();
-        let changed = build(&store, &Inventory::default(), &settings, now);
+        let changed = build_with(&store, &Inventory::default(), false, &settings, now);
         assert_eq!(
             changed.accounts.iter().map(|a| &a.key).collect::<Vec<_>>(),
             s.accounts.iter().map(|a| &a.key).collect::<Vec<_>>()
@@ -1293,7 +1423,7 @@ mod tests {
         cli.windows.clear();
         cli.observed_at = now + Duration::seconds(1);
         store.put_reading(&cli).unwrap();
-        let fallback = build(&store, &Inventory::default(), &settings, now);
+        let fallback = build_with(&store, &Inventory::default(), false, &settings, now);
         assert_eq!(fallback.accounts[0].windows[0].used_percent, 52.5);
         assert_eq!(
             fallback.accounts[0].observed_at.timestamp_millis(),
@@ -1324,7 +1454,24 @@ mod tests {
         store.put_reading(&a1).unwrap();
         store.put_reading(&a2).unwrap();
 
-        let s = build(&store, &Inventory::default(), &Settings::default(), now);
+        let mut inv = Inventory {
+            instances: [&a1, &a2]
+                .into_iter()
+                .map(|r| crate::model::Instance {
+                    id: r.instance_id.clone(),
+                    provider: Provider::Codex,
+                    kind: InstanceKind::Cli,
+                    label: "CLI".into(),
+                    home: r.instance_id.split_once(':').unwrap().1.into(),
+                    bin: None,
+                    launcher: None,
+                    running: false,
+                    problem: None,
+                })
+                .collect(),
+            ..Inventory::default()
+        };
+        let s = build(&store, &inv, &Settings::default(), now);
         let names = account_names(&s.accounts);
         assert_eq!(names.short(&s.accounts[0]), "codex");
         assert_eq!(names.short(&s.accounts[1]), "work");
@@ -1334,5 +1481,14 @@ mod tests {
             Some("me@company.com · Team")
         );
         assert_eq!(s.lowest.unwrap().account, "work");
+
+        inv.instances.pop();
+        let mut legacy = a2.clone();
+        legacy.instance_id = "codex-wsl:Ubuntu:/home/me/.codex-work".into();
+        store.put_reading(&legacy).unwrap();
+        let s = build(&store, &inv, &Settings::default(), now);
+        assert_eq!(s.accounts.len(), 1);
+        assert_eq!(s.accounts[0].key, a1.identity.key);
+        assert_eq!(store.latest().unwrap().len(), 3);
     }
 }

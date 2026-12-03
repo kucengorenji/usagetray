@@ -296,9 +296,10 @@ mod tests {
 
         let store = crate::store::Store::memory().unwrap();
         store.put_reading(&r).unwrap();
-        let state = crate::state::build(
+        let state = crate::state::build_with(
             &store,
             &crate::discovery::Inventory::default(),
+            false,
             &crate::state::Settings::default(),
             r.observed_at + chrono::Duration::hours(1),
         );

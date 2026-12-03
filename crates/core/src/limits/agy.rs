@@ -8,17 +8,109 @@ use crate::util::{num, parse_time, str_of};
 
 pub const ACCOUNT_KEY: &str = "antigravity:default";
 
+pub fn profile_slug(profile: &str) -> String {
+    let slug: String = profile
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    if slug.is_empty() {
+        "extra".to_string()
+    } else {
+        slug
+    }
+}
+
 pub fn parse_usage(output: &str, instance_id: &str, now: DateTime<Utc>) -> Result<Reading, String> {
+    parse_usage_with_identity(
+        output,
+        Identity {
+            key: ACCOUNT_KEY.into(),
+            provider: Provider::Antigravity,
+            title: "Antigravity".into(),
+            subtitle: None,
+            rank: 3,
+        },
+        instance_id,
+        now,
+    )
+}
+
+pub fn parse_usage_with_identity(
+    output: &str,
+    identity: Identity,
+    instance_id: &str,
+    now: DateTime<Utc>,
+) -> Result<Reading, String> {
     let start = output.find('{').ok_or("agy printed no JSON")?;
     let mut de = serde_json::Deserializer::from_str(&output[start..]).into_iter::<Value>();
     let v = de
         .next()
         .ok_or("agy printed no JSON")?
         .map_err(|e| format!("agy JSON: {e}"))?;
-    if str_of(&v, "status").as_deref() != Some("SUCCESS") {
+    parse_value(&v, identity, instance_id, true, now)
+}
+
+/// Parse a shared snapshot file (either a snapshot envelope or raw `agy -p /usage` JSON).
+pub fn parse_snapshot(
+    raw: &[u8],
+    fallback_profile: &str,
+    fallback_observed: DateTime<Utc>,
+    instance_id: &str,
+) -> Result<Reading, String> {
+    let body = raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(raw);
+    let v: Value = serde_json::from_slice(body).map_err(|e| format!("agy snapshot JSON: {e}"))?;
+    let profile = str_of(&v, "profile")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| fallback_profile.trim().to_string());
+    let slug = profile_slug(&profile);
+    let title = str_of(&v, "title")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            if profile.is_empty() {
+                "Antigravity".into()
+            } else {
+                profile.clone()
+            }
+        });
+    let subtitle = str_of(&v, "subtitle")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let observed_at = v
+        .get("observed_at")
+        .and_then(parse_time)
+        .filter(|t| t.timestamp() > 0)
+        .unwrap_or(fallback_observed);
+    let usage = v.get("usage").unwrap_or(&v);
+    parse_value(
+        usage,
+        Identity {
+            key: format!("antigravity:snapshot:{slug}"),
+            provider: Provider::Antigravity,
+            title,
+            subtitle,
+            rank: 2,
+        },
+        instance_id,
+        false,
+        observed_at,
+    )
+}
+
+fn parse_value(
+    v: &Value,
+    identity: Identity,
+    instance_id: &str,
+    live: bool,
+    observed_at: DateTime<Utc>,
+) -> Result<Reading, String> {
+    if str_of(v, "status").as_deref() != Some("SUCCESS") {
         return Err(format!(
             "agy /usage status {}",
-            str_of(&v, "status").unwrap_or_else(|| "missing".into())
+            str_of(v, "status").unwrap_or_else(|| "missing".into())
         ));
     }
     let groups = v
@@ -64,25 +156,23 @@ pub fn parse_usage(output: &str, instance_id: &str, now: DateTime<Utc>) -> Resul
                 format!("{gname} · {wlabel}")
             };
             // A window opens on the first use after a reset and keeps its reset time; an
-            // untouched bucket reports now + the window length.
+            // untouched bucket reports now + the window length (or epoch 0 on partner models).
             windows.push(
                 LimitWindow::new(label, kind, (1.0 - rem) * 100.0)
-                    .resets(b.get("reset_time").and_then(parse_time))
+                    .resets(
+                        b.get("reset_time")
+                            .and_then(parse_time)
+                            .filter(|t| t.timestamp() > 0),
+                    )
                     .mins(mins),
             );
         }
     }
     Ok(Reading {
-        identity: Identity {
-            key: ACCOUNT_KEY.into(),
-            provider: Provider::Antigravity,
-            title: "Antigravity".into(),
-            subtitle: None,
-            rank: 3,
-        },
+        identity,
         instance_id: instance_id.to_string(),
-        live: true,
-        observed_at: now,
+        live,
+        observed_at,
         windows,
         extras: Vec::new(),
         note: None,
@@ -159,5 +249,81 @@ trailing"#;
     fn failure_status() {
         assert!(parse_usage(r#"{"status":"ERROR"}"#, "i", Utc::now()).is_err());
         assert!(parse_usage("nothing", "i", Utc::now()).is_err());
+    }
+
+    #[test]
+    fn ignores_epoch_zero_reset_time() {
+        let out = r#"{"status":"SUCCESS","command":{"data":{"groups":[
+ {"name":"Gemini Models","buckets":[
+   {"name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.67,"reset_time":"2026-12-01T15:19:56Z"}]},
+ {"name":"Claude and GPT models","buckets":[
+   {"name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}]}
+]}}}"#;
+        let r = parse_usage(out, "i", Utc::now()).unwrap();
+        assert!(r.windows[0].resets_at.is_some());
+        assert_eq!(r.windows[1].resets_at, None);
+    }
+
+    #[test]
+    fn parses_snapshot_envelope_and_raw_fallback() {
+        let envelope = br#"{
+            "schema_version": 1,
+            "profile": "agy2",
+            "title": "agy2",
+            "subtitle": "mikael2",
+            "observed_at": "2026-11-26T04:04:00Z",
+            "usage": {
+                "status": "SUCCESS",
+                "command": {"data": {"groups": [
+                    {"name": "Gemini Models", "buckets": [
+                        {"name": "Weekly Limit Remaining", "window": "weekly", "remaining_fraction": 0.67, "reset_time": "2026-12-01T15:19:56Z"},
+                        {"name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": 0.70, "reset_time": "2026-11-26T05:53:28Z"}
+                    ]},
+                    {"name": "Claude and GPT models", "buckets": [
+                        {"name": "Weekly Limit Remaining", "window": "weekly", "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"}
+                    ]}
+                ]}}
+            }
+        }"#;
+        let fallback = Utc::now();
+        let r = parse_snapshot(envelope, "ignored", fallback, "agy-snapshot:x").unwrap();
+        assert_eq!(r.identity.key, "antigravity:snapshot:agy2");
+        assert_eq!(r.identity.title, "agy2");
+        assert_eq!(r.identity.subtitle.as_deref(), Some("mikael2"));
+        assert!(!r.live);
+        assert_eq!(r.observed_at.to_rfc3339(), "2026-11-26T04:04:00+00:00");
+        assert_eq!(r.windows.len(), 3);
+        assert_eq!(r.windows[0].kind, WindowKind::Weekly);
+        assert_eq!(r.windows[1].kind, WindowKind::FiveHour);
+        assert_eq!(r.windows[2].kind, WindowKind::Other);
+        assert_eq!(r.windows[2].resets_at, None);
+
+        let raw_with_bom = [
+            b"\xef\xbb\xbf".as_slice(),
+            br#"{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.8}]}]}}}"#,
+        ]
+        .concat();
+        let r2 = parse_snapshot(&raw_with_bom, "Work-2", fallback, "agy-snapshot:y").unwrap();
+        assert_eq!(r2.identity.key, "antigravity:snapshot:work-2");
+        assert_eq!(r2.identity.title, "Work-2");
+        assert_eq!(r2.observed_at, fallback);
+    }
+
+    #[test]
+    fn parses_usage_with_custom_identity() {
+        let out = r#"{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.85}]}]}}}"#;
+        let id = Identity {
+            key: "antigravity:profile:agy2".into(),
+            provider: Provider::Antigravity,
+            title: "agy2".into(),
+            subtitle: Some("mikael2".into()),
+            rank: 3,
+        };
+        let r = parse_usage_with_identity(out, id, "agy-ssh:C:\\agy2.cmd", Utc::now()).unwrap();
+        assert_eq!(r.identity.key, "antigravity:profile:agy2");
+        assert_eq!(r.identity.title, "agy2");
+        assert_eq!(r.identity.subtitle.as_deref(), Some("mikael2"));
+        assert!(r.live);
+        assert_eq!(r.windows.len(), 1);
     }
 }

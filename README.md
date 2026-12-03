@@ -196,7 +196,7 @@ The pill on the right shows the time until reset.
 | Claude CLI | `~/.claude`, `~/.claude-*`, `CLAUDE_CONFIG_DIR`, `profiles.conf`; identity from `.claude.json` | same, plus `.credentials.json` as the "signed in" marker | `%USERPROFILE%\.claude*`, `CLAUDE_CONFIG_DIR`, `profiles.conf`, plus running WSL distros |
 | Claude desktop | `~/Library/Application Support/Claude*/plan-usage-history.json` | `~/.config/Claude*/plan-usage-history.json` (plus `/mnt/c/Users/*` from WSL) | `%LOCALAPPDATA%\Claude-Data\claude_*`, `%APPDATA%\Claude`, `%USERPROFILE%\ClaudeProfiles\*\UserData` |
 | Codex | `~/.codex`, `~/.codex-*`, `CODEX_HOME`, `profiles.conf` (`auth.json` or Keychain) | same (plus passive `/mnt/c/Users/*` rollouts from WSL) | same, plus `Documents\Codex\Profiles\*\codex-home` and running WSL distros |
-| Antigravity | `agy` on `PATH` or in `~/.local/bin`; `~/.gemini/antigravity*/conversations` | same | `agy` on the Windows `PATH`; IDE conversations for token history |
+| Antigravity | `agy` on `PATH` or in `~/.local/bin`; `~/.gemini/antigravity*/conversations` | same | `agy` on the Windows `PATH` or `%LOCALAPPDATA%\agy\bin`; local SSH `agy*.cmd` wrappers in `%USERPROFILE%\.local\bin`; IDE conversations for token history; extra accounts via `%PROGRAMDATA%\UsageTray\snapshots\agy-*.json` |
 | Grok | CLI: `~/.grok*` (`GROK_HOME`) sessions and billing logs; Bot: `~/Library/Application Support/Grok Bot*/sand-client-persistence` | CLI logs (plus `/mnt/c/Users/*` Bot caches and CLI logs from WSL) | CLI logs (native and running WSL distros); Bot: `%APPDATA%\Grok Bot*\sand-client-persistence` |
 | Global rules | `~/Developer/AgentMemoryBank/AGENTS.md` and symlinks in `.claude*/CLAUDE.md`, `.codex*/AGENTS.md`, `.gemini/GEMINI.md`, `.grok*/AGENTS.md`, `.agents/AGENTS.md`, `.cursorrules`, `.config/opencode/AGENTS.md` | same (plus `/mnt/c/Users/*/Developer/AgentMemoryBank` fallback in WSL) | `%USERPROFILE%\Developer\AgentMemoryBank\AGENTS.md` (or WSL bank pointer) and symlinks / Markdown pointers |
 
@@ -205,6 +205,7 @@ The pill on the right shows the time until reset.
   If that fails, they fall back to the newest rollout file.
   On Windows without `codex` on `PATH`, the copy the Codex desktop app keeps in `%USERPROFILE%\.codex` is used.
 - **Antigravity limits** come from `agy -p /usage --output-format json`.
+  On Windows, local SSH `agy*.cmd` wrappers in `%USERPROFILE%\.local\bin` (such as `agy2.cmd`) are probed live over local SSH; extra accounts without SSH can publish passive snapshots into `%PROGRAMDATA%\UsageTray\snapshots\agy-*.json` using `scripts\install-agy-snapshot-task.ps1`.
 - **Grok** reads the CLI's logged `creditUsagePercent` and Grok Bot's cached weekly percentage and reset time.
   Bot caches are selected by the active account slot, with separate quota pools for teams.
   Readings retain the original timestamp; open Grok Bot to update an old cache.

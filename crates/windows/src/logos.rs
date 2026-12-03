@@ -48,6 +48,7 @@ fn candidates(p: Provider) -> Vec<String> {
             v.push(r"shell:AppsFolder\com.openai.codex".into());
         }
         Provider::Antigravity => {
+            v.extend(exe(r"Programs\antigravity\Antigravity.exe"));
             v.push(r"shell:AppsFolder\Google.AntigravityIDE".into());
             v.extend(exe(r"Programs\Antigravity IDE\Antigravity IDE.exe"));
         }
