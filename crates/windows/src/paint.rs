@@ -1862,39 +1862,101 @@ const PREFERRED_H: f32 = 430.0;
 /// A provider's cards stay in one column up to this tall.
 const GROUP_H: f32 = 600.0;
 
-/// Each block goes to the shortest column so far, in order.
-fn pack(heights: &[f32], count: usize) -> Vec<Vec<usize>> {
-    if count == 0 {
-        return Vec::new();
-    }
-    let mut cols = vec![Vec::new(); count];
-    let mut filled = vec![0f32; count];
-    for (i, h) in heights.iter().enumerate() {
-        let shortest = (0..count)
-            .min_by(|a, b| filled[*a].total_cmp(&filled[*b]))
-            .unwrap_or(0);
-        if !cols[shortest].is_empty() {
-            filled[shortest] += CARD_GAP;
-        }
-        cols[shortest].push(i);
-        filled[shortest] += h;
-    }
-    cols.retain(|c| !c.is_empty());
-    cols
+/// Splitting a provider's cards across columns must lower the tallest column by at least
+/// this much; otherwise its cards stay together.
+const SPLIT_GAIN: f32 = 64.0;
+
+/// Height of a column holding these blocks.
+fn stack_h(col: &[usize], heights: &[f32]) -> f32 {
+    col.iter().map(|i| heights[*i]).sum::<f32>()
+        + col.len().saturating_sub(1) as f32 * CARD_GAP
 }
 
 fn column_height(cols: &[Vec<usize>], heights: &[f32]) -> f32 {
-    cols.iter()
-        .map(|col| {
-            col.iter().map(|i| heights[*i]).sum::<f32>()
-                + col.len().saturating_sub(1) as f32 * CARD_GAP
-        })
-        .fold(0.0, f32::max)
+    cols.iter().map(|c| stack_h(c, heights)).fold(0.0, f32::max)
 }
 
-/// The cards (by index) in each column. Each group (a provider's accounts) stays in one
-/// column unless it alone is taller than `GROUP_H`; the fewest columns that keep the page
-/// under `PREFERRED_H` win, up to as many as fit in `max_w`.
+/// Spread blocks over at most `count` columns so the tallest column is as short as
+/// possible, then the columns as even as possible. Blocks keep their order inside a
+/// column and columns are ordered by their first block, so the page still reads in order.
+fn pack(heights: &[f32], count: usize) -> Vec<Vec<usize>> {
+    let n = heights.len();
+    if count == 0 || n == 0 {
+        return Vec::new();
+    }
+    let count = count.min(n);
+    let score = |cols: &[Vec<usize>]| {
+        let hs: Vec<f32> = cols.iter().map(|c| stack_h(c, heights)).collect();
+        let max = hs.iter().copied().fold(0.0, f32::max);
+        let min = hs.iter().copied().fold(f32::MAX, f32::min);
+        (max, max - min)
+    };
+    let better = |a: (f32, f32), b: (f32, f32)| {
+        a.0 < b.0 - 0.5 || ((a.0 - b.0).abs() <= 0.5 && a.1 < b.1 - 0.5)
+    };
+    let mut best: Option<(Vec<Vec<usize>>, (f32, f32))> = None;
+    // Every assignment while that stays small (a few accounts), else largest first.
+    let tries = (count as f64).powi(n as i32 - 1);
+    if tries <= 200_000.0 {
+        let mut assign = vec![0usize; n];
+        loop {
+            let mut cols = vec![Vec::new(); count];
+            for (i, c) in assign.iter().enumerate() {
+                cols[*c].push(i);
+            }
+            if cols.iter().all(|c| !c.is_empty()) {
+                let sc = score(&cols);
+                if best.as_ref().is_none_or(|(_, b)| better(sc, *b)) {
+                    best = Some((cols, sc));
+                }
+            }
+            // Next assignment; block 0 always starts column 0.
+            let mut k = n - 1;
+            loop {
+                if k == 0 {
+                    break;
+                }
+                assign[k] += 1;
+                if assign[k] < count {
+                    break;
+                }
+                assign[k] = 0;
+                k -= 1;
+            }
+            if k == 0 {
+                break;
+            }
+        }
+    }
+    let mut cols = match best {
+        Some((cols, _)) => cols,
+        None => {
+            let mut order: Vec<usize> = (0..n).collect();
+            order.sort_by(|a, b| heights[*b].total_cmp(&heights[*a]));
+            let mut cols = vec![Vec::new(); count];
+            let mut filled = vec![0f32; count];
+            for i in order {
+                let c = (0..count)
+                    .min_by(|a, b| filled[*a].total_cmp(&filled[*b]))
+                    .unwrap_or(0);
+                filled[c] += heights[i] + if cols[c].is_empty() { 0.0 } else { CARD_GAP };
+                cols[c].push(i);
+            }
+            cols
+        }
+    };
+    for c in &mut cols {
+        c.sort_unstable();
+    }
+    cols.retain(|c| !c.is_empty());
+    cols.sort_by_key(|c| c[0]);
+    cols
+}
+
+/// The cards (by index) in each column. A provider's cards stay in one column unless
+/// together they are taller than `GROUP_H`, or splitting them evens the columns out by
+/// `SPLIT_GAIN`; the fewest columns that keep the page under `PREFERRED_H` win, up to as
+/// many as fit in `max_w`.
 pub fn plan(groups: &[Vec<f32>], max_w: f32) -> Vec<Vec<usize>> {
     let heights: Vec<f32> = groups.iter().flatten().copied().collect();
     let mut units: Vec<Vec<usize>> = Vec::new();
@@ -1917,24 +1979,30 @@ pub fn plan(groups: &[Vec<f32>], max_w: f32) -> Vec<Vec<usize>> {
             units.push(run);
         }
     }
-    let unit_h: Vec<f32> = units
-        .iter()
-        .map(|u| u.iter().map(|i| heights[*i]).sum::<f32>() + (u.len() - 1) as f32 * CARD_GAP)
-        .collect();
+    let unit_h: Vec<f32> = units.iter().map(|u| stack_h(u, &heights)).collect();
     let fitting = ((max_w + CARD_GAP) / (CARD_W + CARD_GAP)) as usize;
-    let limit = fitting.min(units.len()).max(1);
-    let mut chosen = pack(&unit_h, limit);
-    for count in 1..=limit {
-        let cols = pack(&unit_h, count);
-        if column_height(&cols, &unit_h) <= PREFERRED_H {
+    let limit = fitting.min(heights.len()).max(1);
+    let arrange = |count: usize| -> Vec<Vec<usize>> {
+        let grouped: Vec<Vec<usize>> = pack(&unit_h, count)
+            .into_iter()
+            .map(|col| col.into_iter().flat_map(|u| units[u].clone()).collect())
+            .collect();
+        let single = pack(&heights, count);
+        if column_height(&single, &heights) + SPLIT_GAIN <= column_height(&grouped, &heights) {
+            single
+        } else {
+            grouped
+        }
+    };
+    let mut chosen = arrange(limit);
+    for count in 1..limit {
+        let cols = arrange(count);
+        if column_height(&cols, &heights) <= PREFERRED_H {
             chosen = cols;
             break;
         }
     }
     chosen
-        .into_iter()
-        .map(|col| col.into_iter().flat_map(|u| units[u].clone()).collect())
-        .collect()
 }
 
 /// Card heights and the plan for them, plus how many columns it uses.
@@ -3131,6 +3199,21 @@ mod tests {
         assert_eq!(cols, vec![vec![0, 1], vec![2, 3]]);
         // No room for two.
         assert_eq!(plan(&[vec![300.0], vec![300.0]], 400.0).len(), 1);
+    }
+
+    #[test]
+    fn usage_cards_balance_columns_instead_of_stacking_one_side() {
+        // Claude, Codex, then two Antigravity cards: the old greedy packing put all three
+        // others under Codex and left Claude alone in a short column.
+        let groups = [vec![182.0], vec![157.0], vec![265.0, 265.0]];
+        let cols = plan(&groups, 740.0);
+        assert_eq!(cols, vec![vec![0, 2], vec![1, 3]]);
+        let heights: Vec<f32> = groups.iter().flatten().copied().collect();
+        let hs: Vec<f32> = cols.iter().map(|c| stack_h(c, &heights)).collect();
+        assert!((hs[0] - hs[1]).abs() < 40.0, "{hs:?}");
+        // A small gain keeps a provider's cards together.
+        let cols = plan(&[vec![200.0], vec![180.0], vec![150.0, 150.0]], 740.0);
+        assert_eq!(cols, vec![vec![0, 1], vec![2, 3]]);
     }
 
     #[test]
