@@ -301,7 +301,12 @@ fn account_extras(best: &Reading, readings: &[&Reading], now: DateTime<Utc>) -> 
         .filter(|r| r.live)
         .filter(has_grants)
         .max_by_key(|r| r.observed_at)
-        .or_else(|| readings.iter().filter(|r| r.live).max_by_key(|r| r.observed_at))
+        .or_else(|| {
+            readings
+                .iter()
+                .filter(|r| r.live)
+                .max_by_key(|r| r.observed_at)
+        })
     else {
         return best.extras.clone();
     };
@@ -1207,7 +1212,11 @@ mod tests {
             live: true,
             observed_at: now - Duration::hours(3),
             windows: vec![
-                w(WindowKind::FiveHour, 10.0, Some(now - Duration::minutes(10))),
+                w(
+                    WindowKind::FiveHour,
+                    10.0,
+                    Some(now - Duration::minutes(10)),
+                ),
                 w(WindowKind::Weekly, 70.0, Some(week_reset)),
             ],
             extras: vec![full],

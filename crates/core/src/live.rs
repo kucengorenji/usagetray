@@ -126,7 +126,10 @@ pub async fn read_claude_cli(inst: &Instance) -> InstanceRead {
             )
         }
         Some(r) if r.windows.is_empty() => {
-            let plan = body.get("subscription_type").cloned().unwrap_or(Value::Null);
+            let plan = body
+                .get("subscription_type")
+                .cloned()
+                .unwrap_or(Value::Null);
             match crate::limits::claude_resets::fetch(inst).await {
                 Ok(rl) => {
                     let resp = json!({
@@ -327,10 +330,7 @@ fn agy_probe_cmd(inst: &Instance) -> Option<ProbeCmd> {
 ///   & $a -p /usage --output-format json
 const AGY_SSH_USAGE_ENCODED_CMD: &str = "JABlAG4AdgA6AEEARwBZAF8AQwBMAEkAXwBEAEkAUwBBAEIATABFAF8AQQBVAFQATwBfAFUAUABEAEEAVABFAD0AJwB0AHIAdQBlACcACgAkAGEAPQBKAG8AaQBuAC0AUABhAHQAaAAgACQAZQBuAHYAOgBMAE8AQwBBAEwAQQBQAFAARABBAFQAQQAgACcAYQBnAHkAXABiAGkAbgBcAGEAZwB5AC4AZQB4AGUAJwAKAGkAZgAoAC0AbgBvAHQAKABUAGUAcwB0AC0AUABhAHQAaAAgAC0ATABpAHQAZQByAGEAbABQAGEAdABoACAAJABhACkAKQB7ACQAYQA9AEoAbwBpAG4ALQBQAGEAdABoACAAJABlAG4AdgA6AFUAUwBFAFIAUABSAE8ARgBJAEwARQAgACcALgBnAGUAbQBpAG4AaQBcAGIAaQBuAFwAYQBnAHkALgBlAHgAZQAnAH0ACgBpAGYAKAAtAG4AbwB0ACgAVABlAHMAdAAtAFAAYQB0AGgAIAAtAEwAaQB0AGUAcgBhAGwAUABhAHQAaAAgACQAYQApACkAewAkAGMAPQBHAGUAdAAtAEMAbwBtAG0AYQBuAGQAIABhAGcAeQAgAC0ARQByAHIAbwByAEEAYwB0AGkAbwBuACAAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQA7AGkAZgAoACQAYwApAHsAJABhAD0AJABjAC4AUwBvAHUAcgBjAGUAfQB9AAoAJgAgACQAYQAgAC0AcAAgAC8AdQBzAGEAZwBlACAALQAtAG8AdQB0AHAAdQB0AC0AZgBvAHIAbQBhAHQAIABqAHMAbwBuAA==";
 
-fn agy_ssh_probe_cmd(
-    inst: &Instance,
-    target: &crate::discovery::AgySshTarget,
-) -> Option<ProbeCmd> {
+fn agy_ssh_probe_cmd(inst: &Instance, target: &crate::discovery::AgySshTarget) -> Option<ProbeCmd> {
     let key = target.key_path.display().to_string();
     let dest = format!("{}@{}", target.user, target.host);
     probe_cmd(
@@ -369,7 +369,8 @@ pub async fn read_agy_ssh(inst: &Instance) -> InstanceRead {
     if let Some(why) = agy_not_ready().await {
         return InstanceRead::Note(why);
     }
-    match run_capture_until_diagnostic(cmd, Duration::from_secs(30), Some(agy_needs_sign_in)).await {
+    match run_capture_until_diagnostic(cmd, Duration::from_secs(30), Some(agy_needs_sign_in)).await
+    {
         Ok(Some(out)) => {
             let identity = Identity {
                 key: format!("antigravity:profile:{}", target.slug),
@@ -400,8 +401,8 @@ pub fn read_agy_snapshot(inst: &Instance) -> InstanceRead {
         .and_then(|m| m.modified())
         .map(DateTime::<Utc>::from)
         .unwrap_or_else(|_| Utc::now());
-    let fallback_profile = crate::discovery::agy_snapshot_profile(&inst.home)
-        .unwrap_or_else(|| "extra".into());
+    let fallback_profile =
+        crate::discovery::agy_snapshot_profile(&inst.home).unwrap_or_else(|| "extra".into());
     match agy::parse_snapshot(&raw, &fallback_profile, fallback_observed, &inst.id) {
         Ok(r) => InstanceRead::Readings(vec![r]),
         Err(e) => InstanceRead::Failed(format!("agy snapshot: {e}")),
@@ -415,12 +416,7 @@ pub async fn read_agy(inst: &Instance) -> InstanceRead {
     if let Some(why) = agy_not_ready().await {
         return InstanceRead::Note(why);
     }
-    match run_capture_until_diagnostic(
-        cmd,
-        Duration::from_secs(30),
-        Some(agy_needs_sign_in),
-    )
-    .await
+    match run_capture_until_diagnostic(cmd, Duration::from_secs(30), Some(agy_needs_sign_in)).await
     {
         Ok(Some(out)) => match agy::parse_usage(&out, &inst.id, Utc::now()) {
             Ok(r) => InstanceRead::Readings(vec![r]),
@@ -572,7 +568,11 @@ mod tests {
         )
         .unwrap();
         let inst = Instance {
-            id: format!("{}{}", crate::discovery::AGY_SNAPSHOT_PREFIX, snap.display()),
+            id: format!(
+                "{}{}",
+                crate::discovery::AGY_SNAPSHOT_PREFIX,
+                snap.display()
+            ),
             provider: Provider::Antigravity,
             kind: InstanceKind::Cli,
             label: "Snapshot · agy2".into(),
@@ -620,8 +620,6 @@ mod tests {
         assert!(cmd.args.contains(&"-T".to_string()));
         assert!(cmd.args.contains(&"mikael2@127.0.0.1".to_string()));
         assert!(cmd.args.contains(&"-EncodedCommand".to_string()));
-        assert!(cmd
-            .args
-            .contains(&AGY_SSH_USAGE_ENCODED_CMD.to_string()));
+        assert!(cmd.args.contains(&AGY_SSH_USAGE_ENCODED_CMD.to_string()));
     }
 }

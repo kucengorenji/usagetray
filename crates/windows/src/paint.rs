@@ -1868,8 +1868,7 @@ const SPLIT_GAIN: f32 = 64.0;
 
 /// Height of a column holding these blocks.
 fn stack_h(col: &[usize], heights: &[f32]) -> f32 {
-    col.iter().map(|i| heights[*i]).sum::<f32>()
-        + col.len().saturating_sub(1) as f32 * CARD_GAP
+    col.iter().map(|i| heights[*i]).sum::<f32>() + col.len().saturating_sub(1) as f32 * CARD_GAP
 }
 
 fn column_height(cols: &[Vec<usize>], heights: &[f32]) -> f32 {

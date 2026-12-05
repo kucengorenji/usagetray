@@ -293,32 +293,22 @@ Token scans run with the scheduled or manual refresh.
 A saved interval that is no longer offered migrates to the 1-hour default.
 Notifications fire at 80% and 95% used (once per window cycle) and when an exhausted limit resets.
 
-### Cross-device history in this repository
+### Cross-device history
 
-UsageTray reads its own transcripts and exports hourly token totals into `crates/core/data/usage/mac.json`, `windows.json` or `linux.json` after a scheduled or manual token scan.
-Each platform writes only its own file and reads the other files.
-Windows and WSL belong to the Windows bucket.
-The original `crates/core/data/usage-history.json` remains a read-only historical baseline.
+UsageTray reads its own transcripts and exports hourly token totals into `mac.json`, `windows.json` or `linux.json` in a shared folder after a scheduled or manual token scan.
+Each device writes only its own file and reads the other files; Windows and WSL share the Windows file.
+An optional `usage-history.json` in the same folder is read as a read-only baseline.
 Repeated imports and overlapping local history are deduplicated by device, hour, provider and model.
-There is no AI Dashboard or AgentMemoryBank dependency.
 Only token counts, timestamps, provider/model and agent labels are exported; credentials, account identities and conversation text stay out.
 
-The installers remember the clone location in `usage-repo.txt` beside the local database.
-Otherwise keep the clone at `~/Developer/usagetray`, run from the clone, or set `USAGETRAY_REPO` to its absolute path.
-Before pushing, refresh the token snapshot and commit the generated device file:
+Any folder that a sync service keeps the same on every device works. UsageTray looks for it in this order:
 
-```sh
-cargo run --locked -q -p usagetray-tui -- --usage --range all --group device --mode tokens
-git add crates/core/data/usage/
-git commit -m "Update device usage history"
-git push
-```
+1. `USAGETRAY_SYNC_DIR`, an absolute path.
+2. `sync-dir.txt` beside the local database (the installers write it when `USAGETRAY_SYNC_DIR` is set while they run).
+3. A `UsageTray` folder in an Obsidian vault on iCloud Drive: `~/Library/Mobile Documents/iCloud~md~obsidian/Documents/<vault>/UsageTray` on macOS, `%USERPROFILE%\iCloudDrive\iCloud~md~obsidian\<vault>\UsageTray` on Windows and from WSL. When several vaults have one, the first by name is used.
 
-The same commands work in PowerShell from the Windows clone.
-On the other device, `git pull` obtains the committed history; open Report (Device / All), restart, or press Refresh to import it.
-A running report reloads when reopened or its range/group changes.
-A rebuild is unnecessary for pulled JSON data once this version is installed.
-Git only transfers committed snapshots: UsageTray does not silently commit, pull or push code.
+With none of these, history stays on the device. Create the folder once and every device picks it up on its next refresh; open Report (Device / All), restart, or press Refresh to import the other devices' files.
+Nothing is committed to this repository, and UsageTray never commits, pulls or pushes.
 
 ## Build
 

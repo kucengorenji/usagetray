@@ -76,7 +76,10 @@ pub fn parse_agy_ssh_wrapper_content(profile: &str, content: &str) -> Option<Agy
             continue;
         }
         let lower = trimmed.to_ascii_lowercase();
-        if lower.starts_with("@rem ") || lower == "@rem" || lower.starts_with("rem ") || lower == "rem"
+        if lower.starts_with("@rem ")
+            || lower == "@rem"
+            || lower.starts_with("rem ")
+            || lower == "rem"
         {
             continue;
         }
@@ -121,8 +124,8 @@ pub fn parse_agy_ssh_wrapper_content(profile: &str, content: &str) -> Option<Agy
                     && user
                         .chars()
                         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
-                let local_host =
-                    host.eq_ignore_ascii_case("127.0.0.1") || host.eq_ignore_ascii_case("localhost");
+                let local_host = host.eq_ignore_ascii_case("127.0.0.1")
+                    || host.eq_ignore_ascii_case("localhost");
                 if valid_user && local_host {
                     dest = Some((user.to_string(), host.to_string()));
                 }
@@ -214,7 +217,9 @@ pub fn agy_snapshot_dirs() -> Vec<PathBuf> {
 /// Profile suffix for a shared Antigravity snapshot (`agy-agy2.json` → `agy2`).
 pub fn agy_snapshot_profile(path: &Path) -> Option<String> {
     let name = path.file_name()?.to_str()?;
-    if name.starts_with('.') || name.len() < 5 || !name[name.len() - 5..].eq_ignore_ascii_case(".json")
+    if name.starts_with('.')
+        || name.len() < 5
+        || !name[name.len() - 5..].eq_ignore_ascii_case(".json")
     {
         return None;
     }
@@ -876,7 +881,10 @@ ssh -t -i "C:\Users\Microsoft\.ssh\id_mikael2" -o StrictHostKeyChecking=no -o Lo
         let runas = "@echo off\nrunas /user:mikael2 \"powershell.exe\"\n";
         assert!(parse_agy_ssh_wrapper_content("agy2-win", runas).is_none());
         assert_eq!(agy_ssh_profile(Path::new("agy.cmd")), None);
-        assert_eq!(agy_ssh_profile(Path::new("agy2.cmd")).as_deref(), Some("agy2"));
+        assert_eq!(
+            agy_ssh_profile(Path::new("agy2.cmd")).as_deref(),
+            Some("agy2")
+        );
     }
 
     #[test]
@@ -894,10 +902,21 @@ ssh -t -i "C:\Users\Microsoft\.ssh\id_mikael2" -o StrictHostKeyChecking=no -o Lo
             ),
         )
         .unwrap();
-        std::fs::write(tmp.join("agy.cmd"), "@echo off\nssh -i x mikael2@127.0.0.1\n").unwrap();
-        std::fs::write(tmp.join("agy2-win.cmd"), "@echo off\nrunas /user:mikael2 cmd\n").unwrap();
+        std::fs::write(
+            tmp.join("agy.cmd"),
+            "@echo off\nssh -i x mikael2@127.0.0.1\n",
+        )
+        .unwrap();
+        std::fs::write(
+            tmp.join("agy2-win.cmd"),
+            "@echo off\nrunas /user:mikael2 cmd\n",
+        )
+        .unwrap();
 
-        let found = discover_agy_ssh_in(&tmp, Some(Path::new(r"C:\Windows\System32\OpenSSH\ssh.exe")));
+        let found = discover_agy_ssh_in(
+            &tmp,
+            Some(Path::new(r"C:\Windows\System32\OpenSSH\ssh.exe")),
+        );
         assert_eq!(found.len(), 1);
         assert!(found[0].id.starts_with(AGY_SSH_PREFIX));
         assert_eq!(found[0].provider, Provider::Antigravity);

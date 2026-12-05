@@ -2,3 +2,5 @@
 /dist
 .DS_Store
 *.p12
+/crates/core/data/usage/
+/crates/core/data/usage-history.json
