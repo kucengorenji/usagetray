@@ -36,37 +36,6 @@ impl ProbeCmd {
         self.env.push((k.to_string(), v.into()));
         self
     }
-
-    /// Run the same command inside a WSL distro, where `program` is a Linux path.
-    ///
-    /// Uses `--exec` with `env`, never a shell: `wsl.exe -- <cmd>` re-parses the line with the
-    /// user's login shell and breaks quoting. `PATH` starts with the program's own directory,
-    /// so a Node CLI installed with nvm finds its `node`.
-    pub fn in_wsl(self, distro: &str) -> Self {
-        let program = self.program.to_string_lossy().replace('\\', "/");
-        let dir = program.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
-        let mut args: Vec<String> = ["-d", distro, "--cd", "~", "--exec", "env"]
-            .into_iter()
-            .map(String::from)
-            .collect();
-        for k in &self.env_remove {
-            args.push("-u".into());
-            args.push(k.clone());
-        }
-        args.push(format!(
-            "PATH={dir}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-        ));
-        for (k, v) in &self.env {
-            args.push(format!("{k}={v}"));
-        }
-        args.push(program);
-        args.extend(self.args);
-        ProbeCmd {
-            program: PathBuf::from("wsl.exe"),
-            args,
-            ..Default::default()
-        }
-    }
 }
 
 /// Owns a probe's process tree. On Unix the child leads its own process group; on Windows
@@ -251,9 +220,24 @@ pub async fn jsonl_exchange(
 
 /// Run to completion and return stdout, killing the process tree on timeout.
 pub async fn run_capture(cmd: ProbeCmd, timeout: Duration) -> anyhow::Result<String> {
+    Ok(run_capture_until_diagnostic(cmd, timeout, None)
+        .await?
+        .unwrap_or_default())
+}
+
+/// Return None if stderr indicates the probe needs interactive input.
+pub async fn run_capture_until_diagnostic(
+    cmd: ProbeCmd,
+    timeout: Duration,
+    stop: Option<fn(&str) -> bool>,
+) -> anyhow::Result<Option<String>> {
     let mut c = command(&cmd);
     c.stdin(Stdio::null());
+    if stop.is_some() {
+        c.stderr(Stdio::piped());
+    }
     let mut child = c.spawn()?;
+    let stderr = child.stderr.take();
     let mut stdout = child
         .stdout
         .take()
@@ -261,16 +245,40 @@ pub async fn run_capture(cmd: ProbeCmd, timeout: Duration) -> anyhow::Result<Str
     let mut guard = Guard::new(child);
     let mut buf = Vec::new();
     let read = tokio::time::timeout(timeout, async {
-        stdout.read_to_end(&mut buf).await?;
-        if let Some(child) = guard.child.as_mut() {
-            child.wait().await?;
+        let capture = async {
+            stdout.read_to_end(&mut buf).await?;
+            if let Some(child) = guard.child.as_mut() {
+                child.wait().await?;
+            }
+            Ok::<_, std::io::Error>(true)
+        };
+        match (stderr, stop) {
+            (Some(stderr), Some(stop)) => {
+                let diagnostic = async {
+                    let mut reader = BufReader::new(stderr);
+                    let mut line = Vec::new();
+                    while reader.read_until(b'\n', &mut line).await? != 0 {
+                        if stop(&String::from_utf8_lossy(&line)) {
+                            return Ok::<_, std::io::Error>(false);
+                        }
+                        line.clear();
+                    }
+                    std::future::pending().await
+                };
+                tokio::select! {
+                    biased;
+                    result = diagnostic => result,
+                    result = capture => result,
+                }
+            }
+            _ => capture.await,
         }
-        Ok::<_, std::io::Error>(())
     })
     .await;
     guard.kill();
     match read {
-        Ok(Ok(())) => Ok(String::from_utf8_lossy(&buf).into_owned()),
+        Ok(Ok(true)) => Ok(Some(String::from_utf8_lossy(&buf).into_owned())),
+        Ok(Ok(false)) => Ok(None),
         Ok(Err(e)) => Err(e.into()),
         Err(_) => anyhow::bail!("timed out after {}s", timeout.as_secs()),
     }
@@ -302,41 +310,21 @@ mod tests {
         assert!(run_capture(cmd, Duration::from_millis(300)).await.is_err());
         assert!(start.elapsed() < Duration::from_secs(5));
     }
-}
 
-#[cfg(test)]
-mod wsl_tests {
-    use super::*;
-
-    #[test]
-    fn wsl_wrap_execs_without_a_shell() {
-        let c = ProbeCmd::new(
-            "/home/u/.nvm/versions/node/v24/bin/codex",
-            &["--a", "it's", ""],
-        )
-        .env("CODEX_HOME", "/home/u/.codex-w")
-        .env_remove("CLAUDE_CONFIG_DIR")
-        .in_wsl("Ubuntu");
-        assert_eq!(c.program, PathBuf::from("wsl.exe"));
-        assert_eq!(
-            c.args,
-            [
-                "-d",
-                "Ubuntu",
-                "--cd",
-                "~",
-                "--exec",
-                "env",
-                "-u",
-                "CLAUDE_CONFIG_DIR",
-                "PATH=/home/u/.nvm/versions/node/v24/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-                "CODEX_HOME=/home/u/.codex-w",
-                "/home/u/.nvm/versions/node/v24/bin/codex",
-                "--a",
-                "it's",
-                "",
-            ]
+    #[tokio::test]
+    async fn diagnostic_stops_a_probe_waiting_for_input() {
+        let cmd = ProbeCmd::new(
+            "/bin/sh",
+            &["-c", "echo 'authentication required' >&2; sleep 30"],
         );
-        assert!(c.env.is_empty() && c.env_remove.is_empty());
+        let result = run_capture_until_diagnostic(
+            cmd,
+            Duration::from_secs(2),
+            Some(|line| line.contains("authentication required")),
+        )
+        .await
+        .unwrap();
+        assert!(result.is_none());
     }
 }
+

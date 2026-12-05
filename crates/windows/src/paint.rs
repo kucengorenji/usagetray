@@ -12,7 +12,7 @@ use usagetray_core::fmt as format;
 use usagetray_core::model::{Provider, WindowKind};
 use usagetray_core::pricing::{format_cost, CostMode, ESTIMATE_LABEL};
 use usagetray_core::state::{
-    account_names, interval_short_label, AccountDto, AccountNames, Freshness, WindowDto,
+    account_names, interval_short_label, AccountDto, AccountNames, FoundDto, Freshness, WindowDto,
     REFRESH_CHOICES,
 };
 use usagetray_core::{StateDto, UsageReport};
@@ -110,7 +110,6 @@ pub enum Action {
     Hover,
     Page(Page),
     Refresh,
-    Start(String),
     Range(usize),
     Group(usize),
     Mode(usize),
@@ -635,11 +634,12 @@ pub fn tooltip(c: &mut Canvas, hits: &[Hit], mouse: Option<(f32, f32)>, bounds: 
     let (text, anchor) = text;
     let font = Font::text(11.5).num();
     let lines: Vec<&str> = text.lines().collect();
-    let w = lines
+    let w = (lines
         .iter()
         .map(|l| c.measure(l, font).0)
         .fold(0.0, f32::max)
-        + 20.0;
+        + 20.0)
+        .min(bounds.w - 16.0);
     let lh = 17.0;
     let h = lines.len() as f32 * lh + 12.0;
     let mut x = (anchor.right() - w).max(bounds.x + 8.0);
@@ -1066,6 +1066,40 @@ pub struct Gauge<'a> {
     pub inner: &'a WindowDto,
     pub outer: Option<&'a WindowDto>,
     pub alert: Option<Alert>,
+    /// Side limits the rings don't show (Antigravity's Argon or partner-model quotas) that
+    /// are low or used up, tightest first.
+    pub side: Vec<(&'a WindowDto, Alert)>,
+}
+
+impl Gauge<'_> {
+    fn side_alert(&self) -> Option<Alert> {
+        self.side.first().map(|(_, a)| *a)
+    }
+}
+
+/// "Gemini 4 Argon Weekly Limit: 70% used · resets in 5d 23h".
+fn side_tooltip(side: &[(&WindowDto, Alert)], now: DateTime<Utc>) -> String {
+    side.iter()
+        .map(|(w, alert)| {
+            let mut s = format!(
+                "{}: {:.0}% used ({})",
+                w.label,
+                w.used_percent,
+                alert.label()
+            );
+            if let Some(t) = w.resets_at.filter(|t| *t > now) {
+                s.push_str(&format!(
+                    " · resets in {} ({})",
+                    format::until(t, now),
+                    when(t, now)
+                ));
+            } else if w.reset_since_check {
+                s.push_str(" · reset since last check");
+            }
+            s
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn is_weekly(k: WindowKind) -> bool {
@@ -1087,11 +1121,19 @@ pub fn gauges(accounts: &[AccountDto]) -> Vec<Gauge<'_>> {
             let tightest_left = weekly
                 .map(|w| w.left_percent.min(inner.left_percent))
                 .unwrap_or(inner.left_percent);
+            let mut side: Vec<_> = a
+                .windows
+                .iter()
+                .filter(|w| w.kind == WindowKind::Other && !std::ptr::eq(*w, inner))
+                .filter_map(|w| Some((w, Alert::of(w.left_percent)?)))
+                .collect();
+            side.sort_by(|x, y| x.0.left_percent.total_cmp(&y.0.left_percent));
             Some(Gauge {
                 account: a,
                 inner,
                 outer: weekly.filter(|w| !std::ptr::eq(*w, inner)),
                 alert: Alert::of(tightest_left),
+                side,
             })
         })
         .collect()
@@ -1317,6 +1359,14 @@ fn ring_cell(
     if let Some(alert) = g.alert {
         let (ax, ay) = (cx + RING_D / 2.0 - 2.0, cy - RING_D / 2.0 + 3.0);
         draw_alert_badge(c, ax, ay, 8.0, alert);
+    }
+    if let Some(alert) = g.side_alert() {
+        let (ax, ay) = (cx + RING_D / 2.0 - 2.0, cy + RING_D / 2.0 - 3.0);
+        draw_alert_badge(c, ax, ay, 7.0, alert);
+        hits.push(Hit {
+            r: Rect::new(ax - 9.0, ay - 9.0, 18.0, 18.0),
+            action: Action::Tooltip(side_tooltip(&g.side, v.now)),
+        });
     }
     let ty = cy + RING_D / 2.0 + 13.0;
     c.text(
@@ -1812,39 +1862,100 @@ const PREFERRED_H: f32 = 430.0;
 /// A provider's cards stay in one column up to this tall.
 const GROUP_H: f32 = 600.0;
 
-/// Each block goes to the shortest column so far, in order.
-fn pack(heights: &[f32], count: usize) -> Vec<Vec<usize>> {
-    if count == 0 {
-        return Vec::new();
-    }
-    let mut cols = vec![Vec::new(); count];
-    let mut filled = vec![0f32; count];
-    for (i, h) in heights.iter().enumerate() {
-        let shortest = (0..count)
-            .min_by(|a, b| filled[*a].total_cmp(&filled[*b]))
-            .unwrap_or(0);
-        if !cols[shortest].is_empty() {
-            filled[shortest] += CARD_GAP;
-        }
-        cols[shortest].push(i);
-        filled[shortest] += h;
-    }
-    cols.retain(|c| !c.is_empty());
-    cols
+/// Splitting a provider's cards across columns must lower the tallest column by at least
+/// this much; otherwise its cards stay together.
+const SPLIT_GAIN: f32 = 64.0;
+
+/// Height of a column holding these blocks.
+fn stack_h(col: &[usize], heights: &[f32]) -> f32 {
+    col.iter().map(|i| heights[*i]).sum::<f32>() + col.len().saturating_sub(1) as f32 * CARD_GAP
 }
 
 fn column_height(cols: &[Vec<usize>], heights: &[f32]) -> f32 {
-    cols.iter()
-        .map(|col| {
-            col.iter().map(|i| heights[*i]).sum::<f32>()
-                + col.len().saturating_sub(1) as f32 * CARD_GAP
-        })
-        .fold(0.0, f32::max)
+    cols.iter().map(|c| stack_h(c, heights)).fold(0.0, f32::max)
 }
 
-/// The cards (by index) in each column. Each group (a provider's accounts) stays in one
-/// column unless it alone is taller than `GROUP_H`; the fewest columns that keep the page
-/// under `PREFERRED_H` win, up to as many as fit in `max_w`.
+/// Spread blocks over at most `count` columns so the tallest column is as short as
+/// possible, then the columns as even as possible. Blocks keep their order inside a
+/// column and columns are ordered by their first block, so the page still reads in order.
+fn pack(heights: &[f32], count: usize) -> Vec<Vec<usize>> {
+    let n = heights.len();
+    if count == 0 || n == 0 {
+        return Vec::new();
+    }
+    let count = count.min(n);
+    let score = |cols: &[Vec<usize>]| {
+        let hs: Vec<f32> = cols.iter().map(|c| stack_h(c, heights)).collect();
+        let max = hs.iter().copied().fold(0.0, f32::max);
+        let min = hs.iter().copied().fold(f32::MAX, f32::min);
+        (max, max - min)
+    };
+    let better = |a: (f32, f32), b: (f32, f32)| {
+        a.0 < b.0 - 0.5 || ((a.0 - b.0).abs() <= 0.5 && a.1 < b.1 - 0.5)
+    };
+    let mut best: Option<(Vec<Vec<usize>>, (f32, f32))> = None;
+    // Every assignment while that stays small (a few accounts), else largest first.
+    let tries = (count as f64).powi(n as i32 - 1);
+    if tries <= 200_000.0 {
+        let mut assign = vec![0usize; n];
+        loop {
+            let mut cols = vec![Vec::new(); count];
+            for (i, c) in assign.iter().enumerate() {
+                cols[*c].push(i);
+            }
+            if cols.iter().all(|c| !c.is_empty()) {
+                let sc = score(&cols);
+                if best.as_ref().is_none_or(|(_, b)| better(sc, *b)) {
+                    best = Some((cols, sc));
+                }
+            }
+            // Next assignment; block 0 always starts column 0.
+            let mut k = n - 1;
+            loop {
+                if k == 0 {
+                    break;
+                }
+                assign[k] += 1;
+                if assign[k] < count {
+                    break;
+                }
+                assign[k] = 0;
+                k -= 1;
+            }
+            if k == 0 {
+                break;
+            }
+        }
+    }
+    let mut cols = match best {
+        Some((cols, _)) => cols,
+        None => {
+            let mut order: Vec<usize> = (0..n).collect();
+            order.sort_by(|a, b| heights[*b].total_cmp(&heights[*a]));
+            let mut cols = vec![Vec::new(); count];
+            let mut filled = vec![0f32; count];
+            for i in order {
+                let c = (0..count)
+                    .min_by(|a, b| filled[*a].total_cmp(&filled[*b]))
+                    .unwrap_or(0);
+                filled[c] += heights[i] + if cols[c].is_empty() { 0.0 } else { CARD_GAP };
+                cols[c].push(i);
+            }
+            cols
+        }
+    };
+    for c in &mut cols {
+        c.sort_unstable();
+    }
+    cols.retain(|c| !c.is_empty());
+    cols.sort_by_key(|c| c[0]);
+    cols
+}
+
+/// The cards (by index) in each column. A provider's cards stay in one column unless
+/// together they are taller than `GROUP_H`, or splitting them evens the columns out by
+/// `SPLIT_GAIN`; the fewest columns that keep the page under `PREFERRED_H` win, up to as
+/// many as fit in `max_w`.
 pub fn plan(groups: &[Vec<f32>], max_w: f32) -> Vec<Vec<usize>> {
     let heights: Vec<f32> = groups.iter().flatten().copied().collect();
     let mut units: Vec<Vec<usize>> = Vec::new();
@@ -1867,24 +1978,30 @@ pub fn plan(groups: &[Vec<f32>], max_w: f32) -> Vec<Vec<usize>> {
             units.push(run);
         }
     }
-    let unit_h: Vec<f32> = units
-        .iter()
-        .map(|u| u.iter().map(|i| heights[*i]).sum::<f32>() + (u.len() - 1) as f32 * CARD_GAP)
-        .collect();
+    let unit_h: Vec<f32> = units.iter().map(|u| stack_h(u, &heights)).collect();
     let fitting = ((max_w + CARD_GAP) / (CARD_W + CARD_GAP)) as usize;
-    let limit = fitting.min(units.len()).max(1);
-    let mut chosen = pack(&unit_h, limit);
-    for count in 1..=limit {
-        let cols = pack(&unit_h, count);
-        if column_height(&cols, &unit_h) <= PREFERRED_H {
+    let limit = fitting.min(heights.len()).max(1);
+    let arrange = |count: usize| -> Vec<Vec<usize>> {
+        let grouped: Vec<Vec<usize>> = pack(&unit_h, count)
+            .into_iter()
+            .map(|col| col.into_iter().flat_map(|u| units[u].clone()).collect())
+            .collect();
+        let single = pack(&heights, count);
+        if column_height(&single, &heights) + SPLIT_GAIN <= column_height(&grouped, &heights) {
+            single
+        } else {
+            grouped
+        }
+    };
+    let mut chosen = arrange(limit);
+    for count in 1..limit {
+        let cols = arrange(count);
+        if column_height(&cols, &heights) <= PREFERRED_H {
             chosen = cols;
             break;
         }
     }
     chosen
-        .into_iter()
-        .map(|col| col.into_iter().flat_map(|u| units[u].clone()).collect())
-        .collect()
 }
 
 /// Card heights and the plan for them, plus how many columns it uses.
@@ -2062,7 +2179,7 @@ fn account_rules_tooltip(
     lines.join("\n")
 }
 
-/// One account, all of it: its name, how old its reading is, every limit
+/// One account, all of it: its name, how old a stale reading is, every limit
 /// with its bar, what is left, when it resets and how the pace looks, and core's extras.
 /// Draws inside `r` and returns the height it needs.
 fn usage_card(
@@ -2108,6 +2225,7 @@ fn usage_card(
         });
         right = r.x - 5.0;
     }
+    // No Start button: whether each source runs is shown under Settings, Sources on this PC.
     if a.freshness != Freshness::Fresh {
         let (t, col) = match a.freshness {
             Freshness::Aging => (
@@ -2701,6 +2819,63 @@ fn report(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
 // ---------------------------------------------------------------------------------------
 // Settings.
 
+fn source_profiles(state: &StateDto) -> Vec<(String, Vec<&FoundDto>)> {
+    let mut groups = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for source in &state.found {
+        let key = match &source.account_key {
+            Some(account) => (source.provider, Some(account.as_str()), ""),
+            None => (source.provider, None, source.label.as_str()),
+        };
+        groups.entry(key).or_default().push(source);
+    }
+    let mut profiles: Vec<_> = groups
+        .into_iter()
+        .map(|((provider, account, _), sources)| {
+            let named_profile = sources
+                .iter()
+                .filter_map(|source| source.label.split_once(" · "))
+                .min_by_key(|(client, _)| !client.starts_with("WSL "));
+            let title = match named_profile {
+                Some((_, name)) => {
+                    let name = match name {
+                        "work" => "Work",
+                        "borndigital" => "Born Digital",
+                        "work" => "work",
+                        name => name,
+                    };
+                    format!("{} · {name}", provider.name())
+                }
+                None if provider == Provider::Grok
+                    && sources.iter().any(|s| s.label == "Desktop") =>
+                {
+                    "Grok Bot".into()
+                }
+                None if account.is_some() => provider.name().into(),
+                None => format!("{} {}", provider.name(), sources[0].label),
+            };
+            (title, sources)
+        })
+        .collect();
+    let mut title_counts = HashMap::new();
+    for (title, _) in &profiles {
+        *title_counts.entry(title.clone()).or_insert(0) += 1;
+    }
+    let names = account_names(&state.accounts);
+    for (title, sources) in &mut profiles {
+        if title_counts[title] > 1 {
+            if let Some(account) = state
+                .accounts
+                .iter()
+                .find(|account| Some(account.key.as_str()) == sources[0].account_key.as_deref())
+            {
+                *title = format!("{title} · {}", names.title(account));
+            }
+        }
+    }
+    profiles.sort_by_key(|(title, sources)| (sources[0].provider, title.clone()));
+    profiles
+}
+
 fn settings(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
     let s = v.state;
     let col_w = ((area.w - 16.0) / 2.0).floor();
@@ -2825,7 +3000,8 @@ fn settings(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
 
     // Right column: what was found, and about.
     let mut y = right.y;
-    let found_h = (s.found.len().max(1) as f32) * 34.0 + 34.0;
+    let profiles = source_profiles(s);
+    let found_h = (profiles.len().max(1) as f32) * 34.0 + 34.0;
     c.fill_rrect(Rect::new(right.x, y, right.w, found_h), 14.0, CARD);
     c.text(
         "Sources on this PC",
@@ -2849,53 +3025,55 @@ fn settings(c: &mut Canvas, v: &View, hits: &mut Vec<Hit>, area: Rect) -> f32 {
         );
         y += 34.0;
     }
-    for f in &s.found {
+    for (title, sources) in profiles {
         let r = Rect::new(right.x, y, right.w, 34.0);
-        logo(c, v, f.provider, r.x + 22.0, r.cy(), 16.0);
-        let dot = if f.running { GREEN } else { Color::white(0.25) };
+        logo(c, v, sources[0].provider, r.x + 22.0, r.cy(), 16.0);
+        let running = sources.iter().filter(|source| source.running).count();
+        let dot = match running {
+            0 => Color::white(0.25),
+            n if n == sources.len() => GREEN,
+            _ => ORANGE,
+        };
         c.circle(r.right() - 20.0, r.y + 11.0, 3.5, dot);
-        // Only a stopped source whose account has nothing else running offers Start.
-        let start_w = if f.can_start {
-            let bw = c.measure("Start", Font::semibold(11.0)).0 + 20.0;
-            pill_button(
-                c,
-                v,
-                hits,
-                r.right() - 32.0 - bw,
-                r.cy(),
-                "Start",
-                Action::Start(f.id.clone()),
-                true,
-            );
-            bw + 8.0
-        } else {
-            0.0
-        };
-        let title = if f.hidden {
-            format!("{} {} · hidden", f.provider.name(), f.label)
-        } else {
-            format!("{} {}", f.provider.name(), f.label)
-        };
         c.text(
             &title,
             Font::text(12.5),
             r.x + 38.0,
             r.y + 11.0,
-            r.w - 70.0 - start_w,
-            if f.hidden { TEXT3 } else { TEXT },
+            r.w - 70.0,
+            if sources.iter().all(|source| source.hidden) {
+                TEXT3
+            } else {
+                TEXT
+            },
             Align::Left,
         );
-        let detail = f.problem.clone().unwrap_or_else(|| f.path.clone());
-        let dcol = if f.problem.is_some() { ORANGE } else { TEXT3 };
+        let detail = format!("{running} of {} sources available", sources.len());
         c.text(
             &detail,
             Font::text(11.0),
             r.x + 38.0,
             r.y + 25.0,
-            r.w - 52.0 - start_w,
-            dcol,
+            r.w - 52.0,
+            TEXT2,
             Align::Left,
         );
+        let tooltip = sources
+            .iter()
+            .map(|source| {
+                let status = source.problem.as_deref().unwrap_or(if source.running {
+                    "Available"
+                } else {
+                    "Unavailable"
+                });
+                format!("{} · {status}\n{}", source.label, source.path)
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        hits.push(Hit {
+            r,
+            action: Action::Tooltip(tooltip),
+        });
         y += 34.0;
     }
     y += 2.0 + 12.0;
@@ -3029,6 +3207,21 @@ mod tests {
         assert_eq!(cols, vec![vec![0, 1], vec![2, 3]]);
         // No room for two.
         assert_eq!(plan(&[vec![300.0], vec![300.0]], 400.0).len(), 1);
+    }
+
+    #[test]
+    fn usage_cards_balance_columns_instead_of_stacking_one_side() {
+        // Claude, Codex, then two Antigravity cards: the old greedy packing put all three
+        // others under Codex and left Claude alone in a short column.
+        let groups = [vec![182.0], vec![157.0], vec![265.0, 265.0]];
+        let cols = plan(&groups, 740.0);
+        assert_eq!(cols, vec![vec![0, 2], vec![1, 3]]);
+        let heights: Vec<f32> = groups.iter().flatten().copied().collect();
+        let hs: Vec<f32> = cols.iter().map(|c| stack_h(c, &heights)).collect();
+        assert!((hs[0] - hs[1]).abs() < 40.0, "{hs:?}");
+        // A small gain keeps a provider's cards together.
+        let cols = plan(&[vec![200.0], vec![180.0], vec![150.0, 150.0]], 740.0);
+        assert_eq!(cols, vec![vec![0, 1], vec![2, 3]]);
     }
 
     #[test]

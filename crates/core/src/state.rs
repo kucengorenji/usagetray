@@ -166,7 +166,7 @@ pub struct AccountDto {
     pub syncing: bool,
     /// Lowest percent left over the 5-hour and weekly windows (or all windows).
     pub left_percent: Option<f64>,
-    /// Global rule symlink checks for this account's CLI/WSL profiles.
+    /// Global rule symlink checks for this account's CLI profiles.
     #[serde(default)]
     pub rules: Vec<crate::rules::RuleCheck>,
 }
@@ -192,6 +192,8 @@ pub struct FoundDto {
     /// The instance id, for `Core::start_instance`.
     #[serde(default)]
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_key: Option<String>,
     pub provider: Provider,
     pub label: String,
     pub kind: InstanceKind,
@@ -294,6 +296,84 @@ fn pick(readings: &[&Reading]) -> Option<usize> {
     }
 }
 
+/// The account's extras, with reset grants from its newest live reading. Only live probes
+/// ask for grants (Claude's reset endpoint, Codex's app-server); a newer passive reading,
+/// such as Claude Desktop's plan usage history, never carries them and must not hide the
+/// grants the last probe read. Grants past their deadline are dropped.
+fn account_extras(best: &Reading, readings: &[&Reading], now: DateTime<Utc>) -> Vec<Extra> {
+    if best.live {
+        return best.extras.clone();
+    }
+    // A probe whose grant request failed (rate limited, login rejected) carries none, so
+    // take the newest probe that did return grants; expired ones are dropped below.
+    let has_grants = |r: &&&Reading| r.extras.iter().any(|e| e.reset.is_some());
+    let Some(probe) = readings
+        .iter()
+        .filter(|r| r.live)
+        .filter(has_grants)
+        .max_by_key(|r| r.observed_at)
+        .or_else(|| {
+            readings
+                .iter()
+                .filter(|r| r.live)
+                .max_by_key(|r| r.observed_at)
+        })
+    else {
+        return best.extras.clone();
+    };
+    let mut extras: Vec<Extra> = best
+        .extras
+        .iter()
+        .filter(|e| e.reset.is_none())
+        .cloned()
+        .collect();
+    extras.extend(
+        probe
+            .extras
+            .iter()
+            .filter(|e| {
+                e.reset
+                    .as_ref()
+                    .is_some_and(|g| g.expires_at.is_none_or(|t| t > now))
+            })
+            .cloned(),
+    );
+    extras
+}
+
+/// The best reading's windows, with reset times a passive reading lacks taken from the
+/// newest live probe of the same account. Claude Desktop's plan usage history stores only
+/// percentages, so when the CLI is signed out or rate limited the card still shows when
+/// the 5-hour and weekly windows reset. Only reset times still in the future carry over.
+fn with_known_resets(
+    best: &Reading,
+    readings: &[&Reading],
+    now: DateTime<Utc>,
+) -> Vec<LimitWindow> {
+    let mut windows = best.windows.clone();
+    if best.live {
+        return windows;
+    }
+    for w in windows.iter_mut().filter(|w| w.resets_at.is_none()) {
+        let known = readings
+            .iter()
+            .filter(|r| r.live)
+            .filter_map(|r| {
+                r.windows
+                    .iter()
+                    .find(|x| x.kind == w.kind && x.label == w.label)
+                    .and_then(|x| x.resets_at.map(|t| (r.observed_at, t, x.window_mins)))
+            })
+            .filter(|(_, t, _)| *t > now)
+            .max_by_key(|(at, _, _)| *at);
+        if let Some((_, t, mins)) = known {
+            w.resets_at = Some(t);
+            w.window_mins = w.window_mins.or(mins);
+        }
+    }
+    windows
+}
+
 fn history_span(kind: WindowKind) -> Duration {
     match kind {
         WindowKind::FiveHour => Duration::hours(24),
@@ -308,7 +388,9 @@ pub fn pace(
     points: &[(DateTime<Utc>, f64)],
     now: DateTime<Utc>,
 ) -> Option<PaceDto> {
-    if !window.kind.is_primary() || window.used_percent >= 100.0 {
+    // Side quotas with a known length (Antigravity's Argon, partner models) get a pace too.
+    let limit = window.kind.is_primary() || window.window_mins.is_some();
+    if !limit || window.used_percent >= 100.0 {
         return None;
     }
     let mut rate = None;
@@ -436,6 +518,13 @@ pub fn build_with(
     now: DateTime<Utc>,
 ) -> StateDto {
     let latest = store.latest().unwrap_or_default();
+    let bot_accounts: std::collections::HashSet<_> = latest
+        .iter()
+        .filter(|r| {
+            r.instance_id.starts_with("grok-desktop:") && inv.find(&r.instance_id).is_some()
+        })
+        .map(|r| r.identity.key.as_str())
+        .collect();
     let mut groups: BTreeMap<String, Vec<&Reading>> = BTreeMap::new();
     // Instance id → the account its newest reading is from, and whether that one is shown.
     // A profile signed in to another account since keeps its old reading, but belongs to
@@ -445,6 +534,22 @@ pub fn build_with(
         .iter()
         .filter(|r| r.identity.provider != Provider::Cursor)
     {
+        if inv_loaded {
+            let source = r.instance_id.split_once(':').map(|(kind, _)| kind);
+            if matches!(
+                source,
+                Some("codex-cli" | "codex-wsl" | "grok-cli" | "grok-desktop")
+            ) && inv.find(&r.instance_id).is_none()
+            {
+                continue;
+            }
+            // The CLI may have supplied a reading under a desktop account's key.
+            if r.identity.key.starts_with("grok:bot:")
+                && !bot_accounts.contains(r.identity.key.as_str())
+            {
+                continue;
+            }
+        }
         let profile = settings
             .account_profiles
             .iter()
@@ -475,12 +580,17 @@ pub fn build_with(
             .iter()
             .copied()
             .filter(|r| {
-                r.windows
-                    .iter()
-                    .any(|w| w.resets_at.is_none_or(|t| t > now))
+                r.windows.iter().any(|w| match w.resets_at {
+                    Some(reset) => reset > now,
+                    None if r.identity.provider == Provider::Claude => w
+                        .window_mins
+                        .is_none_or(|mins| r.observed_at + Duration::minutes(mins) > now),
+                    None => true,
+                })
             })
             .collect();
-        let candidates = if profile.is_some() && !measured.is_empty() {
+        let prefer_measured = profile.is_some() || rs[0].identity.provider == Provider::Claude;
+        let candidates = if prefer_measured && !measured.is_empty() {
             &measured
         } else {
             &rs
@@ -501,8 +611,7 @@ pub fn build_with(
             .collect();
         snaps.sort_by_key(|(at, _)| *at);
         snaps.dedup_by_key(|(at, _)| *at);
-        let mut windows: Vec<WindowDto> = best
-            .windows
+        let mut windows: Vec<WindowDto> = with_known_resets(best, &rs, now)
             .iter()
             .map(|w| window_dto(w, &snaps, now))
             .collect();
@@ -522,13 +631,13 @@ pub fn build_with(
                     running: i.running,
                     problem: i.problem.clone(),
                 },
-                // Seen before but not found now: a stopped WSL distro, a removed profile.
+                // WSL is no longer a source; its saved readings stay as history only.
+                None if r.instance_id.contains("-wsl:") => continue,
+                // Seen before but not found now: a removed profile.
                 None => InstanceChip {
                     id: r.instance_id.clone(),
                     label: offline_label(&r.instance_id),
-                    kind: if r.instance_id.contains("-wsl:") {
-                        InstanceKind::Wsl
-                    } else if r.instance_id.starts_with("grok-desktop:") {
+                    kind: if r.instance_id.starts_with("grok-desktop:") {
                         InstanceKind::Desktop
                     } else {
                         InstanceKind::Cli
@@ -568,7 +677,7 @@ pub fn build_with(
             instances,
             left_percent: left_of(&windows),
             windows,
-            extras: best.extras.clone(),
+            extras: account_extras(best, &rs, now),
             note: best.note.clone(),
             no_source: inv_loaded && !present,
             syncing: false,
@@ -644,12 +753,13 @@ pub fn build_with(
                 && a.instances.iter().any(|c| c.id != id && c.running)
         })
     };
-    let mut found: Vec<FoundDto> = inv
+    let found: Vec<FoundDto> = inv
         .instances
         .iter()
         .filter(|i| i.provider != Provider::Cursor)
         .map(|i| FoundDto {
             id: i.id.clone(),
+            account_key: newest.get(i.id.as_str()).map(|(_, key, _)| key.clone()),
             provider: i.provider,
             label: i.label.clone(),
             kind: i.kind,
@@ -662,32 +772,6 @@ pub fn build_with(
             problem: i.problem.clone(),
         })
         .collect();
-    // A WSL distro that is not running is missing from the inventory, but can still be started.
-    if inv_loaded {
-        for a in &accounts {
-            for c in &a.instances {
-                if c.kind != InstanceKind::Wsl
-                    || inv.find(&c.id).is_some()
-                    || found.iter().any(|f| f.id == c.id)
-                {
-                    continue;
-                }
-                found.push(FoundDto {
-                    id: c.id.clone(),
-                    provider: a.provider,
-                    label: c.label.clone(),
-                    kind: c.kind,
-                    path: String::new(),
-                    running: false,
-                    // Only Windows can boot a distro (`Core::start_instance`).
-                    can_start: cfg!(windows) && !others_running(&c.id),
-                    hidden: false,
-                    problem: Some("Distro is not running".into()),
-                });
-            }
-        }
-    }
-
     StateDto {
         generated_at: now,
         lowest,
@@ -823,10 +907,6 @@ fn instance_profile_name(inst: &InstanceChip, provider: Provider) -> Option<Stri
 }
 
 fn offline_label(id: &str) -> String {
-    if let Some(rest) = id.split("-wsl:").nth(1) {
-        let distro = rest.split(':').next().unwrap_or("WSL");
-        return format!("WSL {distro}");
-    }
     let (kind, path) = id.split_once(':').unwrap_or(("", id));
     let name = std::path::Path::new(path)
         .file_name()
@@ -846,6 +926,14 @@ fn offline_label(id: &str) -> String {
             crate::platform::profile_name(std::path::Path::new(path)).or_else(|| suffix("Claude")),
         ),
         "agy-cli" | "" if id == "agy-cli" => return "CLI".into(),
+        "agy-ssh" => (
+            "SSH",
+            crate::discovery::agy_ssh_profile(std::path::Path::new(&name)),
+        ),
+        "agy-snapshot" => (
+            "Snapshot",
+            crate::discovery::agy_snapshot_profile(std::path::Path::new(&name)),
+        ),
         _ => return name,
     };
     match s.filter(|x| !x.is_empty()) {
@@ -919,8 +1007,12 @@ mod tests {
         assert_eq!(offline_label("codex-cli:/h/.codex"), "CLI");
         assert_eq!(offline_label("agy-cli"), "CLI");
         assert_eq!(
-            offline_label("codex-wsl:Ubuntu:/home/u/.codex"),
-            "WSL Ubuntu"
+            offline_label("agy-snapshot:/shared/agy-agy2.json"),
+            "Snapshot · agy2"
+        );
+        assert_eq!(
+            offline_label(r"agy-ssh:C:\Users\Microsoft\.local\bin\agy2.cmd"),
+            "SSH · agy2"
         );
     }
 
@@ -961,6 +1053,18 @@ mod tests {
         assert!((p.per_hour - 10.0).abs() < 0.1);
         assert!(p.lasts_until_reset);
         assert!(pace(&w(WindowKind::FiveHour, 100.0, None), &[], now).is_none());
+    }
+
+    #[test]
+    fn side_quota_with_a_length_has_pace_and_expected_line() {
+        let now = Utc::now();
+        // Antigravity's Argon: 70% used, opened a day ago, resets in 6 days.
+        let win = LimitWindow::new("Gemini 4 Argon Weekly Limit", WindowKind::Other, 70.0)
+            .resets(Some(now + Duration::days(6)))
+            .mins(Some(10080));
+        let dto = window_dto(&win, &[], now);
+        assert!((dto.pace.unwrap().per_hour - 70.0 / 24.0).abs() < 0.1);
+        assert!((dto.elapsed_percent.unwrap() - 100.0 / 7.0).abs() < 0.1);
     }
 
     #[test]
@@ -1041,6 +1145,151 @@ mod tests {
         assert!(a.no_source);
     }
 
+    #[test]
+    fn a_newer_passive_reading_keeps_the_probes_reset_grants() {
+        use crate::model::ResetGrant;
+        let store = Store::memory().unwrap();
+        let now = Utc::now();
+        let id = Identity {
+            key: "claude:o1".into(),
+            provider: Provider::Claude,
+            title: "a@b.c".into(),
+            subtitle: Some("Pro".into()),
+            rank: 3,
+        };
+        let grant = |label: &str, expires_at| Extra {
+            reset: Some(ResetGrant {
+                count: 1,
+                starts_at: None,
+                expires_at: Some(expires_at),
+                no_expiry: false,
+                paused: false,
+                usable_now: true,
+            }),
+            ..Extra::new(label, "1")
+        };
+        let probe = Reading {
+            identity: id.clone(),
+            instance_id: "claude-cli:/home/me/.claude".into(),
+            live: true,
+            observed_at: now - Duration::hours(2),
+            windows: vec![w(WindowKind::Weekly, 60.0, Some(now + Duration::days(4)))],
+            extras: vec![
+                grant("Full resets", now + Duration::days(22)),
+                grant("Fable resets", now - Duration::hours(1)),
+            ],
+            note: None,
+        };
+        let desktop = Reading {
+            identity: id,
+            instance_id: "claude-desktop:/x/Claude".into(),
+            live: false,
+            observed_at: now,
+            windows: vec![w(WindowKind::Weekly, 61.0, Some(now + Duration::days(4)))],
+            extras: vec![Extra::new("Weekly mix", "Claude Code 100%")],
+            note: None,
+        };
+        store.put_reading(&probe).unwrap();
+        store.put_reading(&desktop).unwrap();
+        let s = build(&store, &Inventory::default(), &Settings::default(), now);
+        let a = &s.accounts[0];
+        assert!(!a.live, "the newer desktop reading supplies the limits");
+        assert_eq!(a.windows[0].left_percent, 39.0);
+        let labels: Vec<_> = a.extras.iter().map(|e| e.label.as_str()).collect();
+        assert_eq!(labels, ["Weekly mix", "Full resets"]);
+    }
+
+    #[test]
+    fn signed_out_cli_keeps_reset_times_and_grants_under_desktop_readings() {
+        use crate::model::ResetGrant;
+        let store = Store::memory().unwrap();
+        let now = DateTime::from_timestamp_millis(Utc::now().timestamp_millis()).unwrap();
+        let id = Identity {
+            key: "claude:o1".into(),
+            provider: Provider::Claude,
+            title: "a@b.c".into(),
+            subtitle: Some("Pro".into()),
+            rank: 3,
+        };
+        let full = Extra {
+            reset: Some(ResetGrant {
+                count: 2,
+                starts_at: None,
+                expires_at: Some(now + Duration::days(7)),
+                no_expiry: false,
+                paused: false,
+                usable_now: true,
+            }),
+            ..Extra::new("Full resets", "2")
+        };
+        let five_reset = now + Duration::minutes(50);
+        let week_reset = now + Duration::days(3);
+        // An older probe that read the grants.
+        let with_grants = Reading {
+            identity: id.clone(),
+            instance_id: "claude-cli:/home/me/.claude-work".into(),
+            live: true,
+            observed_at: now - Duration::hours(3),
+            windows: vec![
+                w(
+                    WindowKind::FiveHour,
+                    10.0,
+                    Some(now - Duration::minutes(10)),
+                ),
+                w(WindowKind::Weekly, 70.0, Some(week_reset)),
+            ],
+            extras: vec![full],
+            note: None,
+        };
+        // A newer probe on another profile whose grant request was rate limited.
+        let without_grants = Reading {
+            identity: id.clone(),
+            instance_id: "claude-cli:/home/me/.claude".into(),
+            live: true,
+            observed_at: now - Duration::hours(1),
+            windows: vec![
+                w(WindowKind::FiveHour, 4.0, Some(five_reset)),
+                w(WindowKind::Weekly, 74.0, Some(week_reset)),
+            ],
+            extras: vec![Extra::new("Weekly mix", "Claude Code 100%")],
+            note: None,
+        };
+        // The newest reading: Claude Desktop, percentages only.
+        let desktop = Reading {
+            identity: id,
+            instance_id: "claude-desktop:/x/Claude".into(),
+            live: false,
+            observed_at: now,
+            windows: vec![
+                w(WindowKind::FiveHour, 6.0, None),
+                w(WindowKind::Weekly, 75.0, None),
+            ],
+            extras: vec![],
+            note: None,
+        };
+        for r in [&with_grants, &without_grants, &desktop] {
+            store.put_reading(r).unwrap();
+        }
+        let s = build(&store, &Inventory::default(), &Settings::default(), now);
+        let a = &s.accounts[0];
+        assert_eq!(a.observed_at, desktop.observed_at);
+        assert_eq!(a.windows[0].used_percent, 6.0);
+        assert_eq!(a.windows[0].resets_at, Some(five_reset));
+        assert_eq!(a.windows[1].used_percent, 75.0);
+        assert_eq!(a.windows[1].resets_at, Some(week_reset));
+        let labels: Vec<_> = a.extras.iter().map(|e| e.label.as_str()).collect();
+        assert_eq!(labels, ["Full resets"]);
+
+        // Once the known reset has passed, the desktop window shows no stale time.
+        let later = build(
+            &store,
+            &Inventory::default(),
+            &Settings::default(),
+            now + Duration::hours(1),
+        );
+        assert_eq!(later.accounts[0].windows[0].resets_at, None);
+    }
+
     fn reading(
         key: &str,
         provider: Provider,
@@ -1063,6 +1312,86 @@ mod tests {
             extras: vec![],
             note: None,
         }
+    }
+
+    #[test]
+    fn empty_claude_read_does_not_hide_a_measured_window() {
+        let store = Store::memory().unwrap();
+        let now = DateTime::from_timestamp_millis(Utc::now().timestamp_millis()).unwrap();
+        let mut cached = reading("claude:work", Provider::Claude, "Work", None, 58.0);
+        cached.instance_id = "claude-desktop:/h/Claude".into();
+        cached.observed_at = now - Duration::hours(2);
+        let mut empty = cached.clone();
+        empty.instance_id = "claude-cli:/h/.claude-work".into();
+        empty.live = true;
+        empty.observed_at = now;
+        empty.windows.clear();
+        empty.note = Some("This login has no plan limits".into());
+        store.put_reading(&cached).unwrap();
+        store.put_reading(&empty).unwrap();
+
+        let state = build(&store, &Inventory::default(), &Settings::default(), now);
+        let account = &state.accounts[0];
+        assert_eq!(account.windows[0].used_percent, 58.0);
+        assert_eq!(account.observed_at, cached.observed_at);
+        assert_eq!(account.note, None);
+
+        let later = build(
+            &store,
+            &Inventory::default(),
+            &Settings::default(),
+            now + Duration::days(7),
+        );
+        assert!(later.accounts[0].windows.is_empty());
+    }
+
+    #[test]
+    fn removed_grok_bot_hides_its_cache_and_previously_merged_cli() {
+        let store = Store::memory().unwrap();
+        let now = Utc::now();
+        let mut desktop = reading("grok:bot:account", Provider::Grok, "Grok Bot", None, 12.0);
+        desktop.instance_id = "grok-desktop:/h/Grok Bot".into();
+        let mut merged_cli = desktop.clone();
+        merged_cli.instance_id = "grok-cli:/h/.grok".into();
+        let cli = crate::limits::grok::reading(None, &merged_cli.instance_id, now);
+        for r in [&desktop, &merged_cli, &cli] {
+            store.put_reading(r).unwrap();
+        }
+        let state = build(&store, &Inventory::default(), &Settings::default(), now);
+        assert!(state.accounts.is_empty());
+        assert_eq!(store.latest().unwrap().len(), 3);
+
+        let mut installed = Inventory {
+            instances: vec![crate::model::Instance {
+                id: cli.instance_id,
+                provider: Provider::Grok,
+                kind: InstanceKind::Cli,
+                label: "CLI".into(),
+                home: "/h/.grok".into(),
+                bin: None,
+                launcher: None,
+                running: false,
+                problem: None,
+            }],
+            ..Inventory::default()
+        };
+        let state = build(&store, &installed, &Settings::default(), now);
+        assert_eq!(state.accounts.len(), 1);
+        assert_eq!(state.accounts[0].title, "Grok");
+
+        installed.instances.push(crate::model::Instance {
+            id: desktop.instance_id,
+            provider: Provider::Grok,
+            kind: InstanceKind::Desktop,
+            label: "Desktop".into(),
+            home: "/h/Grok Bot".into(),
+            bin: None,
+            launcher: None,
+            running: false,
+            problem: None,
+        });
+        let state = build(&store, &installed, &Settings::default(), now);
+        assert!(state.accounts.iter().any(|a| a.title == "Grok Bot"));
     }
 
     #[test]
@@ -1119,7 +1448,13 @@ mod tests {
             };
             store.put_reading(&r).unwrap();
         }
-        let s = build(&store, &Inventory::default(), &Settings::default(), now);
+        let s = build_with(
+            &store,
+            &Inventory::default(),
+            false,
+            &Settings::default(),
+            now,
+        );
         let names: Vec<_> = s.providers.iter().map(|p| p.provider).collect();
         assert_eq!(
             names,
@@ -1201,7 +1536,7 @@ mod tests {
             ],
             ..Settings::default()
         };
-        let s = build(&store, &Inventory::default(), &settings, now);
+        let s = build_with(&store, &Inventory::default(), false, &settings, now);
         assert_eq!(s.providers[0].accounts, 3);
         let a = &s.accounts[0];
         assert_eq!(a.title, "Personal");
@@ -1222,7 +1557,7 @@ mod tests {
         // A hidden profile drops out of the list; its readings stay stored.
         let mut hiding = settings.clone();
         hiding.account_profiles[1].hidden = true;
-        let hidden = build(&store, &Inventory::default(), &hiding, now);
+        let hidden = build_with(&store, &Inventory::default(), false, &hiding, now);
         assert!(hidden.accounts.iter().all(|a| a.title != "Work"));
         assert_eq!(hidden.accounts.len(), s.accounts.len() - 1);
 
@@ -1230,7 +1565,7 @@ mod tests {
         cli.windows[0].used_percent = 2.0;
         cli.observed_at = now;
         store.put_reading(&cli).unwrap();
-        let changed = build(&store, &Inventory::default(), &settings, now);
+        let changed = build_with(&store, &Inventory::default(), false, &settings, now);
         assert_eq!(
             changed.accounts.iter().map(|a| &a.key).collect::<Vec<_>>(),
             s.accounts.iter().map(|a| &a.key).collect::<Vec<_>>()
@@ -1240,7 +1575,7 @@ mod tests {
         cli.windows.clear();
         cli.observed_at = now + Duration::seconds(1);
         store.put_reading(&cli).unwrap();
-        let fallback = build(&store, &Inventory::default(), &settings, now);
+        let fallback = build_with(&store, &Inventory::default(), false, &settings, now);
         assert_eq!(fallback.accounts[0].windows[0].used_percent, 52.5);
         assert_eq!(
             fallback.accounts[0].observed_at.timestamp_millis(),
@@ -1271,7 +1606,24 @@ mod tests {
         store.put_reading(&a1).unwrap();
         store.put_reading(&a2).unwrap();
 
-        let s = build(&store, &Inventory::default(), &Settings::default(), now);
+        let mut inv = Inventory {
+            instances: [&a1, &a2]
+                .into_iter()
+                .map(|r| crate::model::Instance {
+                    id: r.instance_id.clone(),
+                    provider: Provider::Codex,
+                    kind: InstanceKind::Cli,
+                    label: "CLI".into(),
+                    home: r.instance_id.split_once(':').unwrap().1.into(),
+                    bin: None,
+                    launcher: None,
+                    running: false,
+                    problem: None,
+                })
+                .collect(),
+            ..Inventory::default()
+        };
+        let s = build(&store, &inv, &Settings::default(), now);
         let names = account_names(&s.accounts);
         assert_eq!(names.short(&s.accounts[0]), "codex");
         assert_eq!(names.short(&s.accounts[1]), "work");
@@ -1281,6 +1633,15 @@ mod tests {
             Some("me@company.com · Team")
         );
         assert_eq!(s.lowest.unwrap().account, "work");
+
+        inv.instances.pop();
+        let mut legacy = a2.clone();
+        legacy.instance_id = "codex-wsl:Ubuntu:/home/me/.codex-work".into();
+        store.put_reading(&legacy).unwrap();
+        let s = build(&store, &inv, &Settings::default(), now);
+        assert_eq!(s.accounts.len(), 1);
+        assert_eq!(s.accounts[0].key, a1.identity.key);
+        assert_eq!(store.latest().unwrap().len(), 3);
     }
 
     fn instance(
@@ -1356,24 +1717,6 @@ mod tests {
             .find(|f| f.id == "claude-desktop:/d")
             .unwrap();
         assert!(!desktop.can_start);
-    }
-
-    #[test]
-    fn a_stopped_wsl_distro_is_listed_as_a_startable_source() {
-        let store = Store::memory().unwrap();
-        let id = "claude-wsl:Ubuntu:/home/u/.claude";
-        store.put_reading(&read_from("claude:a", id)).unwrap();
-        let s = build(
-            &store,
-            &Inventory::default(),
-            &Settings::default(),
-            Utc::now(),
-        );
-        assert!(s.accounts[0].no_source);
-        let f = s.found.iter().find(|f| f.id == id).unwrap();
-        assert!(!f.running);
-        assert_eq!(f.can_start, cfg!(windows));
-        assert_eq!(f.label, "WSL Ubuntu");
     }
 
     #[test]

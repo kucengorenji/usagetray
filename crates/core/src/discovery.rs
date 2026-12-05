@@ -10,6 +10,254 @@ use crate::model::{Instance, InstanceKind, Provider};
 use crate::platform;
 use crate::util::home_dir;
 
+pub const AGY_SNAPSHOT_PREFIX: &str = "agy-snapshot:";
+pub const AGY_SSH_PREFIX: &str = "agy-ssh:";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgySshTarget {
+    pub profile: String,
+    pub slug: String,
+    pub user: String,
+    pub host: String,
+    pub key_path: PathBuf,
+}
+
+fn split_cmd_tokens(line: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut cur = String::new();
+    let mut in_quotes = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if in_quotes && chars.peek() == Some(&'"') => {
+                cur.push(chars.next().unwrap());
+            }
+            '"' => {
+                in_quotes = !in_quotes;
+            }
+            c if c.is_whitespace() && !in_quotes => {
+                if !cur.is_empty() {
+                    tokens.push(std::mem::take(&mut cur));
+                }
+            }
+            _ => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        tokens.push(cur);
+    }
+    tokens
+}
+
+pub fn agy_ssh_profile(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    if name.starts_with('.') || name.len() < 5 {
+        return None;
+    }
+    let lower = name.to_ascii_lowercase();
+    let stem = lower
+        .strip_suffix(".cmd")
+        .or_else(|| lower.strip_suffix(".bat"))?;
+    let raw_stem = &name[..stem.len()];
+    if raw_stem.len() <= 3 || !raw_stem[..3].eq_ignore_ascii_case("agy") {
+        return None;
+    }
+    Some(raw_stem.to_string())
+}
+
+pub fn parse_agy_ssh_wrapper_content(profile: &str, content: &str) -> Option<AgySshTarget> {
+    const VALUE_FLAGS: &[&str] = &[
+        "-o", "-p", "-l", "-F", "-J", "-b", "-c", "-D", "-E", "-I", "-L", "-m", "-O", "-Q", "-R",
+        "-S", "-W", "-w",
+    ];
+    for raw_line in content.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() || trimmed.starts_with("::") {
+            continue;
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with("@rem ") || lower == "@rem" || lower.starts_with("rem ") || lower == "rem"
+        {
+            continue;
+        }
+        let tokens = split_cmd_tokens(trimmed);
+        let Some(first) = tokens.first() else {
+            continue;
+        };
+        let cmd_name = Path::new(first.trim_start_matches('@'))
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let cmd_stem = cmd_name.strip_suffix(".exe").unwrap_or(&cmd_name);
+        if cmd_stem != "ssh" {
+            continue;
+        }
+        let mut key_path: Option<PathBuf> = None;
+        let mut dest: Option<(String, String)> = None;
+        let mut idx = 1;
+        while idx < tokens.len() {
+            let tok = &tokens[idx];
+            if tok == "-i" {
+                if let Some(val) = tokens.get(idx + 1) {
+                    if !val.is_empty() {
+                        key_path = Some(PathBuf::from(val));
+                    }
+                    idx += 2;
+                    continue;
+                }
+                break;
+            }
+            if VALUE_FLAGS.contains(&tok.as_str()) {
+                idx += 2;
+                continue;
+            }
+            if tok.starts_with('-') {
+                idx += 1;
+                continue;
+            }
+            if let Some((user, host)) = tok.split_once('@') {
+                let valid_user = !user.is_empty()
+                    && user
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+                let local_host =
+                    host.eq_ignore_ascii_case("127.0.0.1") || host.eq_ignore_ascii_case("localhost");
+                if valid_user && local_host {
+                    dest = Some((user.to_string(), host.to_string()));
+                }
+                break;
+            }
+            idx += 1;
+        }
+        if let (Some(key_path), Some((user, host))) = (key_path, dest) {
+            return Some(AgySshTarget {
+                profile: profile.to_string(),
+                slug: crate::limits::agy::profile_slug(profile),
+                user,
+                host,
+                key_path,
+            });
+        }
+    }
+    None
+}
+
+pub fn parse_agy_ssh_wrapper(path: &Path) -> Option<AgySshTarget> {
+    let profile = agy_ssh_profile(path)?;
+    let meta = std::fs::metadata(path).ok()?;
+    if meta.len() > 16 * 1024 {
+        return None;
+    }
+    let content = std::fs::read_to_string(path).ok()?;
+    parse_agy_ssh_wrapper_content(&profile, &content)
+}
+
+pub fn discover_agy_ssh_in(dir: &Path, ssh_bin: Option<&Path>) -> Vec<Instance> {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut found: Vec<(PathBuf, AgySshTarget)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            if !p.is_file() {
+                return None;
+            }
+            let target = parse_agy_ssh_wrapper(&p)?;
+            if !target.key_path.is_file() {
+                return None;
+            }
+            Some((p, target))
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    found
+        .into_iter()
+        .map(|(path, target)| Instance {
+            id: format!("{AGY_SSH_PREFIX}{}", path.display()),
+            provider: Provider::Antigravity,
+            kind: InstanceKind::Cli,
+            label: format!("SSH · {}", target.profile),
+            home: path,
+            bin: ssh_bin.map(Path::to_path_buf),
+            launcher: None,
+            running: ssh_bin.is_some(),
+            problem: ssh_bin
+                .is_none()
+                .then(|| "ssh not found on PATH".to_string()),
+        })
+        .collect()
+}
+
+pub fn agy_snapshot_dirs() -> Vec<PathBuf> {
+    if let Some(d) = std::env::var_os("USAGETRAY_SNAPSHOT_DIR").filter(|v| !v.is_empty()) {
+        return vec![PathBuf::from(d)];
+    }
+    #[cfg(windows)]
+    {
+        let base = std::env::var_os("PROGRAMDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+        vec![base.join("UsageTray").join("snapshots")]
+    }
+    #[cfg(target_os = "macos")]
+    {
+        vec![PathBuf::from("/Users/Shared/UsageTray/snapshots")]
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        Vec::new()
+    }
+}
+
+/// Profile suffix for a shared Antigravity snapshot (`agy-agy2.json` → `agy2`).
+pub fn agy_snapshot_profile(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    if name.starts_with('.') || name.len() < 5 || !name[name.len() - 5..].eq_ignore_ascii_case(".json")
+    {
+        return None;
+    }
+    let stem = &name[..name.len() - 5];
+    if stem.len() <= 4 || !stem[..4].eq_ignore_ascii_case("agy-") {
+        return None;
+    }
+    let rest = stem[4..].trim_matches(['-', '_', '.', ' ']);
+    (!rest.is_empty()).then(|| rest.to_string())
+}
+
+pub fn discover_agy_snapshots_in(dir: &Path) -> Vec<Instance> {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<(PathBuf, String)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            if !p.is_file() {
+                return None;
+            }
+            let profile = agy_snapshot_profile(&p)?;
+            Some((p, profile))
+        })
+        .collect();
+    paths.sort_by(|a, b| a.0.cmp(&b.0));
+    paths
+        .into_iter()
+        .map(|(path, profile)| Instance {
+            id: format!("{AGY_SNAPSHOT_PREFIX}{}", path.display()),
+            provider: Provider::Antigravity,
+            kind: InstanceKind::Cli,
+            label: format!("Snapshot · {profile}"),
+            home: path,
+            bin: None,
+            launcher: None,
+            running: true,
+            problem: None,
+        })
+        .collect()
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Inventory {
     pub instances: Vec<Instance>,
@@ -53,7 +301,7 @@ pub fn dirs_with_prefix(home: &Path, prefix: &str) -> Vec<PathBuf> {
     };
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().to_string();
-        if name.contains(".bak") || name.contains(".tmp") {
+        if name.contains(".bak") || name.contains(".tmp") || name.ends_with(".lock") {
             continue;
         }
         if (name == prefix
@@ -219,7 +467,6 @@ fn discover_grok_desktops(inv: &mut Inventory, base: &Path, running: &[String]) 
             bin: None,
             launcher: None,
             problem: None,
-            wsl: None,
         });
     }
 }
@@ -282,6 +529,8 @@ pub fn find_bin(name: &str) -> Option<PathBuf> {
         home.join(".local/bin"),
         home.join(".codex/packages/standalone/current/bin"),
         home.join(".claude/local"),
+        // The Antigravity app installs and updates `agy` here, without touching PATH.
+        home.join(".gemini/bin"),
         home.join(".npm-global/bin"),
         home.join(".bun/bin"),
         home.join(".volta/bin"),
@@ -302,7 +551,12 @@ pub fn find_bin(name: &str) -> Option<PathBuf> {
             dirs.push(local.join("AnthropicClaude"));
             dirs.push(local.join("Programs/claude"));
             dirs.push(local.join("Programs/claude-code"));
+            dirs.push(local.join("agy/bin"));
         }
+        let sys_root = std::env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        dirs.push(sys_root.join(r"System32\OpenSSH"));
     }
     let exts: &[&str] = if cfg!(windows) {
         &[".exe", ".cmd", ".bat"]
@@ -340,6 +594,12 @@ pub fn discover() -> Inventory {
         if account.is_none() && !creds {
             continue;
         }
+        // On Windows the Claude desktop app's Code tab signs `~/.claude` in without any
+        // `claude` on disk. That dir is not a CLI source: the desktop app and WSL already
+        // cover the account, and its transcripts still count toward token history above.
+        if cfg!(windows) && claude_bin.is_none() {
+            continue;
+        }
         let problem = claude_bin
             .is_none()
             .then(|| "claude CLI not found on PATH".to_string());
@@ -353,7 +613,6 @@ pub fn discover() -> Inventory {
             launcher: None,
             running: claude_bin.is_some(),
             problem,
-            wsl: None,
         });
     }
 
@@ -374,12 +633,12 @@ pub fn discover() -> Inventory {
             bin: None,
             running: is_running,
             problem: None,
-            wsl: None,
         });
     }
 
     // Codex
     let codex_bin = find_bin("codex").or_else(platform::bundled_codex);
+    let codex_app = platform::codex_desktop_installed();
     for (dir, suf) in merge_profile_dirs(&home, ".codex", "codex", "CODEX_HOME") {
         if dir.join("sessions").is_dir() {
             inv.codex_homes
@@ -395,13 +654,17 @@ pub fn discover() -> Inventory {
             id: format!("codex-cli:{}", dir.display()),
             provider: Provider::Codex,
             kind: InstanceKind::Cli,
-            label: label("CLI", suf),
+            // The desktop app shares the default home, so this source is both.
+            label: if codex_app && suf.is_none() {
+                "CLI + Desktop".to_string()
+            } else {
+                label("CLI", suf)
+            },
             home: dir,
             bin: codex_bin.clone(),
             launcher: None,
             running: codex_bin.is_some(),
             problem,
-            wsl: None,
         });
     }
 
@@ -417,21 +680,50 @@ pub fn discover() -> Inventory {
             agy_home.get_or_insert(d);
         }
     }
+    // With the Antigravity app installed, `agy` is the copy that app keeps up to date, so
+    // the source is named after the app. The probe is the same `agy -p /usage` either way.
+    let agy_launcher = platform::agy_launcher();
+    let agy_label = if agy_launcher.is_some() {
+        "CLI + Desktop"
+    } else {
+        "CLI"
+    };
     if agy_bin.is_some() || agy_home.is_some() {
         inv.instances.push(Instance {
             id: "agy-cli".into(),
             provider: Provider::Antigravity,
             kind: InstanceKind::Cli,
-            label: "CLI".into(),
+            label: agy_label.into(),
             home: agy_home.unwrap_or_else(|| home.join(".gemini/antigravity")),
             running: agy_bin.is_some(),
             problem: agy_bin
                 .is_none()
                 .then(|| "agy not found on PATH".to_string()),
             bin: agy_bin,
-            launcher: platform::agy_launcher(),
-            wsl: None,
+            launcher: agy_launcher,
         });
+    }
+    #[cfg(windows)]
+    let ssh_slugs: std::collections::HashSet<String> = {
+        let ssh_bin = find_bin("ssh");
+        let ssh_instances = discover_agy_ssh_in(&home.join(".local/bin"), ssh_bin.as_deref());
+        let slugs = ssh_instances
+            .iter()
+            .filter_map(|i| agy_ssh_profile(&i.home).map(|p| crate::limits::agy::profile_slug(&p)))
+            .collect();
+        inv.instances.extend(ssh_instances);
+        slugs
+    };
+    #[cfg(not(windows))]
+    let ssh_slugs: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+    for dir in agy_snapshot_dirs() {
+        inv.instances
+            .extend(discover_agy_snapshots_in(&dir).into_iter().filter(|i| {
+                agy_snapshot_profile(&i.home)
+                    .map(|p| !ssh_slugs.contains(&crate::limits::agy::profile_slug(&p)))
+                    .unwrap_or(true)
+            }));
     }
 
     #[cfg(target_os = "macos")]
@@ -441,7 +733,9 @@ pub fn discover() -> Inventory {
         &running,
     );
     #[cfg(windows)]
-    if let Some(base) = std::env::var_os("APPDATA") {
+    if let Some(base) =
+        std::env::var_os("APPDATA").filter(|_| platform::grok_bot_installed(&running))
+    {
         discover_grok_desktops(&mut inv, &PathBuf::from(base), &running);
     }
 
@@ -471,7 +765,6 @@ pub fn discover() -> Inventory {
             problem: None,
             bin,
             launcher: None,
-            wsl: None,
         });
     }
 
@@ -501,7 +794,13 @@ mod tests {
     #[test]
     fn prefix_dirs() {
         let tmp = std::env::temp_dir().join(format!("ut-disc-{}", std::process::id()));
-        for d in [".codex", ".codex-a", ".codexx", ".claude-b"] {
+        for d in [
+            ".codex",
+            ".codex-a",
+            ".codexx",
+            ".claude-b",
+            ".claude-b.lock",
+        ] {
             std::fs::create_dir_all(tmp.join(d)).unwrap();
         }
         let found: Vec<_> = dirs_with_prefix(&tmp, ".codex")
@@ -509,6 +808,7 @@ mod tests {
             .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
             .collect();
         assert_eq!(found, [".codex", ".codex-a"]);
+        assert_eq!(dirs_with_prefix(&tmp, ".claude"), [tmp.join(".claude-b")]);
         std::fs::remove_dir_all(tmp).unwrap();
     }
 
@@ -537,5 +837,72 @@ mod tests {
         assert_eq!(merged[1].0, codex_custom);
         assert_eq!(merged[1].1.as_deref(), Some("client"));
         std::fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[test]
+    fn discovers_agy_snapshot_files() {
+        let tmp = std::env::temp_dir().join(format!("ut-agysnap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(tmp.join("agy-agy2.json"), "{}").unwrap();
+        std::fs::write(tmp.join(".agy-hidden.json"), "{}").unwrap();
+        std::fs::write(tmp.join("agy-agy2.json.tmp"), "{}").unwrap();
+        std::fs::write(tmp.join("other.json"), "{}").unwrap();
+
+        let found = discover_agy_snapshots_in(&tmp);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].id.starts_with(AGY_SNAPSHOT_PREFIX));
+        assert_eq!(found[0].provider, Provider::Antigravity);
+        assert_eq!(found[0].label, "Snapshot · agy2");
+        assert!(found[0].running);
+        std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn parses_agy_ssh_wrapper_and_ignores_non_ssh_scripts() {
+        let cmd = r#"@echo off
+ssh -t -i "C:\Users\Microsoft\.ssh\id_mikael2" -o StrictHostKeyChecking=no -o LogLevel=ERROR mikael2@127.0.0.1 "powershell.exe -NoLogo -ExecutionPolicy Bypass -File D:\developer\agent-tools\run-agy2.ps1 -WorkDir \"%CD%\" %*"
+"#;
+        let parsed = parse_agy_ssh_wrapper_content("agy2", cmd).expect("parsed ssh wrapper");
+        assert_eq!(parsed.profile, "agy2");
+        assert_eq!(parsed.slug, "agy2");
+        assert_eq!(parsed.user, "mikael2");
+        assert_eq!(parsed.host, "127.0.0.1");
+        assert_eq!(
+            parsed.key_path,
+            PathBuf::from(r"C:\Users\Microsoft\.ssh\id_mikael2")
+        );
+
+        let runas = "@echo off\nrunas /user:mikael2 \"powershell.exe\"\n";
+        assert!(parse_agy_ssh_wrapper_content("agy2-win", runas).is_none());
+        assert_eq!(agy_ssh_profile(Path::new("agy.cmd")), None);
+        assert_eq!(agy_ssh_profile(Path::new("agy2.cmd")).as_deref(), Some("agy2"));
+    }
+
+    #[test]
+    fn discovers_agy_ssh_wrappers_in_dir() {
+        let tmp = std::env::temp_dir().join(format!("ut-agyssh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let key = tmp.join("id_mikael2");
+        std::fs::write(&key, "dummy-key").unwrap();
+        std::fs::write(
+            tmp.join("agy2.cmd"),
+            format!(
+                "@echo off\nssh -t -i \"{}\" -o StrictHostKeyChecking=no mikael2@127.0.0.1 \"powershell.exe\"\n",
+                key.display()
+            ),
+        )
+        .unwrap();
+        std::fs::write(tmp.join("agy.cmd"), "@echo off\nssh -i x mikael2@127.0.0.1\n").unwrap();
+        std::fs::write(tmp.join("agy2-win.cmd"), "@echo off\nrunas /user:mikael2 cmd\n").unwrap();
+
+        let found = discover_agy_ssh_in(&tmp, Some(Path::new(r"C:\Windows\System32\OpenSSH\ssh.exe")));
+        assert_eq!(found.len(), 1);
+        assert!(found[0].id.starts_with(AGY_SSH_PREFIX));
+        assert_eq!(found[0].provider, Provider::Antigravity);
+        assert_eq!(found[0].label, "SSH · agy2");
+        assert!(found[0].running);
+        std::fs::remove_dir_all(&tmp).unwrap();
     }
 }

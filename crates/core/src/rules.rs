@@ -182,6 +182,12 @@ pub fn instance_rule_path(inst: &Instance, home: &Path) -> Option<(String, PathB
             };
             Some((lbl, inst.home.join("AGENTS.md")))
         }
+        (Provider::Antigravity, _)
+            if inst.id.starts_with(crate::discovery::AGY_SNAPSHOT_PREFIX)
+                || inst.id.starts_with(crate::discovery::AGY_SSH_PREFIX) =>
+        {
+            None
+        }
         (Provider::Antigravity, InstanceKind::Cli | InstanceKind::Wsl) => {
             // Antigravity / Gemini reads GEMINI.md from its parent `.gemini` folder.
             let gemini_dir = inst
@@ -269,18 +275,21 @@ pub fn inspect_rule(
         }
     }
 
-    // 2. Native Windows / cross-FS Markdown pointer (`Read and follow .../AgentMemoryBank/AGENTS.md`).
-    if meta.is_file() {
+    // 2. Native Windows / cross-FS Markdown pointer (`Read and follow .../AgentMemoryBank/AGENTS.md`),
+    //    directly or through a symlink to a pointer, as Windows profiles chain to `~/.claude`.
+    if rule_path.is_file() {
         if let Some(head) = read_head(rule_path, 4096) {
-            if head.contains("AgentMemoryBank") && head.contains("AGENTS.md") {
-                let ptr_target = extract_pointer_target(&head)
-                    .map(|p| portable_path(&p, home))
-                    .or_else(|| canonical.map(|p| portable_path(p, home)));
+            if let Some(target) = extract_pointer_target(&head).filter(|target| {
+                canonical_real.is_none_or(|expected| {
+                    std::fs::canonicalize(target).as_deref().ok() == Some(expected)
+                        || Some(target.as_path()) == canonical
+                })
+            }) {
                 return RuleCheck {
                     label,
                     display_path,
                     path: full_path,
-                    target: ptr_target,
+                    target: Some(portable_path(&target, home)),
                     state: RuleState::Linked,
                     instance_id,
                 };

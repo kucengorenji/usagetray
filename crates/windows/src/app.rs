@@ -1,9 +1,9 @@
 //! The notch: a borderless, topmost, click-through-where-empty window at the top centre of
-//! the primary display. Hover opens it, moving away closes it; a click (or the tray icon)
-//! pins it open until you click elsewhere. `Core` runs on a tokio runtime and posts a
-//! message whenever its state changes; what is playing comes from `media` the same way.
-//! Nothing is drawn while nothing moves, except the visualizer's bars at 30 frames a
-//! second while music plays.
+//! every display. Push the pointer upward into the top edge to make it spring out, then click
+//! to pin it open; moving away or clicking elsewhere closes it. `Core` runs on a tokio runtime
+//! and posts a message whenever its state changes; what is playing comes from `media` the same
+//! way. Nothing is drawn while nothing moves, except the visualizer's bars at 30 frames a second
+//! while music plays.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
@@ -32,6 +32,10 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Input::{
+    GetRawInputData, RegisterRawInputDevices, HRAWINPUT, MOUSE_MOVE_ABSOLUTE, RAWINPUT,
+    RAWINPUTDEVICE, RAWINPUTHEADER, RIDEV_INPUTSINK, RIDEV_REMOVE, RID_INPUT, RIM_TYPEMOUSE,
+};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -61,7 +65,6 @@ const WM_CLICK_OUTSIDE: u32 = WM_APP + 6;
 const WM_MEDIA: u32 = WM_APP + 7;
 const WM_REPORT: u32 = WM_APP + 8;
 
-const T_OPEN: usize = 1;
 const T_CLOSE: usize = 2;
 const T_PEEK: usize = 3;
 const T_FULLSCREEN: usize = 4;
@@ -69,6 +72,10 @@ const T_FULLSCREEN: usize = 4;
 const T_VIS: usize = 5;
 /// A paused player's cover leaves the closed notch after a while.
 const T_MEDIA_IDLE: usize = 6;
+
+const HOVER_SCALE: f32 = 1.075;
+const PRESS_SCALE: f32 = 0.94;
+const CLOSE_GRACE_MS: u32 = 350;
 
 /// Margin kept around the open notch for the shadow (DIPs).
 const MARGIN: f32 = 28.0;
@@ -141,9 +148,54 @@ static PENDING_REPORT: Mutex<
     )>,
 > = Mutex::new(None);
 
+/// Raw mouse travel still carries intent when the pointer is clamped to the top screen edge.
+/// Sideways motion and ordinary hover never arm the notch.
+#[derive(Clone, Copy, Debug, Default)]
+struct EdgePush {
+    travel: f32,
+    armed: bool,
+}
+
+impl EdgePush {
+    const THRESHOLD: f32 = 10.0;
+
+    fn update(&mut self, point: (f32, f32), delta: (f32, f32), target: Rect) -> bool {
+        let inside = point.0 >= target.x
+            && point.0 <= target.right()
+            && point.1 >= target.y - 1.0
+            && point.1 <= target.bottom();
+        if !inside {
+            self.reset();
+            return false;
+        }
+        if self.armed {
+            return false;
+        }
+        let (dx, dy) = delta;
+        // Threshold scales down only when the target itself is shorter than THRESHOLD (minimal mode).
+        let threshold = Self::THRESHOLD.min((target.h - 1.0).max(4.0));
+        if dy >= 0.0 || -dy <= dx.abs() {
+            self.travel = 0.0;
+            return false;
+        }
+        self.travel += -dy;
+        if point.1 > target.y + 1.0 || self.travel < threshold {
+            return false;
+        }
+        self.armed = true;
+        true
+    }
+
+    fn reset(&mut self) {
+        self.travel = 0.0;
+        self.armed = false;
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Mode {
     Closed,
+    Hover,
     Peek,
     Open { pinned: bool },
 }
@@ -167,6 +219,7 @@ struct Geo {
     /// The closed notch's own width, and how far its music wings are out (0–1).
     closed_w: f32,
     wing: f32,
+    hover_scale: f32,
     minimal: bool,
     glass: bool,
 }
@@ -331,12 +384,15 @@ fn compose(
     // Content is inset from the sides, so a rectangular clip is enough while it reveals.
     c.clip(Rect::new(x0, 0.0, g.w, g.h));
     if g.closed_a > 0.01 && !g.minimal {
-        // Closed content keeps its own size and place and fades out there.
+        let hs = g.hover_scale.max(0.1);
+        // Closed content keeps its own size and place and fades out there, scaling with hover/press.
         if let (Some(m), true) = (v.media.as_ref(), g.wing > 0.01) {
-            paint::wings(c, m, x0, g.w, g.h, g.wing * g.closed_a);
+            c.transform(hs, x0, 0.0);
+            paint::wings(c, m, 0.0, g.w / hs, g.h / hs, g.wing * g.closed_a);
+            c.reset_transform();
         }
         c.opacity = base * g.closed_a;
-        c.translate(x0 + (g.w - g.closed_w) / 2.0, 0.0);
+        c.transform(hs, x0 + (g.w - g.closed_w * hs) / 2.0, 0.0);
         paint::collapsed(c, v, g.closed_w, CLOSED.1);
         c.reset_transform();
     }
@@ -407,6 +463,7 @@ fn compose(
 fn geo_for(
     closed: (f32, f32, f32),
     wing: f32,
+    hover_scale: f32,
     rv: f32,
     pv: f32,
     (width, height): (f32, f32),
@@ -415,7 +472,18 @@ fn geo_for(
     (minimal, glass): (bool, bool),
 ) -> Geo {
     let c = closed;
-    let cw = c.0 + 2.0 * WING_W * wing;
+    let hs = hover_scale;
+    let cw = (c.0 + 2.0 * WING_W * wing) * hs;
+    let ch = if minimal && hs > 1.0 {
+        c.1 + (hs - 1.0) / (HOVER_SCALE - 1.0) * 5.0
+    } else {
+        c.1 * hs
+    };
+    let cr = if minimal && hs > 1.0 {
+        ch / 2.0
+    } else {
+        c.2 * hs
+    };
     // Width leads height a little, so the notch spreads before it drops.
     let lead = |t: f32| {
         if t < 1.0 {
@@ -425,20 +493,21 @@ fn geo_for(
         }
     };
     let w = cw + lead(rv) * (width - cw) + lead(pv) * (PEEK.0 - cw);
-    let h = c.1 + rv * (height - c.1) + pv * (PEEK.1 - c.1);
-    let r = c.2 + rv.clamp(0.0, 1.0) * (OPEN_R - c.2) + pv.clamp(0.0, 1.0) * (PEEK.2 - c.2);
-    let w = w.clamp(c.0, win_w - 4.0);
+    let h = ch + rv * (height - ch) + pv * (PEEK.1 - ch);
+    let r = cr + rv.clamp(0.0, 1.0) * (OPEN_R - cr) + pv.clamp(0.0, 1.0) * (PEEK.2 - cr);
+    let w = w.clamp(cw.min(c.0), win_w - 4.0);
+    let hover_lift = ((hs - 1.0) / (HOVER_SCALE - 1.0)).clamp(0.0, 1.0) * 0.45;
     Geo {
         win_w,
         w,
-        h: h.max(c.1),
+        h: h.max(ch),
         r,
         // Closed content leaves early in an open and returns late in a close; open content
         // does the reverse, so the two never overlap.
         closed_a: 1.0 - smoothstep(0.0, 0.3, rv.max(pv)),
         peek_a: smoothstep(0.55, 1.0, pv),
         open_a: smoothstep(0.55, 1.0, rv),
-        lift: smoothstep(0.0, 1.0, rv.max(pv * 0.6)),
+        lift: smoothstep(0.0, 1.0, rv.max(pv * 0.6)).max(hover_lift),
         open_h,
         page_w,
         scale: if rv < 0.999 {
@@ -448,6 +517,7 @@ fn geo_for(
         },
         closed_w: c.0,
         wing,
+        hover_scale: hs,
         minimal,
         glass,
     }
@@ -566,12 +636,20 @@ struct App {
     reveal: Spring,
     /// 0 → 1 while a limit alert drops out of the notch.
     peek_reveal: Spring,
+    /// Scale of the closed notch when edge-pushed (1.075) or squashed by a press (0.94).
+    hover_scale: Spring,
     /// Height and width of the open notch; they animate when the page or its content
     /// changes.
     height: Spring,
     width: Spring,
     /// 0 → 1 as the music wings come out of the closed notch.
     wing: Spring,
+    /// Tracks deliberate upward pointer travel at the top edge before arming `Mode::Hover`.
+    edge_push: EdgePush,
+    /// Left button held down on the hovered/peeking notch, waiting for release inside to open.
+    notch_pressed: bool,
+    /// Whether raw mouse input is registered to receive clamped upward travel at y = 0.
+    raw_mouse: bool,
     /// The page being switched away from, sliding out.
     switching: Option<Switch>,
     /// Whether the previous frame asked for another one (the first frame of a motion
@@ -751,10 +829,13 @@ impl App {
         self.mouse = None;
         self.hover = None;
         self.pressed = None;
+        self.notch_pressed = false;
+        self.edge_push.reset();
         self.content_cache = None;
         self.shadow = None;
         self.region = None;
         peer.region = None;
+        self.set_raw_mouse(false);
         self.settled_frames = 0;
         self.tray.update(&self.f, &self.state, self.mon.dpi);
         self.retarget(true);
@@ -856,9 +937,17 @@ impl App {
         }
         let rv = if open { 1.0 } else { 0.0 };
         let pv = if self.mode == Mode::Peek { 1.0 } else { 0.0 };
+        let hs_target = if self.notch_pressed && self.mode == Mode::Hover {
+            PRESS_SCALE
+        } else if self.mode == Mode::Hover {
+            HOVER_SCALE
+        } else {
+            1.0
+        };
         if jump || self.reduced_motion {
             self.reveal.jump(rv);
             self.peek_reveal.jump(pv);
+            self.hover_scale.jump(hs_target);
             self.height.jump(self.open_h);
             self.width.jump(self.open_w);
             self.wing.jump(self.wing_target());
@@ -867,6 +956,20 @@ impl App {
             let feel = |s: &Spring, t: f32| if t > s.value { Feel::OPEN } else { Feel::CLOSE };
             self.reveal.set(rv, feel(&self.reveal, rv));
             self.peek_reveal.set(pv, feel(&self.peek_reveal, pv));
+            let hs_feel = if self.notch_pressed {
+                Feel::PRESS
+            } else if self.mode == Mode::Hover {
+                if self.hover_scale.value < 1.0 {
+                    Feel::PRESS
+                } else {
+                    Feel::HOVER
+                }
+            } else if self.mode == Mode::Closed {
+                Feel::UNHOVER
+            } else {
+                Feel::OPEN
+            };
+            self.hover_scale.set(hs_target, hs_feel);
             if open {
                 // Opening grows straight to the right size; once open, the size eases.
                 if self.reveal.value < 0.05 {
@@ -927,6 +1030,7 @@ impl App {
         geo_for(
             self.closed_size(),
             self.wing.value,
+            self.hover_scale.value,
             self.reveal.value,
             self.peek_reveal.value,
             (self.width.value, self.height.value),
@@ -934,6 +1038,26 @@ impl App {
             self.win_dip.0,
             (self.prefs.minimal, self.prefs.glass),
         )
+    }
+
+    /// Geometry used for hit testing and window region so a press squash (`0.94`) while
+    /// hovered never shrinks the target out from under a stationary pointer.
+    fn hit_geo(&self) -> Geo {
+        if self.mode == Mode::Hover {
+            geo_for(
+                self.closed_size(),
+                self.wing.value,
+                self.hover_scale.value.max(HOVER_SCALE),
+                self.reveal.value,
+                self.peek_reveal.value,
+                (self.width.value, self.height.value),
+                (self.open_w, self.open_h),
+                self.win_dip.0,
+                (self.prefs.minimal, self.prefs.glass),
+            )
+        } else {
+            self.geo()
+        }
     }
 
     fn tone(&self) -> Color {
@@ -948,6 +1072,7 @@ impl App {
     fn moving(&self) -> bool {
         !(self.reveal.settled()
             && self.peek_reveal.settled()
+            && self.hover_scale.settled()
             && self.height.settled()
             && self.width.settled()
             && self.wing.settled())
@@ -984,6 +1109,7 @@ impl App {
         for s in [
             &mut self.reveal,
             &mut self.peek_reveal,
+            &mut self.hover_scale,
             &mut self.height,
             &mut self.width,
             &mut self.wing,
@@ -1229,6 +1355,7 @@ impl App {
                 let g = geo_for(
                     closed,
                     wing,
+                    1.0,
                     0.0,
                     peek_reveal,
                     (closed.0, closed.1),
@@ -1288,13 +1415,13 @@ impl App {
     /// Clicks and hover land only on the notch itself (plus its shadow while open), so
     /// the rest of the top edge stays usable.
     fn update_region(&mut self) {
-        let g = self.geo();
+        let g = self.hit_geo();
         let s = self.scale();
         update_window_region(self.hwnd, &mut self.region, &g, s, true);
     }
 
     fn shape_rect(&self) -> Rect {
-        let g = self.geo();
+        let g = self.hit_geo();
         Rect::new(g.x() - g.ear(), 0.0, g.w + 2.0 * g.ear(), g.h)
     }
 
@@ -1315,6 +1442,54 @@ impl App {
             .is_some_and(|(x, y)| self.shape_rect().contains(x, y))
     }
 
+    fn set_raw_mouse(&mut self, on: bool) {
+        if self.raw_mouse == on {
+            return;
+        }
+        let dev = RAWINPUTDEVICE {
+            usUsagePage: 0x01,
+            usUsage: 0x02,
+            dwFlags: if on { RIDEV_INPUTSINK } else { RIDEV_REMOVE },
+            hwndTarget: if on { self.tray_hwnd } else { HWND::default() },
+        };
+        if unsafe { RegisterRawInputDevices(&[dev], std::mem::size_of::<RAWINPUTDEVICE>() as u32) }
+            .is_ok()
+            || !on
+        {
+            self.raw_mouse = on;
+        }
+    }
+
+    fn track_mouse(&mut self) {
+        let mut t = TRACKMOUSEEVENT {
+            cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_LEAVE,
+            hwndTrack: self.hwnd,
+            dwHoverTime: 0,
+        };
+        unsafe {
+            let _ = TrackMouseEvent(&mut t);
+        }
+        self.tracking = true;
+    }
+
+    fn hover_notch(&mut self) {
+        trace(&self.core, "edge push -> hover");
+        self.mode = Mode::Hover;
+        self.notch_pressed = false;
+        self.set_raw_mouse(false);
+        unsafe {
+            let _ = KillTimer(Some(self.tray_hwnd), T_CLOSE);
+        }
+        self.retarget(false);
+    }
+
+    fn try_edge_push(&mut self, pos: (f32, f32), delta: (f32, f32)) {
+        if self.mode == Mode::Closed && self.edge_push.update(pos, delta, self.shape_rect()) {
+            self.hover_notch();
+        }
+    }
+
     fn open(&mut self, pinned: bool) {
         trace(
             &self.core,
@@ -1324,6 +1499,9 @@ impl App {
         self.mode = Mode::Open {
             pinned: pinned || keep_pin,
         };
+        self.notch_pressed = false;
+        self.edge_push.reset();
+        self.set_raw_mouse(false);
         unsafe {
             let _ = KillTimer(Some(self.tray_hwnd), T_CLOSE);
             let _ = KillTimer(Some(self.tray_hwnd), T_PEEK);
@@ -1365,6 +1543,9 @@ impl App {
         self.mode = Mode::Closed;
         self.closed_at = Instant::now();
         self.pressed = None;
+        self.notch_pressed = false;
+        self.edge_push.reset();
+        self.set_raw_mouse(false);
         unsafe {
             let _ = KillTimer(Some(self.tray_hwnd), T_CLOSE);
             let _ = KillTimer(Some(self.tray_hwnd), T_PEEK);
@@ -1603,14 +1784,6 @@ impl App {
                 });
                 self.request_frame();
             }
-            Action::Start(id) => {
-                let core = self.core.clone();
-                self.rt.spawn(async move {
-                    if let Err(e) = core.start_and_refresh(&id).await {
-                        core.log(&format!("start {id}: {e}"));
-                    }
-                });
-            }
             Action::Range(i) => {
                 self.range = i;
                 self.ensure_usage();
@@ -1741,6 +1914,7 @@ impl App {
         let mut own = vec![self.hwnd];
         own.extend(self.peers.iter().map(|p| p.hwnd));
 
+        let was_hidden = self.hidden;
         let enabled = self.prefs.hide_in_fullscreen;
         let pinned = matches!(self.mode, Mode::Open { pinned: true });
         let mut show = sync_fullscreen_window(
@@ -1754,6 +1928,14 @@ impl App {
             &self.core,
             true,
         );
+        if self.hidden && !was_hidden {
+            self.notch_pressed = false;
+            self.edge_push.reset();
+            self.set_raw_mouse(false);
+            if matches!(self.mode, Mode::Hover | Mode::Peek) {
+                self.close();
+            }
+        }
         for peer in &mut self.peers {
             show |= sync_fullscreen_window(
                 peer.hwnd,
@@ -1776,7 +1958,13 @@ impl App {
         if hwnd != self.hwnd {
             match msg {
                 WM_MOUSEMOVE => {
-                    if matches!(self.mode, Mode::Closed | Mode::Peek) {
+                    if matches!(self.mode, Mode::Closed | Mode::Hover | Mode::Peek) {
+                        if self.mode == Mode::Hover {
+                            self.close();
+                        } else {
+                            self.notch_pressed = false;
+                            self.edge_push.reset();
+                        }
                         self.activate_hwnd(hwnd);
                     } else {
                         return Some(LRESULT(0));
@@ -1788,7 +1976,8 @@ impl App {
                     }
                     self.activate_hwnd(hwnd);
                 }
-                WM_MOUSELEAVE | WM_TIMER => return Some(LRESULT(0)),
+                WM_MOUSELEAVE => return Some(LRESULT(0)),
+                WM_TIMER if hwnd != self.tray_hwnd => return Some(LRESULT(0)),
                 _ => {}
             }
         }
@@ -1833,39 +2022,87 @@ impl App {
                     self.close();
                 }
             }
+            WM_INPUT => {
+                if self.mode == Mode::Closed && !self.hidden {
+                    let mut raw = RAWINPUT::default();
+                    let mut size = std::mem::size_of::<RAWINPUT>() as u32;
+                    let header_size = std::mem::size_of::<RAWINPUTHEADER>() as u32;
+                    let got = unsafe {
+                        GetRawInputData(
+                            HRAWINPUT(lp.0 as *mut _),
+                            RID_INPUT,
+                            Some(&mut raw as *mut RAWINPUT as *mut _),
+                            &mut size,
+                            header_size,
+                        )
+                    };
+                    if got != u32::MAX && got >= header_size && raw.header.dwType == RIM_TYPEMOUSE.0
+                    {
+                        let mouse = unsafe { raw.data.mouse };
+                        if (mouse.usFlags.0 & MOUSE_MOVE_ABSOLUTE.0) == 0
+                            && (mouse.lLastX != 0 || mouse.lLastY != 0)
+                        {
+                            if let Some((x, y)) = self.cursor() {
+                                if y <= 1.0 {
+                                    let delta = (mouse.lLastX as f32 / s, mouse.lLastY as f32 / s);
+                                    self.try_edge_push((x, y), delta);
+                                }
+                            }
+                        }
+                    }
+                }
+                return None;
+            }
             WM_MOUSEMOVE => {
-                self.mouse = Some(dip(lp));
+                let prev = self.mouse;
+                let pos = dip(lp);
+                self.mouse = Some(pos);
                 if let Some((_, r)) = self.scrub {
                     let x = self.mouse.map(|m| m.0).unwrap_or(r.x);
                     self.scrub = Some((((x - r.x) / r.w).clamp(0.0, 1.0), r));
                     self.request_frame();
                 }
                 if !self.tracking {
-                    let mut t = TRACKMOUSEEVENT {
-                        cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
-                        dwFlags: TME_LEAVE,
-                        hwndTrack: self.hwnd,
-                        dwHoverTime: 0,
-                    };
-                    unsafe {
-                        let _ = TrackMouseEvent(&mut t);
-                    }
-                    self.tracking = true;
+                    self.track_mouse();
                 }
                 let inside = self.mouse_inside();
                 match self.mode {
-                    Mode::Closed if inside => unsafe {
-                        SetTimer(Some(self.tray_hwnd), T_OPEN, 90, None);
-                    },
-                    Mode::Peek if inside => self.open(false),
-                    Mode::Open { pinned: false } => unsafe {
-                        if inside {
+                    Mode::Closed => {
+                        if let Some((px, py)) = prev {
+                            let delta = (pos.0 - px, pos.1 - py);
+                            if (delta.0 != 0.0 || delta.1 != 0.0)
+                                && (pos.1 > 1.0 || py > 1.0 || pos.1 < py || !self.raw_mouse)
+                            {
+                                self.try_edge_push(pos, delta);
+                            }
+                        }
+                        if !inside {
+                            self.edge_push.reset();
+                        }
+                        self.set_raw_mouse(inside && self.mode == Mode::Closed);
+                    }
+                    Mode::Hover => unsafe {
+                        if inside || self.notch_pressed {
                             let _ = KillTimer(Some(self.tray_hwnd), T_CLOSE);
-                        } else if self.pressed.is_none() {
-                            SetTimer(Some(self.tray_hwnd), T_CLOSE, 320, None);
+                        } else {
+                            SetTimer(Some(self.tray_hwnd), T_CLOSE, CLOSE_GRACE_MS, None);
                         }
                     },
-                    _ => {}
+                    Mode::Peek => unsafe {
+                        if inside {
+                            let _ = KillTimer(Some(self.tray_hwnd), T_CLOSE);
+                            let _ = KillTimer(Some(self.tray_hwnd), T_PEEK);
+                        } else if !self.notch_pressed {
+                            SetTimer(Some(self.tray_hwnd), T_CLOSE, CLOSE_GRACE_MS, None);
+                        }
+                    },
+                    Mode::Open { .. } => unsafe {
+                        if inside || self.pressed.is_some() || self.scrub.is_some() {
+                            let _ = KillTimer(Some(self.tray_hwnd), T_CLOSE);
+                        } else {
+                            SetTimer(Some(self.tray_hwnd), T_CLOSE, CLOSE_GRACE_MS, None);
+                        }
+                    },
                 }
                 if matches!(self.mode, Mode::Open { .. }) {
                     let (x, y) = self.mouse.unwrap_or_default();
@@ -1880,27 +2117,32 @@ impl App {
                 trace(&self.core, &format!("leave inside={}", self.mouse_inside()));
                 self.tracking = false;
                 if self.mouse_inside() {
+                    self.track_mouse();
                     return Some(LRESULT(0));
                 }
                 self.mouse = None;
-                unsafe {
-                    let _ = KillTimer(Some(self.tray_hwnd), T_OPEN);
-                    if self.mode == (Mode::Open { pinned: false }) && self.pressed.is_none() {
-                        SetTimer(Some(self.tray_hwnd), T_CLOSE, 320, None);
+                self.edge_push.reset();
+                self.set_raw_mouse(false);
+                if matches!(self.mode, Mode::Hover | Mode::Peek | Mode::Open { .. })
+                    && !self.notch_pressed
+                    && self.pressed.is_none()
+                    && self.scrub.is_none()
+                {
+                    unsafe {
+                        SetTimer(Some(self.tray_hwnd), T_CLOSE, CLOSE_GRACE_MS, None);
                     }
                 }
                 self.request_frame();
             }
             WM_TIMER => match wp.0 {
-                T_OPEN => unsafe {
-                    let _ = KillTimer(Some(self.tray_hwnd), T_OPEN);
-                    if self.mouse_inside() && matches!(self.mode, Mode::Closed | Mode::Peek) {
-                        self.open(false);
-                    }
-                },
                 T_CLOSE => unsafe {
                     let _ = KillTimer(Some(self.tray_hwnd), T_CLOSE);
-                    if self.mode == (Mode::Open { pinned: false }) && !self.mouse_inside() {
+                    if self.mode != Mode::Closed
+                        && !self.mouse_inside()
+                        && !self.notch_pressed
+                        && self.pressed.is_none()
+                        && self.scrub.is_none()
+                    {
                         self.close();
                     }
                 },
@@ -1927,15 +2169,36 @@ impl App {
                 let (x, y) = dip(lp);
                 trace(&self.core, &format!("down {x},{y} mode={:?}", self.mode));
                 self.mouse = Some((x, y));
-                unsafe {
-                    SetCapture(self.hwnd);
-                }
                 match self.mode {
-                    Mode::Closed | Mode::Peek => {
-                        self.open(true);
+                    Mode::Closed => {}
+                    Mode::Hover => {
+                        if self.shape_rect().contains(x, y) {
+                            unsafe {
+                                SetCapture(self.hwnd);
+                                let _ = KillTimer(Some(self.tray_hwnd), T_CLOSE);
+                            }
+                            self.notch_pressed = true;
+                            self.retarget(false);
+                        } else {
+                            self.close();
+                        }
+                    }
+                    Mode::Peek => {
+                        if self.shape_rect().contains(x, y) {
+                            unsafe {
+                                SetCapture(self.hwnd);
+                                let _ = KillTimer(Some(self.tray_hwnd), T_CLOSE);
+                            }
+                            self.notch_pressed = true;
+                        } else {
+                            self.close();
+                        }
                     }
                     Mode::Open { .. } if !self.shape_rect().contains(x, y) => self.close(),
                     Mode::Open { pinned } => {
+                        unsafe {
+                            SetCapture(self.hwnd);
+                        }
                         // Interacting with the notch keeps it open until you click away.
                         if !pinned {
                             self.open(true);
@@ -1958,10 +2221,28 @@ impl App {
                 }
             }
             WM_LBUTTONUP => {
-                unsafe {
-                    let _ = ReleaseCapture();
+                if unsafe { GetCapture() } == self.hwnd {
+                    unsafe {
+                        let _ = ReleaseCapture();
+                    }
                 }
                 let (x, y) = dip(lp);
+                if self.notch_pressed {
+                    self.notch_pressed = false;
+                    if matches!(self.mode, Mode::Hover | Mode::Peek)
+                        && self.shape_rect().contains(x, y)
+                    {
+                        self.open(true);
+                    } else {
+                        self.retarget(false);
+                        if !self.mouse_inside() {
+                            unsafe {
+                                SetTimer(Some(self.tray_hwnd), T_CLOSE, CLOSE_GRACE_MS, None);
+                            }
+                        }
+                    }
+                    return Some(LRESULT(0));
+                }
                 if let Some((frac, _)) = self.scrub.take() {
                     self.pressed = None;
                     if let Some(np) = &mut self.playing {
@@ -1977,6 +2258,17 @@ impl App {
                     }
                 }
                 self.request_frame();
+            }
+            WM_CAPTURECHANGED => {
+                if hwnd == self.hwnd && lp.0 as isize != self.hwnd.0 as isize {
+                    let was = self.notch_pressed || self.pressed.is_some() || self.scrub.is_some();
+                    self.notch_pressed = false;
+                    self.pressed = None;
+                    self.scrub = None;
+                    if was {
+                        self.retarget(false);
+                    }
+                }
             }
             WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
                 if matches!(self.mode, Mode::Open { .. }) {
@@ -2383,6 +2675,7 @@ fn run(args: Args) -> Result<()> {
         let logos = crate::logos::bitmaps(&surface.dc, &logo_src);
         let state = rx.borrow_and_update().clone();
         let prefs = Prefs::load(core.data_dir());
+        let data_dir = core.data_dir().to_path_buf();
         let pages = paint::pages(prefs.now_playing);
         let mut app = App {
             hwnd,
@@ -2406,9 +2699,13 @@ fn run(args: Args) -> Result<()> {
             mode: Mode::Closed,
             reveal: Spring::unit(0.0),
             peek_reveal: Spring::unit(0.0),
+            hover_scale: Spring::unit(1.0),
             height: Spring::dips(300.0),
             width: Spring::dips(MAX_W),
             wing: Spring::unit(0.0),
+            edge_push: EdgePush::default(),
+            notch_pressed: false,
+            raw_mouse: false,
             switching: None,
             in_motion: false,
             page: Page::Home,
@@ -2440,7 +2737,7 @@ fn run(args: Args) -> Result<()> {
             content_cache: None,
             hover: None,
             clear_checks: 0,
-            media: crate::media::Media::start(hwnd, WM_MEDIA),
+            media: crate::media::Media::start(hwnd, WM_MEDIA, data_dir),
             audio: Audio::start(),
             playing: None,
             art: None,
@@ -2578,6 +2875,7 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
             reveal: f32,
             peek: f32,
             wing: f32,
+            hover_scale: f32,
             /// Cap on the open height, to show scrolling.
             max_h: f32,
             scroll: f32,
@@ -2590,12 +2888,17 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
             reveal,
             peek,
             wing: 0.0,
+            hover_scale: 1.0,
             max_h: 900.0,
             scroll: 0.0,
             switch: None,
         };
         let scenes = vec![
             scene("closed", Page::Home, 0.0, 0.0),
+            Scene {
+                hover_scale: HOVER_SCALE,
+                ..scene("hover", Page::Home, 0.0, 0.0)
+            },
             Scene {
                 wing: 1.0,
                 ..scene("closed-music", Page::Home, 0.0, 0.0)
@@ -2685,6 +2988,7 @@ fn snapshot(dir: &std::path::Path, demo: bool) -> Result<()> {
             let g = geo_for(
                 CLOSED,
                 sc.wing,
+                sc.hover_scale,
                 sc.reveal,
                 sc.peek,
                 (page_w, open_h),
@@ -2808,5 +3112,109 @@ fn wallpaper(c: &mut Canvas, w: f32, h: f32) {
             Rect::new(0.0, h * i as f32 / steps as f32, w, h / steps as f32 + 1.0),
             top,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edge_push_requires_upward_intent_and_resets_after_leaving() {
+        let target = Rect::new(100.0, 0.0, 200.0, 32.0);
+        let edge = (150.0, 0.0);
+        let mut push = EdgePush::default();
+        assert!(!push.update(edge, (0.0, 0.0), target));
+        assert!(!push.update(edge, (20.0, -1.0), target));
+        assert!(!push.update(edge, (0.0, -4.0), target));
+        assert!(push.update(edge, (0.0, -6.0), target));
+        assert!(!push.update(edge, (0.0, -20.0), target));
+        assert!(!push.update((50.0, 0.0), (0.0, -10.0), target));
+        assert!(push.update(edge, (0.0, -10.0), target));
+    }
+
+    #[test]
+    fn edge_push_below_top_edge_never_arms_until_edge() {
+        let target = Rect::new(100.0, 0.0, 200.0, 32.0);
+        let mut push = EdgePush::default();
+        assert!(!push.update((150.0, 18.0), (0.0, -50.0), target));
+        assert!(!push.update((150.0, 0.0), (0.0, 20.0), target));
+        assert!(push.update((150.0, 0.0), (0.0, -10.0), target));
+    }
+
+    #[test]
+    fn slow_approach_arms_on_reaching_top_edge() {
+        let target = Rect::new(100.0, 0.0, 200.0, 32.0);
+        let mut push = EdgePush::default();
+        for y in [20.0, 15.0, 10.0, 5.0] {
+            assert!(!push.update((150.0, y), (0.0, -5.0), target));
+        }
+        assert!(push.update((150.0, 0.0), (0.0, -5.0), target));
+    }
+
+    #[test]
+    fn minimal_notch_uses_scaled_threshold() {
+        let target = Rect::new(100.0, 0.0, 150.0, 7.0);
+        let mut push = EdgePush::default();
+        assert!(!push.update((150.0, 3.0), (0.0, -3.0), target));
+        assert!(push.update((150.0, 0.0), (0.0, -3.0), target));
+    }
+
+    #[test]
+    fn geo_for_hover_swells_and_press_squashes() {
+        let closed = geo_for(
+            CLOSED,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            (500.0, 300.0),
+            (500.0, 300.0),
+            1000.0,
+            (false, true),
+        );
+        let hovered = geo_for(
+            CLOSED,
+            0.0,
+            HOVER_SCALE,
+            0.0,
+            0.0,
+            (500.0, 300.0),
+            (500.0, 300.0),
+            1000.0,
+            (false, true),
+        );
+        let pressed = geo_for(
+            CLOSED,
+            0.0,
+            PRESS_SCALE,
+            0.0,
+            0.0,
+            (500.0, 300.0),
+            (500.0, 300.0),
+            1000.0,
+            (false, true),
+        );
+        assert!((hovered.w - CLOSED.0 * HOVER_SCALE).abs() < 0.01);
+        assert!((hovered.h - CLOSED.1 * HOVER_SCALE).abs() < 0.01);
+        assert!((hovered.lift - 0.45).abs() < 0.01);
+        assert!((pressed.w - CLOSED.0 * PRESS_SCALE).abs() < 0.01);
+        assert!((pressed.h - CLOSED.1 * PRESS_SCALE).abs() < 0.01);
+        assert_eq!(closed.lift, 0.0);
+
+        let min_hover = geo_for(
+            MINIMAL,
+            0.0,
+            HOVER_SCALE,
+            0.0,
+            0.0,
+            (500.0, 300.0),
+            (500.0, 300.0),
+            1000.0,
+            (true, true),
+        );
+        assert!((min_hover.h - 12.0).abs() < 0.01);
+        assert!((min_hover.r - 6.0).abs() < 0.01);
+        assert!((min_hover.lift - 0.45).abs() < 0.01);
     }
 }

@@ -6,8 +6,13 @@
 //! after a command, decodes the cover and the app's icon to plain pixels, and posts
 //! `WM_MEDIA` to the notch when anything it shows has changed. The UI thread never waits
 //! on WinRT.
+//!
+//! YouTube Music's Up Next is cached as on the Mac: the last queue read survives a
+//! failed read, another player taking over and a relaunch (`ytm-queue.json` beside the
+//! settings), so showing it again shows tracks at once while a fresh read is under way.
 
 use std::mem::ManuallyDrop;
+use std::path::PathBuf;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -66,7 +71,7 @@ pub enum Repeat {
     All,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct QueueItem {
     pub index: usize,
     pub title: String,
@@ -164,8 +169,9 @@ pub struct Media {
 }
 
 impl Media {
-    /// Starts the worker; it posts `msg` to `hwnd` when what is playing changes.
-    pub fn start(hwnd: HWND, msg: u32) -> Self {
+    /// Starts the worker; it posts `msg` to `hwnd` when what is playing changes. The
+    /// YouTube Music queue is kept in `data_dir`.
+    pub fn start(hwnd: HWND, msg: u32, data_dir: PathBuf) -> Self {
         let (tx, rx) = channel();
         let now = Arc::new(Mutex::new(None::<NowPlaying>));
         let shared = now.clone();
@@ -177,6 +183,7 @@ impl Media {
                     let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
                 }
                 let mut w = Worker::default();
+                w.load_queue(data_dir.join(QUEUE_FILE));
                 let post = || unsafe {
                     let _ = PostMessageW(Some(HWND(raw as *mut _)), msg, WPARAM(0), LPARAM(0));
                 };
@@ -236,8 +243,20 @@ struct Worker {
     queue_for: String,
     queue_at: Option<Instant>,
     is_ytm: bool,
+    /// YouTube Music's queue as last read: kept while another player plays, while the
+    /// page can't be reached and through a couple of empty reads.
     queue: Vec<QueueItem>,
+    /// Reads in a row that found the page but no queue.
+    queue_failures: u32,
+    /// Where `queue` is kept between runs.
+    queue_file: Option<PathBuf>,
 }
+
+/// The cached queue, beside `windows.json`.
+const QUEUE_FILE: &str = "ytm-queue.json";
+/// Empty reads in a row before the queue shown is dropped: one slow answer from a busy
+/// browser shouldn't empty it, but a queue closed in YouTube Music should go.
+const QUEUE_FAILURES_BEFORE_CLEARING: u32 = 3;
 
 impl Worker {
     fn manager(&mut self) -> Option<Manager> {
@@ -377,7 +396,12 @@ impl Worker {
             icon: self.app.1.clone(),
             accent: self.accent,
             is_youtube_music: self.is_ytm,
-            queue: self.queue.clone(),
+            // Kept, not shown, while another player plays.
+            queue: if self.is_ytm {
+                self.queue.clone()
+            } else {
+                Vec::new()
+            },
         })
     }
 
@@ -460,8 +484,8 @@ impl Worker {
             .iter()
             .any(|b| lower_id.contains(b) || lower_app.contains(b));
         if !is_chromium {
+            // Another player: the queue stays cached for when YouTube Music is back.
             self.is_ytm = false;
-            self.queue.clear();
             self.queue_for.clear();
             self.queue_at = None;
             return;
@@ -469,8 +493,10 @@ impl Worker {
         if track != self.queue_for {
             self.queue_for = track.to_string();
             self.queue_at = None;
+            // Until the read below lands, the cached queue marks the new song.
+            mark_current(&mut self.queue, title, artist);
         }
-        let ttl = if self.queue.is_empty() {
+        let ttl = if self.queue.is_empty() || self.queue_failures > 0 {
             Duration::from_secs(1)
         } else {
             Duration::from_secs(3)
@@ -484,12 +510,58 @@ impl Worker {
         };
         if let Some((doc, _doc_name)) = find_ytm_document(&uia) {
             self.is_ytm = true;
-            self.queue = read_ytm_items(&uia, &doc, title, artist);
+            let items = read_ytm_items(&uia, &doc, title, artist);
+            self.take_queue(items);
             return;
         }
-        self.is_ytm = is_ytm_app;
-        if !is_ytm_app {
-            self.queue.clear();
+        // The page can't be reached (window closed or not exposed yet): keep the cache,
+        // and show it for a browser whose song is in it.
+        self.is_ytm = is_ytm_app
+            || (!title.is_empty()
+                && self
+                    .queue
+                    .iter()
+                    .any(|q| q.title.eq_ignore_ascii_case(title)));
+    }
+
+    /// A read of a page that answered: kept unless it is the third empty one in a row.
+    fn take_queue(&mut self, items: Vec<QueueItem>) {
+        if items.is_empty() {
+            self.queue_failures += 1;
+            if self.queue_failures >= QUEUE_FAILURES_BEFORE_CLEARING && !self.queue.is_empty() {
+                self.queue.clear();
+                self.save_queue();
+            }
+            return;
+        }
+        self.queue_failures = 0;
+        if items != self.queue {
+            self.queue = items;
+            self.save_queue();
+        }
+    }
+
+    fn load_queue(&mut self, file: PathBuf) {
+        self.queue = std::fs::read(&file)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        self.queue_file = Some(file);
+    }
+
+    fn save_queue(&self) {
+        let Some(file) = &self.queue_file else {
+            return;
+        };
+        if self.queue.is_empty() {
+            let _ = std::fs::remove_file(file);
+            return;
+        }
+        if let Ok(j) = serde_json::to_vec(&self.queue) {
+            let tmp = file.with_extension("json.tmp");
+            if std::fs::write(&tmp, j).is_ok() {
+                let _ = std::fs::rename(tmp, file);
+            }
         }
     }
 
@@ -1043,23 +1115,8 @@ fn read_ytm_items(
             is_current,
         });
     }
-    if !items.iter().any(|x| x.is_current) && !playing_title.is_empty() {
-        let low_t = playing_title.to_ascii_lowercase();
-        let low_a = playing_artist.to_ascii_lowercase();
-        let idx = items
-            .iter()
-            .position(|x| {
-                x.title.eq_ignore_ascii_case(playing_title)
-                    && (low_a.is_empty() || x.artist.to_ascii_lowercase().contains(&low_a))
-            })
-            .or_else(|| {
-                items
-                    .iter()
-                    .position(|x| x.title.to_ascii_lowercase() == low_t)
-            });
-        if let Some(i) = idx {
-            items[i].is_current = true;
-        }
+    if !items.iter().any(|x| x.is_current) {
+        mark_current(&mut items, playing_title, playing_artist);
     }
     if let Some(cur_pos) = items.iter().position(|x| x.is_current) {
         if cur_pos > 0 {
@@ -1072,6 +1129,31 @@ fn read_ytm_items(
     }
     items.truncate(40);
     items
+}
+
+/// Marks the song playing by its title (and artist, where it tells two apart); leaves
+/// the marks alone when it isn't in the list.
+fn mark_current(items: &mut [QueueItem], title: &str, artist: &str) {
+    if title.is_empty() {
+        return;
+    }
+    let low_a = artist.to_ascii_lowercase();
+    let idx = items
+        .iter()
+        .position(|x| {
+            x.title.eq_ignore_ascii_case(title)
+                && (low_a.is_empty() || x.artist.to_ascii_lowercase().contains(&low_a))
+        })
+        .or_else(|| {
+            items
+                .iter()
+                .position(|x| x.title.eq_ignore_ascii_case(title))
+        });
+    if let Some(i) = idx {
+        for (n, x) in items.iter_mut().enumerate() {
+            x.is_current = n == i;
+        }
+    }
 }
 
 fn invoke_element(el: &IUIAutomationElement) -> bool {
@@ -1158,5 +1240,49 @@ mod tests {
         assert_eq!(np.position_now(), 10.0);
         np.playing = true;
         assert!((np.position_now() - 15.0).abs() < 0.1);
+    }
+
+    fn song(index: usize, title: &str, artist: &str, is_current: bool) -> QueueItem {
+        QueueItem {
+            index,
+            title: title.into(),
+            artist: artist.into(),
+            duration: "3:00".into(),
+            is_current,
+        }
+    }
+
+    #[test]
+    fn the_queue_survives_a_couple_of_empty_reads_and_a_relaunch() {
+        let dir = std::env::temp_dir().join(format!("usagetray-queue-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join(QUEUE_FILE);
+        let _ = std::fs::remove_file(&file);
+        let mut w = Worker::default();
+        w.load_queue(file.clone());
+        assert!(w.queue.is_empty());
+        let q = vec![song(0, "One", "A", true), song(1, "Two", "B", false)];
+        w.take_queue(q.clone());
+        w.take_queue(Vec::new());
+        w.take_queue(Vec::new());
+        assert_eq!(w.queue, q);
+
+        let mut again = Worker::default();
+        again.load_queue(file.clone());
+        assert_eq!(again.queue, q);
+
+        w.take_queue(Vec::new());
+        assert!(w.queue.is_empty());
+        assert!(!file.exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_new_song_is_marked_in_the_cached_queue() {
+        let mut q = vec![song(0, "One", "A", true), song(1, "Two", "B", false)];
+        mark_current(&mut q, "two", "b");
+        assert!(!q[0].is_current && q[1].is_current);
+        mark_current(&mut q, "Elsewhere", "");
+        assert!(q[1].is_current);
     }
 }

@@ -4,13 +4,13 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 
 use crate::discovery::{is_default_claude_dir, read_claude_account};
 use crate::limits::{agy, claude, codex, grok};
 use crate::model::{Identity, Instance, InstanceKind, Provider, Reading};
-use crate::probe::{jsonl_exchange, run_capture, ProbeCmd};
+use crate::probe::{jsonl_exchange, run_capture_until_diagnostic, ProbeCmd};
 
 pub const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -23,23 +23,13 @@ pub enum InstanceRead {
     Failed(String),
 }
 
-/// The CLI's own path; for a WSL instance a Linux path that `finish` wraps in `wsl.exe`.
+/// The CLI's own path.
 fn probe_cmd(inst: &Instance, args: &[&str]) -> Option<ProbeCmd> {
     inst.bin.clone().map(|b| ProbeCmd::new(b, args))
 }
 
-fn finish(cmd: ProbeCmd, inst: &Instance) -> ProbeCmd {
-    match &inst.wsl {
-        Some(w) => cmd.in_wsl(&w.distro),
-        None => cmd,
-    }
-}
-
 fn config_home(inst: &Instance) -> String {
-    match &inst.wsl {
-        Some(w) => w.home.clone(),
-        None => inst.home.display().to_string(),
-    }
+    inst.home.display().to_string()
 }
 
 pub async fn read_claude_cli(inst: &Instance) -> InstanceRead {
@@ -56,6 +46,10 @@ pub async fn read_claude_cli(inst: &Instance) -> InstanceRead {
         "--no-chrome",
         "--disable-slash-commands",
     ];
+    if crate::limits::claude_resets::blocked(inst) {
+        // Keep the last snapshot and let the shared rate limit recover.
+        return InstanceRead::Failed("claude: usage endpoint rate limited, waiting".into());
+    }
     let Some(mut cmd) = probe_cmd(inst, ARGS) else {
         return InstanceRead::Failed("claude CLI not found".into());
     };
@@ -67,17 +61,12 @@ pub async fn read_claude_cli(inst: &Instance) -> InstanceRead {
         .env_remove("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")
         .env_remove("ANTHROPIC_API_KEY")
         .env_remove("CLAUDE_CODE_OAUTH_TOKEN");
-    let default_dir = match &inst.wsl {
-        Some(w) => w.home.ends_with("/.claude"),
-        None => is_default_claude_dir(&inst.home),
-    };
-    if !default_dir {
+    if !is_default_claude_dir(&inst.home) {
         cmd = cmd.env("CLAUDE_CONFIG_DIR", config_home(inst));
     } else {
         // An inherited value would point the probe at another account.
         cmd = cmd.env_remove("CLAUDE_CONFIG_DIR");
     }
-    let cmd = finish(cmd, inst);
     let lines = [
         json!({"type":"control_request","request_id":"init","request":{"subtype":"initialize"}})
             .to_string(),
@@ -123,10 +112,42 @@ pub async fn read_claude_cli(inst: &Instance) -> InstanceRead {
     let body = usage.get("response").unwrap_or(&empty);
     match claude::parse_usage(body, &account, &inst.id, Utc::now()) {
         // `rate_limits: null` happens now and then; keep the last good snapshot instead.
+        // Newer CLIs answer `rate_limits: null` or `rate_limits_available: false` even for
+        // a plan login; read the windows and reset grants from the endpoint the CLI uses.
+        // No plan at all: the CLI lost its login (e.g. a failed token refresh). Keep the
+        // last snapshot rather than storing an empty card.
         Some(r)
-            if r.windows.is_empty() && r.note.as_deref() == Some(claude::NO_LIMITS_RETURNED) =>
+            if r.windows.is_empty()
+                && body.get("subscription_type").is_none_or(Value::is_null)
+                && body.get("rate_limits_available").and_then(Value::as_bool) != Some(true) =>
         {
-            InstanceRead::Failed("claude: get_usage returned no limits this time".into())
+            InstanceRead::Failed(
+                "claude: CLI is signed out here; run `claude` and /login again".into(),
+            )
+        }
+        Some(r) if r.windows.is_empty() => {
+            let plan = body.get("subscription_type").cloned().unwrap_or(Value::Null);
+            match crate::limits::claude_resets::fetch(inst).await {
+                Ok(rl) => {
+                    let resp = json!({
+                        "subscription_type": plan,
+                        "rate_limits_available": true,
+                        "rate_limits": rl,
+                    });
+                    match claude::parse_usage(&resp, &account, &inst.id, Utc::now()) {
+                        Some(full) if !full.windows.is_empty() => {
+                            InstanceRead::Readings(vec![full])
+                        }
+                        _ => no_windows(r),
+                    }
+                }
+                Err(e) => match no_windows(r) {
+                    InstanceRead::Failed(m) => {
+                        InstanceRead::Failed(format!("{m}; usage endpoint: {e}"))
+                    }
+                    other => other,
+                },
+            }
         }
         Some(mut r) => {
             if !r.extras.iter().any(|e| e.reset.is_some()) {
@@ -141,6 +162,16 @@ pub async fn read_claude_cli(inst: &Instance) -> InstanceRead {
     }
 }
 
+/// A Claude read without windows from either source. A missing `rate_limits` keeps the
+/// last snapshot; a login without plan limits is reported as such.
+fn no_windows(r: crate::model::Reading) -> InstanceRead {
+    if r.note.as_deref() == Some(claude::NO_LIMITS_RETURNED) {
+        InstanceRead::Failed("claude: get_usage returned no limits".into())
+    } else {
+        InstanceRead::Readings(vec![r])
+    }
+}
+
 fn response_id(v: &Value) -> Option<&str> {
     v.get("response")?.get("request_id")?.as_str()
 }
@@ -149,11 +180,9 @@ pub async fn read_codex_cli(inst: &Instance) -> InstanceRead {
     let Some(cmd) = probe_cmd(inst, &["app-server"]) else {
         return passive_codex(inst, "codex CLI not found".into());
     };
-    let cmd = finish(
-        cmd.env("CODEX_HOME", config_home(inst))
-            .env_remove("OPENAI_API_KEY"),
-        inst,
-    );
+    let cmd = cmd
+        .env("CODEX_HOME", config_home(inst))
+        .env_remove("OPENAI_API_KEY");
     let lines = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"usage_tray","title":"UsageTray","version":CLIENT_VERSION},"capabilities":{"experimentalApi":true}}}).to_string(),
         json!({"jsonrpc":"2.0","method":"initialized"}).to_string(),
@@ -257,10 +286,7 @@ pub fn passive_codex(inst: &Instance, why: String) -> InstanceRead {
 const AGY_WAKE_GRACE_SECS: u64 = 90;
 const AGY_NET_TIMEOUT: Duration = Duration::from_secs(3);
 
-/// `agy -p` refreshes its token on start, and when that refresh hits a network error it falls
-/// back to an interactive sign-in that opens the browser, even in print mode. So the probe
-/// only runs once the machine has been awake a while and Google's token endpoint answers.
-/// A skip is a note, not a failure: the last reading stays and no backoff starts.
+/// Give the network time to recover after waking before refreshing a saved session.
 async fn agy_not_ready() -> Option<String> {
     if let Some(s) = crate::platform::secs_since_wake().filter(|s| *s < AGY_WAKE_GRACE_SECS) {
         return Some(format!("skipped: woke {s}s ago, waiting for the network"));
@@ -273,18 +299,134 @@ async fn agy_not_ready() -> Option<String> {
     }
 }
 
+fn agy_needs_sign_in(line: &str) -> bool {
+    let line = line.to_ascii_lowercase();
+    line.contains("authorization code")
+        || line.contains("authentication required")
+        || line.contains("accounts.google.com/o/oauth2/")
+}
+
+fn agy_probe_cmd(inst: &Instance) -> Option<ProbeCmd> {
+    let mut cmd = probe_cmd(inst, &["-p", "/usage", "--output-format", "json"])?;
+    // Stop agy's detached --bg-updater from spawning `agy --version` without
+    // CREATE_NO_WINDOW every 15 minutes, which flashes a Windows Terminal window.
+    cmd = cmd.env("AGY_CLI_DISABLE_AUTO_UPDATE", "true");
+    // In an SSH session agy switches to file-based token storage and never refreshes the
+    // keyring token the user signed in with, so every probe would demand a new sign-in.
+    for k in ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"] {
+        cmd = cmd.env_remove(k);
+    }
+    Some(cmd)
+}
+
+/// UTF-16LE Base64 of:
+///   $env:AGY_CLI_DISABLE_AUTO_UPDATE='true'
+///   $a=Join-Path $env:LOCALAPPDATA 'agy\bin\agy.exe'
+///   if(-not(Test-Path -LiteralPath $a)){$a=Join-Path $env:USERPROFILE '.gemini\bin\agy.exe'}
+///   if(-not(Test-Path -LiteralPath $a)){$c=Get-Command agy -ErrorAction SilentlyContinue;if($c){$a=$c.Source}}
+///   & $a -p /usage --output-format json
+const AGY_SSH_USAGE_ENCODED_CMD: &str = "JABlAG4AdgA6AEEARwBZAF8AQwBMAEkAXwBEAEkAUwBBAEIATABFAF8AQQBVAFQATwBfAFUAUABEAEEAVABFAD0AJwB0AHIAdQBlACcACgAkAGEAPQBKAG8AaQBuAC0AUABhAHQAaAAgACQAZQBuAHYAOgBMAE8AQwBBAEwAQQBQAFAARABBAFQAQQAgACcAYQBnAHkAXABiAGkAbgBcAGEAZwB5AC4AZQB4AGUAJwAKAGkAZgAoAC0AbgBvAHQAKABUAGUAcwB0AC0AUABhAHQAaAAgAC0ATABpAHQAZQByAGEAbABQAGEAdABoACAAJABhACkAKQB7ACQAYQA9AEoAbwBpAG4ALQBQAGEAdABoACAAJABlAG4AdgA6AFUAUwBFAFIAUABSAE8ARgBJAEwARQAgACcALgBnAGUAbQBpAG4AaQBcAGIAaQBuAFwAYQBnAHkALgBlAHgAZQAnAH0ACgBpAGYAKAAtAG4AbwB0ACgAVABlAHMAdAAtAFAAYQB0AGgAIAAtAEwAaQB0AGUAcgBhAGwAUABhAHQAaAAgACQAYQApACkAewAkAGMAPQBHAGUAdAAtAEMAbwBtAG0AYQBuAGQAIABhAGcAeQAgAC0ARQByAHIAbwByAEEAYwB0AGkAbwBuACAAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQA7AGkAZgAoACQAYwApAHsAJABhAD0AJABjAC4AUwBvAHUAcgBjAGUAfQB9AAoAJgAgACQAYQAgAC0AcAAgAC8AdQBzAGEAZwBlACAALQAtAG8AdQB0AHAAdQB0AC0AZgBvAHIAbQBhAHQAIABqAHMAbwBuAA==";
+
+fn agy_ssh_probe_cmd(
+    inst: &Instance,
+    target: &crate::discovery::AgySshTarget,
+) -> Option<ProbeCmd> {
+    let key = target.key_path.display().to_string();
+    let dest = format!("{}@{}", target.user, target.host);
+    probe_cmd(
+        inst,
+        &[
+            "-i",
+            &key,
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "StrictHostKeyChecking=no",
+            "-o",
+            "ConnectTimeout=5",
+            "-o",
+            "LogLevel=ERROR",
+            "-T",
+            &dest,
+            "powershell.exe",
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-EncodedCommand",
+            AGY_SSH_USAGE_ENCODED_CMD,
+        ],
+    )
+}
+
+pub async fn read_agy_ssh(inst: &Instance) -> InstanceRead {
+    let Some(target) = crate::discovery::parse_agy_ssh_wrapper(&inst.home) else {
+        return InstanceRead::Failed("agy ssh wrapper invalid".into());
+    };
+    let Some(cmd) = agy_ssh_probe_cmd(inst, &target) else {
+        return InstanceRead::Failed("ssh not found".into());
+    };
+    if let Some(why) = agy_not_ready().await {
+        return InstanceRead::Note(why);
+    }
+    match run_capture_until_diagnostic(cmd, Duration::from_secs(30), Some(agy_needs_sign_in)).await {
+        Ok(Some(out)) => {
+            let identity = Identity {
+                key: format!("antigravity:profile:{}", target.slug),
+                provider: Provider::Antigravity,
+                title: target.profile.clone(),
+                subtitle: Some(target.user),
+                rank: 3,
+            };
+            match agy::parse_usage_with_identity(&out, identity, &inst.id, Utc::now()) {
+                Ok(r) => InstanceRead::Readings(vec![r]),
+                Err(e) => InstanceRead::Failed(format!("agy ssh ({}): {e}", target.profile)),
+            }
+        }
+        Ok(None) => InstanceRead::Note(format!(
+            "Antigravity ({}) sign-in required; kept saved usage",
+            target.profile
+        )),
+        Err(e) => InstanceRead::Failed(format!("agy ssh ({}): {e}", target.profile)),
+    }
+}
+
+pub fn read_agy_snapshot(inst: &Instance) -> InstanceRead {
+    let raw = match std::fs::read(&inst.home) {
+        Ok(b) => b,
+        Err(e) => return InstanceRead::Failed(format!("agy snapshot unreadable: {e}")),
+    };
+    let fallback_observed = std::fs::metadata(&inst.home)
+        .and_then(|m| m.modified())
+        .map(DateTime::<Utc>::from)
+        .unwrap_or_else(|_| Utc::now());
+    let fallback_profile = crate::discovery::agy_snapshot_profile(&inst.home)
+        .unwrap_or_else(|| "extra".into());
+    match agy::parse_snapshot(&raw, &fallback_profile, fallback_observed, &inst.id) {
+        Ok(r) => InstanceRead::Readings(vec![r]),
+        Err(e) => InstanceRead::Failed(format!("agy snapshot: {e}")),
+    }
+}
+
 pub async fn read_agy(inst: &Instance) -> InstanceRead {
-    let Some(cmd) = probe_cmd(inst, &["-p", "/usage", "--output-format", "json"]) else {
+    let Some(cmd) = agy_probe_cmd(inst) else {
         return InstanceRead::Failed("agy not found".into());
     };
     if let Some(why) = agy_not_ready().await {
         return InstanceRead::Note(why);
     }
-    match run_capture(finish(cmd, inst), Duration::from_secs(60)).await {
-        Ok(out) => match agy::parse_usage(&out, &inst.id, Utc::now()) {
+    match run_capture_until_diagnostic(
+        cmd,
+        Duration::from_secs(30),
+        Some(agy_needs_sign_in),
+    )
+    .await
+    {
+        Ok(Some(out)) => match agy::parse_usage(&out, &inst.id, Utc::now()) {
             Ok(r) => InstanceRead::Readings(vec![r]),
             Err(e) => InstanceRead::Failed(e),
         },
+        Ok(None) => InstanceRead::Note("Antigravity sign-in required; kept saved usage".into()),
         Err(e) => InstanceRead::Failed(format!("agy: {e}")),
     }
 }
@@ -363,8 +505,123 @@ pub async fn read_instance(
         (Provider::Claude, _) => read_claude_cli(inst).await,
         (Provider::Codex, _) if !inst.running => passive_codex(inst, "instance is off".into()),
         (Provider::Codex, _) => read_codex_cli(inst).await,
+        (Provider::Antigravity, _) if inst.id.starts_with(crate::discovery::AGY_SSH_PREFIX) => {
+            read_agy_ssh(inst).await
+        }
+        (Provider::Antigravity, _)
+            if inst.id.starts_with(crate::discovery::AGY_SNAPSHOT_PREFIX) =>
+        {
+            read_agy_snapshot(inst)
+        }
         (Provider::Antigravity, _) => read_agy(inst).await,
         (Provider::Grok, _) => read_grok(inst),
         (Provider::Cursor, _) => read_cursor(inst),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn agy_probe_disables_auto_update_and_strips_ssh_env() {
+        let inst = Instance {
+            id: "agy-cli".into(),
+            provider: Provider::Antigravity,
+            kind: InstanceKind::Cli,
+            label: "CLI".into(),
+            home: PathBuf::from("/tmp/agy"),
+            bin: Some(PathBuf::from("/usr/local/bin/agy")),
+            launcher: None,
+            running: true,
+            problem: None,
+        };
+        let cmd = agy_probe_cmd(&inst).expect("probe command");
+        assert!(cmd
+            .env
+            .iter()
+            .any(|(k, v)| k == "AGY_CLI_DISABLE_AUTO_UPDATE" && v == "true"));
+        for k in ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"] {
+            assert!(cmd.env_remove.iter().any(|x| x == k));
+        }
+    }
+
+    #[test]
+    fn reads_agy_snapshot_file() {
+        let tmp = std::env::temp_dir().join(format!("ut-agylive-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let snap = tmp.join("agy-agy2.json");
+        std::fs::write(
+            &snap,
+            r#"{
+                "schema_version": 1,
+                "profile": "agy2",
+                "title": "agy2",
+                "subtitle": "mikael2",
+                "observed_at": "2026-11-26T04:04:00Z",
+                "usage": {
+                    "status": "SUCCESS",
+                    "command": {"data": {"groups": [
+                        {"name": "Gemini Models", "buckets": [
+                            {"name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": 0.7}
+                        ]}
+                    ]}}
+                }
+            }"#,
+        )
+        .unwrap();
+        let inst = Instance {
+            id: format!("{}{}", crate::discovery::AGY_SNAPSHOT_PREFIX, snap.display()),
+            provider: Provider::Antigravity,
+            kind: InstanceKind::Cli,
+            label: "Snapshot · agy2".into(),
+            home: snap,
+            bin: None,
+            launcher: None,
+            running: true,
+            problem: None,
+        };
+        match read_agy_snapshot(&inst) {
+            InstanceRead::Readings(rs) => {
+                assert_eq!(rs.len(), 1);
+                assert_eq!(rs[0].identity.key, "antigravity:snapshot:agy2");
+                assert!(!rs[0].live);
+                assert_eq!(rs[0].windows.len(), 1);
+            }
+            other => panic!("unexpected read result: {other:?}"),
+        }
+        std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn agy_ssh_probe_uses_batch_mode_and_encoded_command() {
+        let inst = Instance {
+            id: "agy-ssh:C:\\Users\\Microsoft\\.local\\bin\\agy2.cmd".into(),
+            provider: Provider::Antigravity,
+            kind: InstanceKind::Cli,
+            label: "SSH · agy2".into(),
+            home: PathBuf::from(r"C:\Users\Microsoft\.local\bin\agy2.cmd"),
+            bin: Some(PathBuf::from(r"C:\Windows\System32\OpenSSH\ssh.exe")),
+            launcher: None,
+            running: true,
+            problem: None,
+        };
+        let target = crate::discovery::AgySshTarget {
+            profile: "agy2".into(),
+            slug: "agy2".into(),
+            user: "mikael2".into(),
+            host: "127.0.0.1".into(),
+            key_path: PathBuf::from(r"C:\Users\Microsoft\.ssh\id_mikael2"),
+        };
+        let cmd = agy_ssh_probe_cmd(&inst, &target).expect("ssh probe command");
+        assert!(cmd.args.contains(&"-i".to_string()));
+        assert!(cmd.args.contains(&"BatchMode=yes".to_string()));
+        assert!(cmd.args.contains(&"-T".to_string()));
+        assert!(cmd.args.contains(&"mikael2@127.0.0.1".to_string()));
+        assert!(cmd.args.contains(&"-EncodedCommand".to_string()));
+        assert!(cmd
+            .args
+            .contains(&AGY_SSH_USAGE_ENCODED_CMD.to_string()));
     }
 }

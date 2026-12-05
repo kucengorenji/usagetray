@@ -1,11 +1,11 @@
 //! `Core`: owns the store and inventory, runs refreshes and scans, publishes `StateDto`.
 //! Frontends render the state and call `refresh`, `start_instance` and `set_settings`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::{Duration as StdDuration, Instant};
+use std::time::{Duration as StdDuration, Instant, SystemTime};
 
 use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
@@ -50,6 +50,7 @@ pub struct Core {
     refreshing: AtomicBool,
     /// Instances with a probe in flight; their cards show a sync indicator.
     syncing: Mutex<HashSet<String>>,
+    snapshot_mtimes: Mutex<HashMap<PathBuf, SystemTime>>,
     sync_done: AtomicUsize,
     sync_total: AtomicUsize,
     last_refresh: Mutex<Option<DateTime<Utc>>>,
@@ -104,15 +105,16 @@ pub fn range_duration(range: &str) -> Duration {
     }
 }
 
-fn merge_grok_cli_into_bot(store: &Store) {
+fn merge_grok_cli_into_bot(store: &Store, inv: &Inventory) {
     let Ok(latest) = store.latest() else {
         return;
     };
+    let bots = discovered_grok_bots(&latest, inv);
     for cli in latest
         .iter()
         .filter(|r| r.identity.key.starts_with("grok:cli:"))
     {
-        if let Some(bot) = crate::limits::grok::shared_pool(cli, &latest) {
+        if let Some(bot) = crate::limits::grok::shared_pool(cli, &bots) {
             let _ = store.forget(&cli.identity.key, &cli.instance_id);
             let merged = crate::model::Reading {
                 identity: Identity {
@@ -124,6 +126,19 @@ fn merge_grok_cli_into_bot(store: &Store) {
             let _ = store.put_reading(&merged);
         }
     }
+}
+
+fn discovered_grok_bots(
+    latest: &[crate::model::Reading],
+    inv: &Inventory,
+) -> Vec<crate::model::Reading> {
+    latest
+        .iter()
+        .filter(|r| {
+            r.instance_id.starts_with("grok-desktop:") && inv.find(&r.instance_id).is_some()
+        })
+        .cloned()
+        .collect()
 }
 
 impl Core {
@@ -144,7 +159,6 @@ impl Core {
         // into it any more, so its last readings would stay on screen for good, without
         // numbers; the Grok Bot and Grok CLI cards carry the quota now. History stays.
         let _ = store.forget_account(crate::limits::grok::LEGACY_SHARED_KEY);
-        merge_grok_cli_into_bot(&store);
         let mut settings: Settings = store
             .kv_get("settings")
             .and_then(|s| serde_json::from_str(&s).ok())
@@ -177,6 +191,7 @@ impl Core {
             tx: watch::channel(StateDto::empty()).0,
             refreshing: AtomicBool::new(false),
             syncing: Mutex::new(HashSet::new()),
+            snapshot_mtimes: Mutex::new(HashMap::new()),
             sync_done: AtomicUsize::new(0),
             sync_total: AtomicUsize::new(0),
             last_refresh: Mutex::new(None),
@@ -334,7 +349,10 @@ impl Core {
             let core = self.clone();
             move || {
                 core.update_liveness();
-                core.inventory(false)
+                let inv = core.inventory(false);
+                // Rule files are cheap to stat and change outside the 30-minute inventory.
+                core.refresh_rules();
+                inv
             }
         })
         .await
@@ -380,6 +398,14 @@ impl Core {
             self.sync_done.fetch_add(1, Ordering::Relaxed);
             match res {
                 InstanceRead::Readings(rs) => {
+                    if inst.id.starts_with(crate::discovery::AGY_SNAPSHOT_PREFIX) {
+                        if let Ok(mt) = std::fs::metadata(&inst.home).and_then(|m| m.modified()) {
+                            self.snapshot_mtimes
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .insert(inst.home.clone(), mt);
+                        }
+                    }
                     for mut r in rs {
                         self.attach_identity(&mut r);
                         if r.identity.provider == Provider::Grok
@@ -391,7 +417,8 @@ impl Core {
                                 .forget(crate::limits::grok::ACCOUNT_KEY, &r.instance_id);
                             // Same subscription as a Grok Bot account: one card for one pool.
                             let latest = self.store.latest().unwrap_or_default();
-                            if let Some(bot) = crate::limits::grok::shared_pool(&r, &latest) {
+                            let bots = discovered_grok_bots(&latest, &inv);
+                            if let Some(bot) = crate::limits::grok::shared_pool(&r, &bots) {
                                 let _ = self.store.forget(&r.identity.key, &r.instance_id);
                                 r.identity = Identity {
                                     rank: 0,
@@ -405,11 +432,19 @@ impl Core {
                             let placeholder = format!("codex:instance:{}", r.instance_id);
                             let _ = self.store.forget(&placeholder, &r.instance_id);
                         }
+                        // A live SSH Antigravity profile supersedes an earlier passive snapshot for the same slug.
+                        if r.live {
+                            if let Some(slug) = r.identity.key.strip_prefix("antigravity:profile:") {
+                                let _ = self
+                                    .store
+                                    .forget_account(&format!("antigravity:snapshot:{slug}"));
+                            }
+                        }
                         if let Err(e) = self.store.put_reading(&r) {
                             self.log(&format!("store {}: {e}", inst.id));
                         }
                         if r.identity.key.starts_with("grok:bot:") {
-                            merge_grok_cli_into_bot(&self.store);
+                            merge_grok_cli_into_bot(&self.store, &inv);
                         }
                     }
                 }
@@ -474,15 +509,8 @@ impl Core {
 
     pub fn start_instance(&self, id: &str) -> anyhow::Result<()> {
         let inv = self.inventory(false);
-        let launcher = match inv.find(id).and_then(|i| i.launcher.clone()) {
-            Some(l) => l,
-            None => {
-                #[cfg(windows)]
-                if let Some(d) = id.split("-wsl:").nth(1).and_then(|r| r.split(':').next()) {
-                    return platform::launch(&crate::wsl::launcher(d));
-                }
-                anyhow::bail!("no launcher for {id}")
-            }
+        let Some(launcher) = inv.find(id).and_then(|i| i.launcher.clone()) else {
+            anyhow::bail!("no launcher for {id}")
         };
         platform::launch(&launcher)
     }
@@ -743,6 +771,71 @@ impl Core {
         }
     }
 
+    /// Reload passive Antigravity snapshot files whose modified time changed.
+    pub fn refresh_agy_snapshots(&self) {
+        if self.demo {
+            return;
+        }
+        let ssh_slugs: HashSet<String> = {
+            let inv = self.inventory.read().unwrap_or_else(|e| e.into_inner());
+            inv.0
+                .instances
+                .iter()
+                .filter(|i| i.id.starts_with(crate::discovery::AGY_SSH_PREFIX))
+                .filter_map(|i| {
+                    crate::discovery::agy_ssh_profile(&i.home)
+                        .map(|p| crate::limits::agy::profile_slug(&p))
+                })
+                .collect()
+        };
+        let mut changed = false;
+        for dir in crate::discovery::agy_snapshot_dirs() {
+            for inst in crate::discovery::discover_agy_snapshots_in(&dir) {
+                let covered_by_ssh = crate::discovery::agy_snapshot_profile(&inst.home)
+                    .is_some_and(|p| ssh_slugs.contains(&crate::limits::agy::profile_slug(&p)));
+                if covered_by_ssh {
+                    continue;
+                }
+                let Ok(mt) = std::fs::metadata(&inst.home).and_then(|m| m.modified()) else {
+                    continue;
+                };
+                let unchanged = self
+                    .snapshot_mtimes
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(&inst.home)
+                    .is_some_and(|prev| *prev == mt);
+                if unchanged {
+                    continue;
+                }
+                match crate::live::read_agy_snapshot(&inst) {
+                    InstanceRead::Readings(rs) => {
+                        let mut stored = false;
+                        for r in rs {
+                            if let Err(e) = self.store.put_reading(&r) {
+                                self.log(&format!("store {}: {e}", inst.id));
+                            } else {
+                                stored = true;
+                            }
+                        }
+                        if stored {
+                            self.snapshot_mtimes
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .insert(inst.home, mt);
+                            changed = true;
+                        }
+                    }
+                    InstanceRead::Note(n) => self.log(&format!("{}: {n}", inst.id)),
+                    InstanceRead::Failed(e) => self.log(&format!("{}: {e}", inst.id)),
+                }
+            }
+        }
+        if changed {
+            self.publish();
+        }
+    }
+
     /// Limits and tokens refresh together only when the selected interval is due.
     pub fn spawn_scheduler(self: &Arc<Self>) {
         let core = self.clone();
@@ -751,6 +844,10 @@ impl Core {
             loop {
                 // Reopening the app uses the stored timestamp rather than forcing a refresh.
                 core.refresh_scheduled().await;
+                if ticks.is_multiple_of(6) && !core.refreshing.load(Ordering::Relaxed) {
+                    let c = core.clone();
+                    let _ = tokio::task::spawn_blocking(move || c.refresh_agy_snapshots()).await;
+                }
                 if ticks.is_multiple_of(3) {
                     // Keeps "2m ago", "next in 3m" and reset flags current.
                     core.publish();

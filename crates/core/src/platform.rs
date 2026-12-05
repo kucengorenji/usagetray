@@ -233,6 +233,23 @@ pub fn claude_desktop_launcher(dir: &std::path::Path) -> Option<Launcher> {
     }
 }
 
+/// True when the Codex desktop app is installed. It keeps its login and limits in the
+/// default `~/.codex`, the same home the CLI uses, so one probe reads both.
+pub fn codex_desktop_installed() -> bool {
+    #[cfg(windows)]
+    {
+        package_family("OpenAI.Codex_").is_some()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::path::Path::new("/Applications/Codex.app").is_dir()
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        false
+    }
+}
+
 /// Codex CLI shipped inside the desktop app, when it is not on `PATH`.
 pub fn bundled_codex() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
@@ -264,13 +281,20 @@ pub fn bundled_codex() -> Option<PathBuf> {
     }
 }
 
+/// The installed Antigravity app: the agent app first, then the older IDE.
 pub fn agy_launcher() -> Option<Launcher> {
     #[cfg(windows)]
     {
-        let exe = std::env::var_os("LOCALAPPDATA")
+        let programs = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)?
-            .join(r"Programs\Antigravity IDE\Antigravity IDE.exe");
-        exe.is_file().then(|| Launcher::Command {
+            .join("Programs");
+        [
+            programs.join(r"antigravity\Antigravity.exe"),
+            programs.join(r"Antigravity IDE\Antigravity IDE.exe"),
+        ]
+        .into_iter()
+        .find(|exe| exe.is_file())
+        .map(|exe| Launcher::Command {
             program: exe.display().to_string(),
             args: vec![],
         })
@@ -318,6 +342,23 @@ pub fn cursor_running(cmdlines: &[String]) -> bool {
         !c.contains("--type=")
             && (c.contains("cursor.app/contents/macos/cursor") || c.contains("\\cursor.exe"))
     })
+}
+
+#[cfg(windows)]
+pub fn grok_bot_installed(cmdlines: &[String]) -> bool {
+    cmdlines
+        .iter()
+        .any(|line| line.to_ascii_lowercase().contains(r"\grok bot.exe"))
+        || [
+            ("LOCALAPPDATA", r"Programs\Grok Bot\Grok Bot.exe"),
+            ("ProgramFiles", r"Grok Bot\Grok Bot.exe"),
+            ("ProgramFiles(x86)", r"Grok Bot\Grok Bot.exe"),
+        ]
+        .into_iter()
+        .filter_map(|(root, relative)| {
+            std::env::var_os(root).map(|p| PathBuf::from(p).join(relative))
+        })
+        .any(|exe| exe.is_file())
 }
 
 /// Profile name for a desktop data dir that lives in a per-profile folder
@@ -450,7 +491,6 @@ fn codex_profiles(inv: &mut Inventory) {
             bin: bin.clone(),
             running: bin.is_some(),
             problem: bin.is_none().then(|| "codex.exe not found".to_string()),
-            wsl: None,
         });
     }
 }
@@ -607,7 +647,6 @@ fn discover_windows_from_wsl(inv: &mut Inventory) {
                 bin: None,
                 running: false,
                 problem: None,
-                wsl: None,
             });
         }
 
@@ -639,7 +678,6 @@ fn discover_windows_from_wsl(inv: &mut Inventory) {
                     bin: None,
                     launcher: None,
                     problem: None,
-                    wsl: None,
                 });
             }
         }
@@ -699,7 +737,6 @@ fn discover_windows_from_wsl(inv: &mut Inventory) {
                     launcher: None,
                     running: false,
                     problem: None,
-                    wsl: None,
                 });
             }
         }
@@ -724,20 +761,18 @@ fn discover_windows_from_wsl(inv: &mut Inventory) {
                     problem: None,
                     bin: None,
                     launcher: None,
-                    wsl: None,
                 });
             }
         }
     }
 }
 
-/// Platform-only discovery: WSL distros when running on Windows, and Windows passive sources from WSL.
+/// Platform-only discovery: Codex profiles on Windows, and Windows passive sources from WSL.
 #[allow(unused_variables)]
 pub fn discover_extra(inv: &mut Inventory, running: &[String]) {
     #[cfg(windows)]
     {
         codex_profiles(inv);
-        crate::wsl::discover(inv);
     }
     #[cfg(target_os = "linux")]
     if is_wsl() {
