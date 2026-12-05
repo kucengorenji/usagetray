@@ -112,7 +112,10 @@ foreach ($exe in 'UsageTrayNotch.exe', 'usagetray.exe') {
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install.ps1') -Destination (Join-Path $InstallDir 'install.ps1') -Force
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
-[System.IO.File]::WriteAllText((Join-Path $DataDir 'usage-repo.txt'), $PSScriptRoot)
+Remove-Item -LiteralPath (Join-Path $DataDir 'usage-repo.txt') -ErrorAction SilentlyContinue
+if ($env:USAGETRAY_SYNC_DIR) {
+    [System.IO.File]::WriteAllText((Join-Path $DataDir 'sync-dir.txt'), $env:USAGETRAY_SYNC_DIR)
+}
 $app = Join-Path $InstallDir 'UsageTrayNotch.exe'
 $cli = Join-Path $InstallDir 'usagetray.exe'
 $version = (Invoke-Fresh { & $cli --version }) -replace '^usagetray\s+', ''

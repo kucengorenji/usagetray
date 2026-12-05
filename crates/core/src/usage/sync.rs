@@ -1,14 +1,20 @@
-//! Repository-owned token history. Each platform writes its own shard;
-//! other platforms' shards and the original bundled snapshot are read-only.
+//! Cross-device token history. Each device writes its own shard
+//! (`mac.json`, `windows.json` or `linux.json`) into a shared folder that a
+//! file-sync service carries between machines, such as a `UsageTray` folder in
+//! an Obsidian vault on iCloud Drive. Other devices' shards and an optional
+//! `usage-history.json` baseline in the same folder are read-only. Nothing is
+//! kept in this repository.
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::store::Store;
 
-const EMBEDDED: &str = include_str!("../../data/usage-history.json");
+/// Folder name looked for inside each iCloud Obsidian vault.
+const VAULT_FOLDER: &str = "UsageTray";
+/// File beside the local database that pins the shared folder.
+pub const SYNC_DIR_FILE: &str = "sync-dir.txt";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HourlyRow {
@@ -64,46 +70,60 @@ fn read_history(store: &Store, text: &str) -> anyhow::Result<usize> {
     store.merge_shared_hourly(&file.rows)
 }
 
-pub fn seed_embedded(store: &Store) -> anyhow::Result<usize> {
-    read_history(store, EMBEDDED)
-}
-
-fn repo_roots() -> Vec<PathBuf> {
-    if let Some(root) = std::env::var_os("USAGETRAY_REPO") {
-        return vec![PathBuf::from(root)];
+/// The shared folder, in order: `USAGETRAY_SYNC_DIR`, the path saved in
+/// `sync-dir.txt` beside the local database, then the `UsageTray` folder of
+/// the first iCloud Obsidian vault (by name) that has one. `None` keeps the
+/// history on this device only.
+pub fn sync_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("USAGETRAY_SYNC_DIR") {
+        return Some(PathBuf::from(dir));
     }
-    let saved = crate::platform::data_dir().join("usage-repo.txt");
+    let saved = crate::platform::data_dir().join(SYNC_DIR_FILE);
     if let Ok(path) = std::fs::read_to_string(saved) {
-        let root = PathBuf::from(path.trim());
-        if root.join("crates/core/data/usage-history.json").is_file() {
-            return vec![root];
+        let dir = PathBuf::from(path.trim());
+        if dir.is_dir() {
+            return Some(dir);
         }
     }
-    let mut roots = BTreeSet::new();
-    let mut candidates = vec![crate::util::home_dir().join("Developer/usagetray")];
-    if let Ok(cwd) = std::env::current_dir() {
-        candidates.push(cwd);
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        candidates.push(exe);
-    }
-    for candidate in candidates {
-        for root in candidate.ancestors() {
-            if root.join("crates/core/data/usage-history.json").is_file() {
-                roots.insert(root.to_path_buf());
-                break;
-            }
-        }
-    }
-    roots.into_iter().collect()
+    obsidian_containers()
+        .iter()
+        .find_map(|container| vault_folder(container))
 }
 
-/// Read pulled files without scanning transcripts or exporting anything.
+/// Where iCloud Drive keeps Obsidian vaults on this machine.
+fn obsidian_containers() -> Vec<PathBuf> {
+    let home = crate::util::home_dir();
+    let mut containers = Vec::new();
+    if cfg!(target_os = "macos") {
+        containers.push(home.join("Library/Mobile Documents/iCloud~md~obsidian/Documents"));
+    }
+    if cfg!(windows) {
+        containers.push(home.join("iCloudDrive/iCloud~md~obsidian"));
+    }
+    #[cfg(target_os = "linux")]
+    for windows_home in crate::platform::wsl_windows_homes() {
+        containers.push(windows_home.join("iCloudDrive/iCloud~md~obsidian"));
+    }
+    containers
+}
+
+fn vault_folder(container: &Path) -> Option<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(container)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path().join(VAULT_FOLDER))
+        .filter(|path| path.is_dir())
+        .collect();
+    found.sort();
+    found.into_iter().next()
+}
+
+/// Read the other devices' files without scanning transcripts or exporting.
 /// Opening a report remains a local database operation; no quota probe runs.
 pub fn import_all(store: &Store) {
-    for root in repo_roots() {
-        if let Err(error) = import_repo(store, &root) {
-            eprintln!("UsageTray: could not import repo history: {error}");
+    if let Some(dir) = sync_dir() {
+        if let Err(error) = import_dir(store, &dir) {
+            eprintln!("UsageTray: could not import shared history: {error}");
         }
     }
 }
@@ -132,13 +152,9 @@ fn import_file_if_changed(store: &Store, path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn import_repo(store: &Store, root: &Path) -> anyhow::Result<()> {
-    let baseline = root.join("crates/core/data/usage-history.json");
-    if baseline.is_file() {
-        import_file_if_changed(store, &baseline)?;
-    }
-    for device in ["mac", "windows", "linux"] {
-        let path = root.join(format!("crates/core/data/usage/{device}.json"));
+fn import_dir(store: &Store, dir: &Path) -> anyhow::Result<()> {
+    for name in ["usage-history", "mac", "windows", "linux"] {
+        let path = dir.join(format!("{name}.json"));
         if path.is_file() {
             import_file_if_changed(store, &path)?;
         }
@@ -146,8 +162,8 @@ fn import_repo(store: &Store, root: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn sync_repo(store: &Store, root: &Path) -> anyhow::Result<()> {
-    import_repo(store, root)?;
+fn sync_dir_with(store: &Store, dir: &Path) -> anyhow::Result<()> {
+    import_dir(store, dir)?;
     let rows: Vec<_> = store
         .export_shared_hourly()?
         .into_iter()
@@ -156,9 +172,8 @@ fn sync_repo(store: &Store, root: &Path) -> anyhow::Result<()> {
     if rows.is_empty() {
         return Ok(());
     }
-    let directory = root.join("crates/core/data/usage");
-    std::fs::create_dir_all(&directory)?;
-    let path = directory.join(format!("{}.json", local_device().to_ascii_lowercase()));
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(format!("{}.json", local_device().to_ascii_lowercase()));
     let mut encoded = serde_json::to_string_pretty(&HistoryFile {
         schema_version: 1,
         rows,
@@ -168,7 +183,7 @@ fn sync_repo(store: &Store, root: &Path) -> anyhow::Result<()> {
         return Ok(());
     }
     // Unique temporary names avoid collisions between the GUI and terminal.
-    let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(dir)?;
     use std::io::Write;
     temporary.write_all(encoded.as_bytes())?;
     temporary.as_file().sync_all()?;
@@ -176,12 +191,12 @@ fn sync_repo(store: &Store, root: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Refresh exports this device only. Git transports committed shards;
-/// no dashboard, memory bank, credentials or network service is involved.
+/// Refresh exports this device only. The sync service carries the files;
+/// no dashboard, credentials or network service of ours is involved.
 pub fn sync_all(store: &Store) {
-    for root in repo_roots() {
-        if let Err(error) = sync_repo(store, &root) {
-            eprintln!("UsageTray: could not sync repo history: {error}");
+    if let Some(dir) = sync_dir() {
+        if let Err(error) = sync_dir_with(store, &dir) {
+            eprintln!("UsageTray: could not write shared history: {error}");
         }
     }
 }
@@ -306,15 +321,14 @@ mod tests {
     }
 
     #[test]
-    fn repo_round_trip_preserves_remote_files_and_is_idempotent() {
+    fn shared_folder_round_trip_preserves_remote_files_and_is_idempotent() {
         let dir = tempfile::tempdir().unwrap();
         let remote = if local_device() == "Mac" {
             "Windows"
         } else {
             "Mac"
         };
-        let data = dir.path().join("crates/core/data/usage");
-        std::fs::create_dir_all(&data).unwrap();
+        let data = dir.path();
         let row = |device: &str, output| HourlyRow {
             device: device.into(),
             hour_ms: 3_600_000,
@@ -338,15 +352,15 @@ mod tests {
         source
             .merge_shared_hourly(&[row(local_device(), 100)])
             .unwrap();
-        sync_repo(&source, dir.path()).unwrap();
+        sync_dir_with(&source, data).unwrap();
         let local_path = data.join(format!("{}.json", local_device().to_ascii_lowercase()));
         let first = std::fs::read_to_string(&local_path).unwrap();
-        sync_repo(&source, dir.path()).unwrap();
+        sync_dir_with(&source, data).unwrap();
         assert_eq!(std::fs::read_to_string(&local_path).unwrap(), first);
         assert_eq!(std::fs::read_to_string(remote_path).unwrap(), remote_text);
         let destination = Store::memory().unwrap();
-        import_repo(&destination, dir.path()).unwrap();
-        import_repo(&destination, dir.path()).unwrap();
+        import_dir(&destination, data).unwrap();
+        import_dir(&destination, data).unwrap();
         let totals = destination.export_shared_hourly().unwrap();
         assert_eq!(totals.len(), 2);
         assert_eq!(totals.iter().map(HourlyRow::total_tokens).sum::<i64>(), 300);
@@ -361,5 +375,23 @@ mod tests {
         let text = r#"{"schema_version":1,"rows":[{"device":"Mac","hour_ms":0,"provider":"codex","model":"gpt-5","agent":"Codex","uncached":-1,"cached":0,"creation":0,"output":0,"reasoning":0}]}"#;
         assert!(read_history(&store, text).is_err());
         assert!(store.export_shared_hourly().unwrap().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod vault_tests {
+    use super::*;
+
+    #[test]
+    fn first_vault_with_a_usagetray_folder_wins() {
+        let container = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(container.path().join("Notes")).unwrap();
+        std::fs::create_dir_all(container.path().join("Zeta/UsageTray")).unwrap();
+        std::fs::create_dir_all(container.path().join("Beta/UsageTray")).unwrap();
+        assert_eq!(
+            vault_folder(container.path()),
+            Some(container.path().join("Beta/UsageTray"))
+        );
+        assert_eq!(vault_folder(&container.path().join("missing")), None);
     }
 }

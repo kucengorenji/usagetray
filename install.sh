@@ -85,7 +85,10 @@ chmod 755 "$BIN_DIR/.usagetray.new"
 mv -f "$BIN_DIR/.usagetray.new" "$BIN_DIR/usagetray"
 say "Installed $("$BIN_DIR/usagetray" --version) to $BIN_DIR/usagetray"
 mkdir -p "$DATA_DIR"
-pwd -P > "$DATA_DIR/usage-repo.txt"
+rm -f "$DATA_DIR/usage-repo.txt"
+if [ -n "${USAGETRAY_SYNC_DIR:-}" ]; then
+    printf '%s\n' "$USAGETRAY_SYNC_DIR" > "$DATA_DIR/sync-dir.txt"
+fi
 
 install_bundle() {
     mkdir -p "$APP_DIR"

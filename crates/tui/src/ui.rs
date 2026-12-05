@@ -606,7 +606,10 @@ fn draw_settings(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
         };
         let name = if d.hidden { t.dim() } else { Style::default() };
         let mut row = vec![
-            Span::styled(format!("   {:<12} {:<16} ", d.provider.name(), d.label), name),
+            Span::styled(
+                format!("   {:<12} {:<16} ", d.provider.name(), d.label),
+                name,
+            ),
             Span::styled(dot, style),
             Span::styled(format!("  {}", d.path), t.dim()),
         ];
@@ -614,8 +617,15 @@ fn draw_settings(f: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
             row.push(Span::styled("  (hidden)", t.dim()));
         }
         if d.can_start {
-            let key = if Some(i) == first_startable { "  [s] start" } else { "  can start" };
-            row.push(Span::styled(key, t.fg(Color::Cyan).add_modifier(Modifier::BOLD)));
+            let key = if Some(i) == first_startable {
+                "  [s] start"
+            } else {
+                "  can start"
+            };
+            row.push(Span::styled(
+                key,
+                t.fg(Color::Cyan).add_modifier(Modifier::BOLD),
+            ));
         }
         lines.push(Line::from(row));
         if let Some(p) = &d.problem {

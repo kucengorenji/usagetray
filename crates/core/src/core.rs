@@ -150,7 +150,6 @@ impl Core {
             let s = Store::open(&opts.data_dir.join("usage-tray.db"))?;
             #[cfg(not(test))]
             {
-                let _ = crate::usage::sync::seed_embedded(&s);
                 crate::usage::sync::import_all(&s);
             }
             s
@@ -434,7 +433,8 @@ impl Core {
                         }
                         // A live SSH Antigravity profile supersedes an earlier passive snapshot for the same slug.
                         if r.live {
-                            if let Some(slug) = r.identity.key.strip_prefix("antigravity:profile:") {
+                            if let Some(slug) = r.identity.key.strip_prefix("antigravity:profile:")
+                            {
                                 let _ = self
                                     .store
                                     .forget_account(&format!("antigravity:snapshot:{slug}"));
