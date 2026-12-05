@@ -344,6 +344,19 @@ pub fn cursor_running(cmdlines: &[String]) -> bool {
     })
 }
 
+#[cfg(target_os = "macos")]
+pub fn grok_bot_installed(cmdlines: &[String]) -> bool {
+    cmdlines
+        .iter()
+        .any(|line| line.contains("/Grok Bot.app/Contents/MacOS/Grok Bot"))
+        || [
+            PathBuf::from("/Applications/Grok Bot.app"),
+            home_dir().join("Applications/Grok Bot.app"),
+        ]
+        .iter()
+        .any(|bundle| bundle.join("Contents/MacOS/Grok Bot").is_file())
+}
+
 #[cfg(windows)]
 pub fn grok_bot_installed(cmdlines: &[String]) -> bool {
     cmdlines

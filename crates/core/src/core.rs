@@ -349,7 +349,7 @@ impl Core {
             let core = self.clone();
             move || {
                 core.update_liveness();
-                let inv = core.inventory(false);
+                let inv = core.inventory(true);
                 // Rule files are cheap to stat and change outside the 30-minute inventory.
                 core.refresh_rules();
                 inv

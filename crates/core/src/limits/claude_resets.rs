@@ -121,7 +121,9 @@ fn update_cache(inst: &Instance, f: impl FnOnce(&mut Cached)) {
 /// True while the endpoint answered 429 and its wait has not passed. The CLI's
 /// `get_usage` reads the same endpoint, so the probe skips it too.
 pub fn blocked(inst: &Instance) -> bool {
-    with_cache(inst, |c| c.blocked_until.is_some_and(|t| t > Instant::now()))
+    with_cache(inst, |c| {
+        c.blocked_until.is_some_and(|t| t > Instant::now())
+    })
 }
 
 /// Reset grants from the usage endpoint. While the endpoint is unavailable, the grants
@@ -176,8 +178,7 @@ pub async fn fetch(inst: &Instance) -> Result<Value, &'static str> {
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .ok_or("login unavailable")?;
-    let version_cmd =
-        ProbeCmd::new(inst.bin.as_ref().ok_or("CLI unavailable")?, &["--version"]);
+    let version_cmd = ProbeCmd::new(inst.bin.as_ref().ok_or("CLI unavailable")?, &["--version"]);
     let version_output = run_capture(version_cmd, Duration::from_secs(5))
         .await
         .map_err(|_| "CLI version unavailable")?;

@@ -49,6 +49,34 @@ final class NotchHomeTests: XCTestCase {
         }
     }
 
+    func testRefreshIconRendersInsideTheOpenHomeNotch() throws {
+        let placement = NotchPlacement(
+            displayID: 0, screenFrame: NSRect(x: 0, y: 0, width: 1440, height: 900),
+            notchRect: NSRect(x: 630, y: 868, width: 180, height: 32), isHardware: true
+        )
+        let model = NotchModel(
+            placement: placement, tray: TrayModel(store: ShelfStore(persistence: nil)),
+            media: MediaModel(source: nil, clients: nil), usage: UsageModel(),
+            behaviour: NotchBehaviour(hapticsEnabled: false), appearance: .classic
+        )
+        model.send(.clicked)
+        let panelSize = model.panelSize
+        let bodyRight = Int((panelSize.width + model.bodySize.width) / 2)
+        let renderer = ImageRenderer(content: NotchRootView(model: model)
+            .frame(width: panelSize.width, height: panelSize.height))
+        let image = try XCTUnwrap(renderer.nsImage)
+        let bitmap = try XCTUnwrap(image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
+
+        let iconIsVisible = (bodyRight - 29 ..< bodyRight - 9).contains { x in
+            (6 ..< Int(model.headerHeight) - 4).contains { y in
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return false }
+                return color.alphaComponent > 0.9 && color.redComponent > 0.35
+            }
+        }
+        if !iconIsVisible { add(XCTAttachment(image: image)) }
+        XCTAssertTrue(iconIsVisible, "The refresh icon should be visible inside the right edge of the Home header")
+    }
+
     func testHomeComponentsRenderWithMixedResetGrants() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let resets = [

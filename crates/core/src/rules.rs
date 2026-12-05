@@ -189,15 +189,21 @@ pub fn instance_rule_path(inst: &Instance, home: &Path) -> Option<(String, PathB
             None
         }
         (Provider::Antigravity, InstanceKind::Cli | InstanceKind::Wsl) => {
-            // Antigravity / Gemini reads GEMINI.md from its parent `.gemini` folder.
-            let gemini_dir = inst
-                .home
-                .parent()
-                .filter(|p| p.file_name().is_some_and(|n| n == ".gemini"))
-                .map(Path::to_path_buf)
-                .unwrap_or_else(|| home.join(".gemini"));
+            // Secondary profiles store their profile home directly (e.g. `~/.agy-mikael` with `.gemini` inside);
+            // the default profile stores `~/.gemini/antigravity[-cli]`.
+            let gemini_dir = if inst.home.join(".gemini").is_dir() {
+                inst.home.join(".gemini")
+            } else {
+                inst.home
+                    .parent()
+                    .filter(|p| p.file_name().is_some_and(|n| n == ".gemini"))
+                    .map(Path::to_path_buf)
+                    .unwrap_or_else(|| home.join(".gemini"))
+            };
             let lbl = if inst.kind == InstanceKind::Wsl {
                 format!("Antigravity · {}", inst.label)
+            } else if let Some((_, suf)) = inst.label.split_once(" · ") {
+                format!("Antigravity / Gemini · {suf}")
             } else {
                 "Antigravity / Gemini".to_string()
             };
@@ -400,6 +406,17 @@ pub fn collect(home: &Path, inv: &Inventory) -> GlobalRulesDto {
             Some("agy-cli".into()),
             home.join(".gemini/GEMINI.md"),
         );
+    }
+    for dir in dirs_with_prefix(home, ".agy") {
+        if !dir.join(".gemini").is_dir() {
+            continue;
+        }
+        let lbl = match suffix(&dir, ".agy") {
+            Some(s) => format!("Antigravity / Gemini · {s}"),
+            None => "Antigravity / Gemini".into(),
+        };
+        let id = format!("agy-cli:{}", dir.display());
+        push(lbl, Some(id), dir.join(".gemini/GEMINI.md"));
     }
     for dir in dirs_with_prefix(home, ".grok") {
         let lbl = match suffix(&dir, ".grok") {

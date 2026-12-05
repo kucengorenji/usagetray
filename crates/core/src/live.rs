@@ -126,7 +126,10 @@ pub async fn read_claude_cli(inst: &Instance) -> InstanceRead {
             )
         }
         Some(r) if r.windows.is_empty() => {
-            let plan = body.get("subscription_type").cloned().unwrap_or(Value::Null);
+            let plan = body
+                .get("subscription_type")
+                .cloned()
+                .unwrap_or(Value::Null);
             match crate::limits::claude_resets::fetch(inst).await {
                 Ok(rl) => {
                     let resp = json!({
@@ -327,10 +330,7 @@ fn agy_probe_cmd(inst: &Instance) -> Option<ProbeCmd> {
 ///   & $a -p /usage --output-format json
 const AGY_SSH_USAGE_ENCODED_CMD: &str = "JABlAG4AdgA6AEEARwBZAF8AQwBMAEkAXwBEAEkAUwBBAEIATABFAF8AQQBVAFQATwBfAFUAUABEAEEAVABFAD0AJwB0AHIAdQBlACcACgAkAGEAPQBKAG8AaQBuAC0AUABhAHQAaAAgACQAZQBuAHYAOgBMAE8AQwBBAEwAQQBQAFAARABBAFQAQQAgACcAYQBnAHkAXABiAGkAbgBcAGEAZwB5AC4AZQB4AGUAJwAKAGkAZgAoAC0AbgBvAHQAKABUAGUAcwB0AC0AUABhAHQAaAAgAC0ATABpAHQAZQByAGEAbABQAGEAdABoACAAJABhACkAKQB7ACQAYQA9AEoAbwBpAG4ALQBQAGEAdABoACAAJABlAG4AdgA6AFUAUwBFAFIAUABSAE8ARgBJAEwARQAgACcALgBnAGUAbQBpAG4AaQBcAGIAaQBuAFwAYQBnAHkALgBlAHgAZQAnAH0ACgBpAGYAKAAtAG4AbwB0ACgAVABlAHMAdAAtAFAAYQB0AGgAIAAtAEwAaQB0AGUAcgBhAGwAUABhAHQAaAAgACQAYQApACkAewAkAGMAPQBHAGUAdAAtAEMAbwBtAG0AYQBuAGQAIABhAGcAeQAgAC0ARQByAHIAbwByAEEAYwB0AGkAbwBuACAAUwBpAGwAZQBuAHQAbAB5AEMAbwBuAHQAaQBuAHUAZQA7AGkAZgAoACQAYwApAHsAJABhAD0AJABjAC4AUwBvAHUAcgBjAGUAfQB9AAoAJgAgACQAYQAgAC0AcAAgAC8AdQBzAGEAZwBlACAALQAtAG8AdQB0AHAAdQB0AC0AZgBvAHIAbQBhAHQAIABqAHMAbwBuAA==";
 
-fn agy_ssh_probe_cmd(
-    inst: &Instance,
-    target: &crate::discovery::AgySshTarget,
-) -> Option<ProbeCmd> {
+fn agy_ssh_probe_cmd(inst: &Instance, target: &crate::discovery::AgySshTarget) -> Option<ProbeCmd> {
     let key = target.key_path.display().to_string();
     let dest = format!("{}@{}", target.user, target.host);
     probe_cmd(
@@ -369,7 +369,8 @@ pub async fn read_agy_ssh(inst: &Instance) -> InstanceRead {
     if let Some(why) = agy_not_ready().await {
         return InstanceRead::Note(why);
     }
-    match run_capture_until_diagnostic(cmd, Duration::from_secs(30), Some(agy_needs_sign_in)).await {
+    match run_capture_until_diagnostic(cmd, Duration::from_secs(30), Some(agy_needs_sign_in)).await
+    {
         Ok(Some(out)) => {
             let identity = Identity {
                 key: format!("antigravity:profile:{}", target.slug),
@@ -400,29 +401,61 @@ pub fn read_agy_snapshot(inst: &Instance) -> InstanceRead {
         .and_then(|m| m.modified())
         .map(DateTime::<Utc>::from)
         .unwrap_or_else(|_| Utc::now());
-    let fallback_profile = crate::discovery::agy_snapshot_profile(&inst.home)
-        .unwrap_or_else(|| "extra".into());
+    let fallback_profile =
+        crate::discovery::agy_snapshot_profile(&inst.home).unwrap_or_else(|| "extra".into());
     match agy::parse_snapshot(&raw, &fallback_profile, fallback_observed, &inst.id) {
         Ok(r) => InstanceRead::Readings(vec![r]),
         Err(e) => InstanceRead::Failed(format!("agy snapshot: {e}")),
     }
 }
 
+/// Secondary Antigravity profiles live in their own `$HOME` (e.g. `~/.agy-mikael`)
+/// and carry an `agy-cli:<path>` instance id; the default profile is plain `agy-cli`.
+fn agy_profile_name(inst: &Instance) -> Option<String> {
+    if !inst.id.starts_with("agy-cli:") {
+        return None;
+    }
+    if let Some((_, suf)) = inst.label.split_once(" · ") {
+        let trimmed = suf.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    crate::discovery::suffix(&inst.home, ".agy").or_else(|| {
+        inst.home
+            .file_name()
+            .map(|n| n.to_string_lossy().trim_start_matches('.').to_string())
+            .filter(|s| !s.is_empty())
+    })
+}
+
 pub async fn read_agy(inst: &Instance) -> InstanceRead {
-    let Some(cmd) = agy_probe_cmd(inst) else {
+    let Some(mut cmd) = agy_probe_cmd(inst) else {
         return InstanceRead::Failed("agy not found".into());
     };
     if let Some(why) = agy_not_ready().await {
         return InstanceRead::Note(why);
     }
-    match run_capture_until_diagnostic(
-        cmd,
-        Duration::from_secs(30),
-        Some(agy_needs_sign_in),
-    )
-    .await
+    cmd = cmd.env_remove("GEMINI_API_KEY").env_remove("AGY_ADC_AUTH");
+    let profile = agy_profile_name(inst);
+    if profile.is_some() {
+        cmd = cmd.env("HOME", config_home(inst));
+        #[cfg(target_os = "macos")]
+        {
+            let keychain = inst.home.join("Library/Keychains/login.keychain-db");
+            if keychain.is_file() {
+                let unlock = ProbeCmd::new(
+                    "/usr/bin/security",
+                    &["unlock-keychain", "-p", "", &keychain.display().to_string()],
+                );
+                let _ = crate::probe::run_capture(unlock, Duration::from_secs(3)).await;
+            }
+        }
+    }
+    match run_capture_until_diagnostic(cmd, Duration::from_secs(30), Some(agy_needs_sign_in)).await
     {
-        Ok(Some(out)) => match agy::parse_usage(&out, &inst.id, Utc::now()) {
+        Ok(Some(out)) => match agy::parse_usage_for(&out, &inst.id, profile.as_deref(), Utc::now())
+        {
             Ok(r) => InstanceRead::Readings(vec![r]),
             Err(e) => InstanceRead::Failed(e),
         },
@@ -572,7 +605,11 @@ mod tests {
         )
         .unwrap();
         let inst = Instance {
-            id: format!("{}{}", crate::discovery::AGY_SNAPSHOT_PREFIX, snap.display()),
+            id: format!(
+                "{}{}",
+                crate::discovery::AGY_SNAPSHOT_PREFIX,
+                snap.display()
+            ),
             provider: Provider::Antigravity,
             kind: InstanceKind::Cli,
             label: "Snapshot · agy2".into(),
@@ -620,8 +657,40 @@ mod tests {
         assert!(cmd.args.contains(&"-T".to_string()));
         assert!(cmd.args.contains(&"mikael2@127.0.0.1".to_string()));
         assert!(cmd.args.contains(&"-EncodedCommand".to_string()));
-        assert!(cmd
-            .args
-            .contains(&AGY_SSH_USAGE_ENCODED_CMD.to_string()));
+        assert!(cmd.args.contains(&AGY_SSH_USAGE_ENCODED_CMD.to_string()));
+    }
+    fn agy_inst(id: &str, label: &str, home: &str) -> Instance {
+        Instance {
+            id: id.into(),
+            provider: Provider::Antigravity,
+            kind: InstanceKind::Cli,
+            label: label.into(),
+            home: PathBuf::from(home),
+            bin: Some(PathBuf::from("/usr/local/bin/agy")),
+            launcher: None,
+            running: true,
+            problem: None,
+        }
+    }
+
+    #[test]
+    fn agy_profile_name_separates_default_from_named_profiles() {
+        assert_eq!(
+            agy_profile_name(&agy_inst("agy-cli", "CLI", "/h/.gemini/antigravity-cli")),
+            None
+        );
+        assert_eq!(
+            agy_profile_name(&agy_inst("agy-wsl:Ubuntu", "WSL Ubuntu", "/h")),
+            None
+        );
+        assert_eq!(
+            agy_profile_name(&agy_inst(
+                "agy-cli:/Users/me/.agy-mikael",
+                "CLI · mikael",
+                "/Users/me/.agy-mikael"
+            ))
+            .as_deref(),
+            Some("mikael")
+        );
     }
 }

@@ -215,7 +215,7 @@ private struct NotchOpenView: View {
         let activeContent = model.contentSize(for: tab)
         VStack(spacing: 0) {
             NotchTabBar(model: model, selection: tab)
-                .frame(height: model.headerHeight)
+                .frame(width: activeContent.width, height: model.headerHeight)
             ZStack(alignment: .top) {
                 ForEach(NotchTab.allCases, id: \.self) { candidate in
                     if candidate == tab || warmTabs.contains(candidate) {

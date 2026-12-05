@@ -37,6 +37,29 @@ pub fn parse_usage(output: &str, instance_id: &str, now: DateTime<Utc>) -> Resul
     )
 }
 
+pub fn parse_usage_for(
+    output: &str,
+    instance_id: &str,
+    profile: Option<&str>,
+    now: DateTime<Utc>,
+) -> Result<Reading, String> {
+    let Some(profile) = profile else {
+        return parse_usage(output, instance_id, now);
+    };
+    parse_usage_with_identity(
+        output,
+        Identity {
+            key: format!("antigravity:profile:{}", profile.to_ascii_lowercase()),
+            provider: Provider::Antigravity,
+            title: crate::util::title_case(profile),
+            subtitle: None,
+            rank: 3,
+        },
+        instance_id,
+        now,
+    )
+}
+
 pub fn parse_usage_with_identity(
     output: &str,
     identity: Identity,
@@ -325,5 +348,24 @@ trailing"#;
         assert_eq!(r.identity.subtitle.as_deref(), Some("mikael2"));
         assert!(r.live);
         assert_eq!(r.windows.len(), 1);
+    }
+    #[test]
+    fn named_profile_gets_distinct_identity() {
+        let out = r#"{"status":"SUCCESS","command":{"data":{"groups":[
+ {"name":"Gemini Models","buckets":[
+   {"name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.98}]}
+]}}}"#;
+        let def = parse_usage(out, "agy-cli", Utc::now()).unwrap();
+        let prof = parse_usage_for(
+            out,
+            "agy-cli:/Users/me/.agy-mikael",
+            Some("mikael"),
+            Utc::now(),
+        )
+        .unwrap();
+        assert_eq!(def.identity.key, "antigravity:default");
+        assert_eq!(def.identity.title, "Antigravity");
+        assert_eq!(prof.identity.key, "antigravity:profile:mikael");
+        assert_eq!(prof.identity.title, "Mikael");
     }
 }

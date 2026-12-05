@@ -21,6 +21,9 @@ struct NotchTabBar: View {
             HStack(spacing: 6) {
                 title
                 Spacer(minLength: 0)
+                if selection == .home {
+                    refreshButton
+                }
             }
             .padding(.leading, 6)
             .frame(maxWidth: .infinity)
@@ -28,6 +31,21 @@ struct NotchTabBar: View {
         .padding(.horizontal, 6)
         .padding(.top, 2)
         .help(Text("Swipe sideways or Shift-scroll to switch tabs"))
+    }
+
+    private var refreshButton: some View {
+        let usage = model.usage
+        return Group {
+            if usage.isRefreshing {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel(Text("Refreshing Usage…"))
+            } else {
+                NotchIconButton(systemName: "arrow.clockwise", help: "Refresh Usage") { usage.refresh() }
+                    .disabled(usage.failure != nil)
+            }
+        }
+        .frame(width: 26, height: 26)
     }
 
     /// Clear of the camera housing's rounded corners.

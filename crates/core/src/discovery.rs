@@ -76,7 +76,10 @@ pub fn parse_agy_ssh_wrapper_content(profile: &str, content: &str) -> Option<Agy
             continue;
         }
         let lower = trimmed.to_ascii_lowercase();
-        if lower.starts_with("@rem ") || lower == "@rem" || lower.starts_with("rem ") || lower == "rem"
+        if lower.starts_with("@rem ")
+            || lower == "@rem"
+            || lower.starts_with("rem ")
+            || lower == "rem"
         {
             continue;
         }
@@ -121,8 +124,8 @@ pub fn parse_agy_ssh_wrapper_content(profile: &str, content: &str) -> Option<Agy
                     && user
                         .chars()
                         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
-                let local_host =
-                    host.eq_ignore_ascii_case("127.0.0.1") || host.eq_ignore_ascii_case("localhost");
+                let local_host = host.eq_ignore_ascii_case("127.0.0.1")
+                    || host.eq_ignore_ascii_case("localhost");
                 if valid_user && local_host {
                     dest = Some((user.to_string(), host.to_string()));
                 }
@@ -214,7 +217,9 @@ pub fn agy_snapshot_dirs() -> Vec<PathBuf> {
 /// Profile suffix for a shared Antigravity snapshot (`agy-agy2.json` → `agy2`).
 pub fn agy_snapshot_profile(path: &Path) -> Option<String> {
     let name = path.file_name()?.to_str()?;
-    if name.starts_with('.') || name.len() < 5 || !name[name.len() - 5..].eq_ignore_ascii_case(".json")
+    if name.starts_with('.')
+        || name.len() < 5
+        || !name[name.len() - 5..].eq_ignore_ascii_case(".json")
     {
         return None;
     }
@@ -577,6 +582,70 @@ pub fn find_bin(name: &str) -> Option<PathBuf> {
     search(&dirs).or_else(|| search(login_shell_path()))
 }
 
+fn discover_agy_profiles(home: &Path, agy_bin: Option<PathBuf>, inv: &mut Inventory) {
+    // The IDE writes `antigravity`, the standalone CLI `antigravity-cli`.
+    let mut agy_home = None;
+    for dir in ["antigravity", "antigravity-cli"] {
+        let d = home.join(".gemini").join(dir);
+        if d.join("conversations").is_dir() {
+            inv.agy_conversations
+                .push((d.join("conversations"), "Antigravity".into()));
+            agy_home.get_or_insert(d);
+        }
+    }
+    let agy_launcher = platform::agy_launcher();
+    let agy_label = if agy_launcher.is_some() {
+        "CLI + Desktop"
+    } else {
+        "CLI"
+    };
+    if agy_bin.is_some() || agy_home.is_some() {
+        inv.instances.push(Instance {
+            id: "agy-cli".into(),
+            provider: Provider::Antigravity,
+            kind: InstanceKind::Cli,
+            label: agy_label.into(),
+            home: agy_home.unwrap_or_else(|| home.join(".gemini/antigravity")),
+            running: agy_bin.is_some(),
+            problem: agy_bin
+                .is_none()
+                .then(|| "agy not found on PATH".to_string()),
+            bin: agy_bin.clone(),
+            launcher: agy_launcher,
+        });
+    }
+
+    // Secondary profiles run `agy` with a separate `$HOME` (e.g. `~/.agy-mikael`)
+    // containing its own `.gemini` directory (and on macOS its own login keychain).
+    let home_real = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+    for (dir, suf) in merge_profile_dirs(home, ".agy", "agy", "AGY_HOME") {
+        let dir_real = std::fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
+        if dir_real == home_real || !dir.join(".gemini").is_dir() {
+            continue;
+        }
+        for sub in ["antigravity", "antigravity-cli"] {
+            let conv = dir.join(".gemini").join(sub).join("conversations");
+            if conv.is_dir() {
+                inv.agy_conversations
+                    .push((conv, label("Antigravity", suf.clone())));
+            }
+        }
+        inv.instances.push(Instance {
+            id: format!("agy-cli:{}", dir.display()),
+            provider: Provider::Antigravity,
+            kind: InstanceKind::Cli,
+            label: label("CLI", suf),
+            home: dir,
+            running: agy_bin.is_some(),
+            problem: agy_bin
+                .is_none()
+                .then(|| "agy not found on PATH".to_string()),
+            bin: agy_bin.clone(),
+            launcher: None,
+        });
+    }
+}
+
 pub fn discover() -> Inventory {
     let home = home_dir();
     let mut inv = Inventory::default();
@@ -668,41 +737,9 @@ pub fn discover() -> Inventory {
         });
     }
 
-    // Antigravity
+    // Antigravity (default $HOME + secondary `~/.agy-*` / `profiles.conf` profiles)
     let agy_bin = find_bin("agy");
-    // The IDE writes `antigravity`, the standalone CLI `antigravity-cli`.
-    let mut agy_home = None;
-    for dir in ["antigravity", "antigravity-cli"] {
-        let d = home.join(".gemini").join(dir);
-        if d.join("conversations").is_dir() {
-            inv.agy_conversations
-                .push((d.join("conversations"), "Antigravity".into()));
-            agy_home.get_or_insert(d);
-        }
-    }
-    // With the Antigravity app installed, `agy` is the copy that app keeps up to date, so
-    // the source is named after the app. The probe is the same `agy -p /usage` either way.
-    let agy_launcher = platform::agy_launcher();
-    let agy_label = if agy_launcher.is_some() {
-        "CLI + Desktop"
-    } else {
-        "CLI"
-    };
-    if agy_bin.is_some() || agy_home.is_some() {
-        inv.instances.push(Instance {
-            id: "agy-cli".into(),
-            provider: Provider::Antigravity,
-            kind: InstanceKind::Cli,
-            label: agy_label.into(),
-            home: agy_home.unwrap_or_else(|| home.join(".gemini/antigravity")),
-            running: agy_bin.is_some(),
-            problem: agy_bin
-                .is_none()
-                .then(|| "agy not found on PATH".to_string()),
-            bin: agy_bin,
-            launcher: agy_launcher,
-        });
-    }
+    discover_agy_profiles(&home, agy_bin, &mut inv);
     #[cfg(windows)]
     let ssh_slugs: std::collections::HashSet<String> = {
         let ssh_bin = find_bin("ssh");
@@ -727,11 +764,13 @@ pub fn discover() -> Inventory {
     }
 
     #[cfg(target_os = "macos")]
-    discover_grok_desktops(
-        &mut inv,
-        &home.join("Library/Application Support"),
-        &running,
-    );
+    if platform::grok_bot_installed(&running) {
+        discover_grok_desktops(
+            &mut inv,
+            &home.join("Library/Application Support"),
+            &running,
+        );
+    }
     #[cfg(windows)]
     if let Some(base) =
         std::env::var_os("APPDATA").filter(|_| platform::grok_bot_installed(&running))
@@ -876,7 +915,10 @@ ssh -t -i "C:\Users\Microsoft\.ssh\id_mikael2" -o StrictHostKeyChecking=no -o Lo
         let runas = "@echo off\nrunas /user:mikael2 \"powershell.exe\"\n";
         assert!(parse_agy_ssh_wrapper_content("agy2-win", runas).is_none());
         assert_eq!(agy_ssh_profile(Path::new("agy.cmd")), None);
-        assert_eq!(agy_ssh_profile(Path::new("agy2.cmd")).as_deref(), Some("agy2"));
+        assert_eq!(
+            agy_ssh_profile(Path::new("agy2.cmd")).as_deref(),
+            Some("agy2")
+        );
     }
 
     #[test]
@@ -894,15 +936,53 @@ ssh -t -i "C:\Users\Microsoft\.ssh\id_mikael2" -o StrictHostKeyChecking=no -o Lo
             ),
         )
         .unwrap();
-        std::fs::write(tmp.join("agy.cmd"), "@echo off\nssh -i x mikael2@127.0.0.1\n").unwrap();
-        std::fs::write(tmp.join("agy2-win.cmd"), "@echo off\nrunas /user:mikael2 cmd\n").unwrap();
+        std::fs::write(
+            tmp.join("agy.cmd"),
+            "@echo off\nssh -i x mikael2@127.0.0.1\n",
+        )
+        .unwrap();
+        std::fs::write(
+            tmp.join("agy2-win.cmd"),
+            "@echo off\nrunas /user:mikael2 cmd\n",
+        )
+        .unwrap();
 
-        let found = discover_agy_ssh_in(&tmp, Some(Path::new(r"C:\Windows\System32\OpenSSH\ssh.exe")));
+        let found = discover_agy_ssh_in(
+            &tmp,
+            Some(Path::new(r"C:\Windows\System32\OpenSSH\ssh.exe")),
+        );
         assert_eq!(found.len(), 1);
         assert!(found[0].id.starts_with(AGY_SSH_PREFIX));
         assert_eq!(found[0].provider, Provider::Antigravity);
         assert_eq!(found[0].label, "SSH · agy2");
         assert!(found[0].running);
         std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn discovers_default_and_secondary_agy_profiles() {
+        let tmp = std::env::temp_dir().join(format!("ut-agy-prof-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".gemini/antigravity-cli/conversations")).unwrap();
+        std::fs::create_dir_all(tmp.join(".agy-mikael/.gemini/antigravity-cli/conversations"))
+            .unwrap();
+        // Unrelated `.agy-*` directory without `.gemini` is ignored.
+        std::fs::create_dir_all(tmp.join(".agy-empty")).unwrap();
+
+        let mut inv = Inventory::default();
+        discover_agy_profiles(&tmp, Some(PathBuf::from("/usr/local/bin/agy")), &mut inv);
+
+        assert_eq!(inv.instances.len(), 2);
+        assert_eq!(inv.instances[0].id, "agy-cli");
+        assert!(inv.instances[0].label.starts_with("CLI"));
+        assert_eq!(
+            inv.instances[1].id,
+            format!("agy-cli:{}", tmp.join(".agy-mikael").display())
+        );
+        assert_eq!(inv.instances[1].label, "CLI · mikael");
+        assert_eq!(inv.instances[1].home, tmp.join(".agy-mikael"));
+        assert_eq!(inv.agy_conversations.len(), 2);
+        assert_eq!(inv.agy_conversations[1].1, "Antigravity · mikael");
+        std::fs::remove_dir_all(tmp).unwrap();
     }
 }
