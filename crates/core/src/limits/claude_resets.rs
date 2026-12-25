@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -15,12 +16,31 @@ const STATUS_URL: &str = "https://api.anthropic.com/api/oauth/usage?cedar_ember=
 /// How long to leave the endpoint alone after a 429 without `Retry-After`.
 const BACKOFF: Duration = Duration::from_secs(15 * 60);
 
+/// Longest wait of our own after repeated 429s.
+const MAX_BACKOFF: Duration = Duration::from_secs(4 * 3600);
+
+/// Added to every wait: asking again right as `Retry-After` ends gets another 429.
+const BACKOFF_MARGIN: Duration = Duration::from_secs(2 * 60);
+
+/// Least time between two reads of one login. The endpoint allows about one request per
+/// 15 minutes; the 5-minute refresh used to run into its 429 every time.
+const MIN_GAP_MINS: i64 = 14;
+
+/// The wait after a 429: the server's hint or 15 min doubled per strike, up to 4 h.
+fn backoff(strikes: u32, hinted: Duration) -> Duration {
+    let ours = (BACKOFF * 2u32.pow(strikes.min(4))).min(MAX_BACKOFF);
+    // A bogus hint must not silence the profile for days.
+    ours.max(hinted.min(MAX_BACKOFF)) + BACKOFF_MARGIN
+}
+
 #[derive(Default)]
 struct Cached {
     body: Option<Value>,
     blocked_until: Option<Instant>,
-    /// 429s in a row; each doubles the wait, up to an hour.
+    /// 429s in a row; each doubles the wait.
     strikes: u32,
+    /// When the endpoint was last asked, by any UsageTray process.
+    asked_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 /// Per profile: the last good body and the 429 backoff. The endpoint's rate limit is
@@ -39,11 +59,36 @@ struct Saved {
     blocked_until: Option<chrono::DateTime<chrono::Utc>>,
     #[serde(default)]
     strikes: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    asked_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 fn saved_path() -> PathBuf {
     crate::platform::data_dir().join("claude-resets.json")
 }
+
+fn lock_path() -> PathBuf {
+    crate::platform::data_dir().join("claude-resets.lock")
+}
+
+/// Serializes read-modify-write across UsageTray processes (notch app, TUI).
+fn with_file_lock<T>(f: impl FnOnce() -> T) -> T {
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(lock_path());
+    if let Ok(file) = lock {
+        let _ = file.lock();
+        let out = f();
+        let _ = file.unlock();
+        out
+    } else {
+        f()
+    }
+}
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn load_saved() -> HashMap<PathBuf, Cached> {
     let Ok(raw) = std::fs::read(saved_path()) else {
@@ -67,6 +112,7 @@ fn load_saved() -> HashMap<PathBuf, Cached> {
                     body,
                     blocked_until,
                     strikes: s.strikes,
+                    asked_at: s.asked_at,
                 },
             )
         })
@@ -89,6 +135,7 @@ fn store_saved(all: &HashMap<PathBuf, Cached>) {
                         .and_then(|left| chrono::Duration::from_std(left).ok())
                         .map(|left| wall + left),
                     strikes: c.strikes,
+                    asked_at: c.asked_at,
                 },
             )
         })
@@ -97,55 +144,96 @@ fn store_saved(all: &HashMap<PathBuf, Cached>) {
         return;
     };
     let path = saved_path();
-    let tmp = path.with_extension("json.tmp");
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(format!("json.{}.{seq}.tmp", std::process::id()));
     if std::fs::write(&tmp, raw).is_ok() {
         let _ = std::fs::rename(&tmp, &path);
     }
 }
 
+/// Takes over what another UsageTray process (notch app, TUI) saved since: every change
+/// is written to disk, so the file is at least as new as this process's copy.
+fn adopt(all: &mut HashMap<PathBuf, Cached>, saved: HashMap<PathBuf, Cached>) {
+    for (home, s) in saved {
+        let c = all.entry(home).or_default();
+        c.blocked_until = s.blocked_until;
+        c.strikes = s.strikes;
+        c.asked_at = s.asked_at;
+        if s.body.is_some() {
+            c.body = s.body;
+        }
+    }
+}
+
 fn with_cache<T>(inst: &Instance, f: impl FnOnce(&mut Cached) -> T) -> T {
     let mut g = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    f(g.get_or_insert_with(load_saved)
-        .entry(inst.home.clone())
-        .or_default())
+    let all = g.get_or_insert_with(HashMap::new);
+    adopt(all, load_saved());
+    f(all.entry(inst.home.clone()).or_default())
 }
 
 /// Like `with_cache`, then writes the cache to disk.
 fn update_cache(inst: &Instance, f: impl FnOnce(&mut Cached)) {
     let mut g = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    let all = g.get_or_insert_with(load_saved);
-    f(all.entry(inst.home.clone()).or_default());
-    store_saved(all);
+    let all = g.get_or_insert_with(HashMap::new);
+    with_file_lock(|| {
+        adopt(all, load_saved());
+        f(all.entry(inst.home.clone()).or_default());
+        store_saved(all);
+    });
 }
 
-/// True while the endpoint answered 429 and its wait has not passed. The CLI's
+/// Time left while the endpoint answered 429 and its wait has not passed. The CLI's
 /// `get_usage` reads the same endpoint, so the probe skips it too.
-pub fn blocked(inst: &Instance) -> bool {
+pub fn blocked(inst: &Instance) -> Option<Duration> {
     with_cache(inst, |c| {
-        c.blocked_until.is_some_and(|t| t > Instant::now())
+        c.blocked_until
+            .and_then(|t| t.checked_duration_since(Instant::now()))
+            .filter(|left| !left.is_zero())
     })
 }
 
-/// Reset grants from the usage endpoint. While the endpoint is unavailable, the grants
-/// from its last good answer that have not expired yet.
-pub async fn read(inst: &Instance) -> Result<Vec<Extra>, &'static str> {
-    let body = match fetch(inst).await {
-        Ok(b) => b,
-        Err(e) => {
-            let cached = with_cache(inst, |c| c.body.clone()).ok_or(e)?;
-            let now = chrono::Utc::now();
-            return resets(&cached).map(|v| {
-                v.into_iter()
-                    .filter(|x| {
-                        x.reset
-                            .as_ref()
-                            .is_some_and(|r| r.expires_at.is_none_or(|t| t > now))
-                    })
-                    .collect()
-            });
+fn asked_recently(
+    asked_at: Option<chrono::DateTime<chrono::Utc>>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> bool {
+    // A time in the future is a changed clock, not a recent read.
+    asked_at.is_some_and(|t| t <= now && now - t < chrono::Duration::minutes(MIN_GAP_MINS))
+}
+
+/// Reserves this login's next read. False while the last one is too recent.
+pub fn claim(inst: &Instance) -> bool {
+    let now = chrono::Utc::now();
+    let mut ok = false;
+    update_cache(inst, |c| {
+        ok = !asked_recently(c.asked_at, now);
+        if ok {
+            c.asked_at = Some(now);
         }
+    });
+    ok
+}
+
+/// Gives the reservation back when nothing reached the endpoint (no network).
+pub fn release(inst: &Instance) {
+    update_cache(inst, |c| c.asked_at = None);
+}
+
+/// The unexpired reset grants from the endpoint's last good answer. Asks nothing.
+pub fn known_resets(inst: &Instance) -> Vec<Extra> {
+    let now = chrono::Utc::now();
+    let Some(body) = with_cache(inst, |c| c.body.clone()) else {
+        return Vec::new();
     };
     resets(&body)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|x| {
+            x.reset
+                .as_ref()
+                .is_some_and(|r| r.expires_at.is_none_or(|t| t > now))
+        })
+        .collect()
 }
 
 fn resets(body: &Value) -> Result<Vec<Extra>, &'static str> {
@@ -162,17 +250,34 @@ fn resets(body: &Value) -> Result<Vec<Extra>, &'static str> {
     Ok(super::claude::parse_resets(status))
 }
 
+/// The endpoint's answer and the login's plan name.
+pub struct Usage {
+    pub body: Value,
+    pub plan: Option<String>,
+}
+
+fn expired(oauth: &Value, now_ms: i64) -> bool {
+    oauth
+        .get("expiresAt")
+        .and_then(Value::as_i64)
+        .is_some_and(|t| t <= now_ms + 60_000)
+}
+
 /// The whole usage endpoint body: the plan windows (`five_hour`, `seven_day`, ...) and
-/// `cedar_ember`. The CLI refreshes its own login before this runs. Never refresh or
-/// write credentials here.
-pub async fn fetch(inst: &Instance) -> Result<Value, &'static str> {
-    if blocked(inst) {
+/// `cedar_ember`, in one request. An expired login is an error, for the CLI to refresh.
+/// Never refresh or write credentials here.
+pub async fn fetch(inst: &Instance) -> Result<Usage, &'static str> {
+    if blocked(inst).is_some() {
         return Err("rate limited");
     }
     let credentials = credentials(inst).await.ok_or("login unavailable")?;
     let oauth = credentials
         .get("claudeAiOauth")
         .ok_or("login unavailable")?;
+    if expired(oauth, chrono::Utc::now().timestamp_millis()) {
+        return Err("login expired");
+    }
+    let plan = crate::util::str_of(oauth, "subscriptionType");
     let token = oauth
         .get("accessToken")
         .and_then(Value::as_str)
@@ -222,10 +327,8 @@ pub async fn fetch(inst: &Instance) -> Result<Value, &'static str> {
                 .map(Duration::from_secs)
                 .unwrap_or_default();
             update_cache(inst, |c| {
-                let ours = BACKOFF * 2u32.pow(c.strikes.min(2));
+                c.blocked_until = Some(Instant::now() + backoff(c.strikes, hinted));
                 c.strikes = c.strikes.saturating_add(1);
-                let wait = hinted.max(ours).min(Duration::from_secs(3600));
-                c.blocked_until = Some(Instant::now() + wait);
             });
             return Err("rate limited");
         }
@@ -237,7 +340,7 @@ pub async fn fetch(inst: &Instance) -> Result<Value, &'static str> {
         c.blocked_until = None;
         c.strikes = 0;
     });
-    Ok(body)
+    Ok(Usage { body, plan })
 }
 
 async fn credentials(inst: &Instance) -> Option<Value> {
@@ -278,4 +381,59 @@ async fn credentials(inst: &Instance) -> Option<Value> {
     .await
     .ok()
     .flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backoff_outlasts_the_hint_and_keeps_growing() {
+        let mins = |m: u64| Duration::from_secs(m * 60);
+        assert_eq!(backoff(0, Duration::ZERO), mins(17));
+        assert_eq!(backoff(0, mins(60)), mins(62));
+        assert_eq!(backoff(3, mins(60)), mins(122));
+        assert_eq!(backoff(50, mins(60)), mins(242));
+        assert_eq!(backoff(0, mins(60 * 24 * 30)), mins(242));
+    }
+
+    #[test]
+    fn adopts_a_block_saved_by_another_process() {
+        let home = PathBuf::from("/p");
+        let body = serde_json::json!({"cedar_ember": {}, "five_hour": {}});
+        let mut all = HashMap::from([(
+            home.clone(),
+            Cached {
+                body: Some(body.clone()),
+                ..Default::default()
+            },
+        )]);
+        let until = Instant::now() + BACKOFF;
+        let saved = HashMap::from([(
+            home.clone(),
+            Cached {
+                blocked_until: Some(until),
+                strikes: 2,
+                ..Default::default()
+            },
+        )]);
+        adopt(&mut all, saved);
+        let c = &all[&home];
+        assert_eq!(c.blocked_until, Some(until));
+        assert_eq!(c.strikes, 2);
+        assert_eq!(c.body, Some(body));
+    }
+
+    #[test]
+    fn spaces_reads_and_spots_an_expired_login() {
+        let now = chrono::Utc::now();
+        let ago = |m| Some(now - chrono::Duration::minutes(m));
+        assert!(!asked_recently(None, now));
+        assert!(asked_recently(ago(10), now));
+        assert!(!asked_recently(ago(15), now));
+        assert!(!asked_recently(ago(-5), now));
+        assert!(expired(&serde_json::json!({"expiresAt": 1_000}), 1_000));
+        assert!(!expired(&serde_json::json!({"expiresAt": 100_000}), 1_000));
+        assert!(!expired(&serde_json::json!({}), 1_000));
+    }
 }

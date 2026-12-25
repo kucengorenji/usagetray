@@ -2,9 +2,9 @@ import SwiftUI
 @preconcurrency import UsageTrayCore
 
 /// One account on the Home tab: its 5-hour limit as the inner ring and its
-/// weekly limit as the outer one, around the provider's logo. Under them, how much of the
-/// 5-hour limit is left and whose. Antigravity shows other model warnings
-/// below the rings.
+/// weekly limit as the outer one, around the provider's logo. Under them, the
+/// tightest displayed limit left and whose. Antigravity shows other model
+/// warnings below the rings.
 struct UsageRingCell: View {
     let gauge: UsageGauge
     let resets: [ResetGrant]
@@ -12,9 +12,12 @@ struct UsageRingCell: View {
     @State private var isHovered = false
 
     var body: some View {
-        let colour = gauge.level?.colour ?? .white.opacity(0.5)
+        let age = gauge.staleAge(now: now)
+        let colour = age == nil ? gauge.level?.colour ?? .white.opacity(0.5) : .white.opacity(0.5)
         VStack(spacing: 5) {
             UsageGaugeRings(gauge: gauge)
+                .saturation(age == nil ? 1 : 0)
+                .opacity(age == nil ? 1 : 0.5)
                 .overlay(ProviderLogo(provider: gauge.provider, size: gauge.outer == nil ? 20 : 17))
                 .overlay(alignment: .topTrailing) {
                     if let alert = gauge.alert {
@@ -38,11 +41,18 @@ struct UsageRingCell: View {
                 }
                 .frame(width: 50, height: 50)
             VStack(spacing: 0) {
-                Text(verbatim: gauge.percentLeft.map(percentText) ?? "—")
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(colour)
-                    .contentTransition(.numericText())
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(verbatim: gauge.percentLeft.map(percentText) ?? "—")
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(colour)
+                        .contentTransition(.numericText())
+                    if let age {
+                        Text(verbatim: age)
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Color(nsColor: .systemOrange))
+                    }
+                }
                 Text(verbatim: gauge.title)
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(.white.opacity(0.5))
@@ -64,7 +74,7 @@ struct UsageRingCell: View {
     private var limitDescriptions: [String] {
         [gauge.inner, gauge.outer, gauge.otherModelLimit].compactMap(\.self).map {
             "\($0.window): \(percentText($0.percentLeft)) left"
-        }
+        } + (gauge.staleSince.map { ["Read \(UsageTime.relative.localizedString(for: $0, relativeTo: now))"] } ?? [])
     }
 }
 
@@ -78,10 +88,10 @@ private struct UsageGaugeRings: View {
     private static let gap: CGFloat = 2.5
 
     var body: some View {
-        if let inner = gauge.inner, let outer = gauge.outer, let level = gauge.level {
+        if let inner = gauge.inner, let outer = gauge.outer, let innerLevel = gauge.innerLevel {
             ZStack {
                 UsageRing(ring: outer, lineWidth: Self.outerWidth)
-                UsageRing(fraction: inner.percentLeft / 100, colour: level.colour, lineWidth: Self.innerWidth)
+                UsageRing(fraction: inner.percentLeft / 100, colour: innerLevel.colour, lineWidth: Self.innerWidth)
                     .padding(Self.outerWidth + Self.gap)
             }
         } else if let inner = gauge.inner {

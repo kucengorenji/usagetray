@@ -10,7 +10,8 @@ use crate::model::{Extra, InstanceKind, LimitWindow, Provider, Reading, WindowKi
 use crate::pricing::CostMode;
 use crate::store::Store;
 
-pub const FRESH_MINS: i64 = 15;
+/// Above the 15 minutes between two reads of a Claude login.
+pub const FRESH_MINS: i64 = 20;
 pub const AGING_HOURS: i64 = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -8,9 +8,10 @@ use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 
 use crate::discovery::{is_default_claude_dir, read_claude_account};
-use crate::limits::{agy, claude, codex, grok};
+use crate::limits::{agy, claude, claude_resets, codex, grok};
 use crate::model::{Identity, Instance, InstanceKind, Provider, Reading};
 use crate::probe::{jsonl_exchange, run_capture_until_diagnostic, ProbeCmd};
+use crate::util::str_of;
 
 pub const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -20,6 +21,12 @@ pub enum InstanceRead {
     Readings(Vec<Reading>),
     /// Instance is reachable but has nothing to show (with the reason).
     Note(String),
+    /// Transiently skipped (recent wake or offline); retry after `retry_after_secs`.
+    Skipped {
+        reason: String,
+        retry_after_secs: u64,
+        backoff: bool,
+    },
     Failed(String),
 }
 
@@ -46,9 +53,38 @@ pub async fn read_claude_cli(inst: &Instance) -> InstanceRead {
         "--no-chrome",
         "--disable-slash-commands",
     ];
-    if crate::limits::claude_resets::blocked(inst) {
+    if let Some(left) = claude_resets::blocked(inst) {
         // Keep the last snapshot and let the shared rate limit recover.
-        return InstanceRead::Failed("claude: usage endpoint rate limited, waiting".into());
+        return InstanceRead::Failed(format!(
+            "claude: usage endpoint rate limited, next try in {}m",
+            left.as_secs().div_ceil(60)
+        ));
+    }
+    if let Some(skip) = host_not_ready("api.anthropic.com").await {
+        return skip;
+    }
+    if !claude_resets::claim(inst) {
+        // Read a few minutes ago: that snapshot stands.
+        return InstanceRead::Readings(Vec::new());
+    }
+    // One request carries the windows and the reset grants. `get_usage` costs the same
+    // request without the grants, so the CLI is only the way to refresh an expired login.
+    if let Some(account) = read_claude_account(&inst.home) {
+        match claude_resets::fetch(inst).await {
+            Ok(usage) => {
+                if let Some(r) = endpoint_reading(usage, None, &account, inst) {
+                    return InstanceRead::Readings(vec![r]);
+                }
+            }
+            Err(e @ "connection unavailable") => {
+                claude_resets::release(inst);
+                return InstanceRead::Failed(format!("claude: usage endpoint: {e}"));
+            }
+            Err(e @ "rate limited") => {
+                return InstanceRead::Failed(format!("claude: usage endpoint: {e}"));
+            }
+            Err(_) => {}
+        }
     }
     let Some(mut cmd) = probe_cmd(inst, ARGS) else {
         return InstanceRead::Failed("claude CLI not found".into());
@@ -126,43 +162,49 @@ pub async fn read_claude_cli(inst: &Instance) -> InstanceRead {
             )
         }
         Some(r) if r.windows.is_empty() => {
-            let plan = body
-                .get("subscription_type")
-                .cloned()
-                .unwrap_or(Value::Null);
-            match crate::limits::claude_resets::fetch(inst).await {
-                Ok(rl) => {
-                    let resp = json!({
-                        "subscription_type": plan,
-                        "rate_limits_available": true,
-                        "rate_limits": rl,
-                    });
-                    match claude::parse_usage(&resp, &account, &inst.id, Utc::now()) {
-                        Some(full) if !full.windows.is_empty() => {
-                            InstanceRead::Readings(vec![full])
+            let plan = str_of(body, "subscription_type");
+            match claude_resets::fetch(inst).await {
+                Ok(usage) => match endpoint_reading(usage, plan, &account, inst) {
+                    Some(full) => InstanceRead::Readings(vec![full]),
+                    None => no_windows(r),
+                },
+                Err(e) => {
+                    if e == "connection unavailable" {
+                        claude_resets::release(inst);
+                    }
+                    match no_windows(r) {
+                        InstanceRead::Failed(m) => {
+                            InstanceRead::Failed(format!("{m}; usage endpoint: {e}"))
                         }
-                        _ => no_windows(r),
+                        other => other,
                     }
                 }
-                Err(e) => match no_windows(r) {
-                    InstanceRead::Failed(m) => {
-                        InstanceRead::Failed(format!("{m}; usage endpoint: {e}"))
-                    }
-                    other => other,
-                },
             }
         }
         Some(mut r) => {
             if !r.extras.iter().any(|e| e.reset.is_some()) {
-                // The CLI leaves reset grants out of get_usage; ask the endpoint it uses.
-                if let Ok(resets) = crate::limits::claude_resets::read(inst).await {
-                    r.extras.extend(resets);
-                }
+                // The CLI leaves reset grants out of get_usage; the next endpoint read has them.
+                r.extras.extend(claude_resets::known_resets(inst));
             }
             InstanceRead::Readings(vec![r])
         }
         None => InstanceRead::Note("Claude account has no id".into()),
     }
+}
+
+/// The usage endpoint's answer as a reading; `None` when it holds no windows.
+fn endpoint_reading(
+    usage: claude_resets::Usage,
+    plan: Option<String>,
+    account: &claude::ClaudeAccount,
+    inst: &Instance,
+) -> Option<Reading> {
+    let resp = json!({
+        "subscription_type": plan.or(usage.plan),
+        "rate_limits_available": true,
+        "rate_limits": usage.body,
+    });
+    claude::parse_usage(&resp, account, &inst.id, Utc::now()).filter(|r| !r.windows.is_empty())
 }
 
 /// A Claude read without windows from either source. A missing `rate_limits` keeps the
@@ -180,6 +222,9 @@ fn response_id(v: &Value) -> Option<&str> {
 }
 
 pub async fn read_codex_cli(inst: &Instance) -> InstanceRead {
+    if let Some(skip) = wake_not_ready() {
+        return skip;
+    }
     let Some(cmd) = probe_cmd(inst, &["app-server"]) else {
         return passive_codex(inst, "codex CLI not found".into());
     };
@@ -285,21 +330,46 @@ pub fn passive_codex(inst: &Instance, why: String) -> InstanceRead {
     }])
 }
 
-/// How long after a wake `agy` is left alone: dark wakes last seconds and Wi-Fi joins later.
-const AGY_WAKE_GRACE_SECS: u64 = 90;
-const AGY_NET_TIMEOUT: Duration = Duration::from_secs(3);
+/// How long after a wake network probes are left alone: dark wakes last seconds and
+/// Wi-Fi joins later.
+const WAKE_GRACE_SECS: u64 = 90;
+const WAKE_RETRY_BUFFER_SECS: u64 = 2;
+const OFFLINE_RETRY_SECS: u64 = 30;
+const NET_TIMEOUT: Duration = Duration::from_secs(3);
+
+fn wake_not_ready() -> Option<InstanceRead> {
+    crate::platform::secs_since_wake()
+        .filter(|s| *s < WAKE_GRACE_SECS)
+        .map(|s| InstanceRead::Skipped {
+            reason: format!("skipped: woke {s}s ago, waiting for the network"),
+            retry_after_secs: WAKE_GRACE_SECS.saturating_sub(s) + WAKE_RETRY_BUFFER_SECS,
+            backoff: false,
+        })
+}
 
 /// Give the network time to recover after waking before refreshing a saved session.
-async fn agy_not_ready() -> Option<String> {
-    if let Some(s) = crate::platform::secs_since_wake().filter(|s| *s < AGY_WAKE_GRACE_SECS) {
-        return Some(format!("skipped: woke {s}s ago, waiting for the network"));
+async fn host_not_ready(host: &str) -> Option<InstanceRead> {
+    if let Some(skip) = wake_not_ready() {
+        return Some(skip);
     }
-    let reach = tokio::net::TcpStream::connect(("oauth2.googleapis.com", 443));
-    match tokio::time::timeout(AGY_NET_TIMEOUT, reach).await {
+    let reach = tokio::net::TcpStream::connect((host, 443));
+    match tokio::time::timeout(NET_TIMEOUT, reach).await {
         Ok(Ok(_)) => None,
-        Ok(Err(e)) => Some(format!("skipped: oauth2.googleapis.com unreachable ({e})")),
-        Err(_) => Some("skipped: oauth2.googleapis.com did not answer".into()),
+        Ok(Err(e)) => Some(InstanceRead::Skipped {
+            reason: format!("skipped: {host} unreachable ({e})"),
+            retry_after_secs: OFFLINE_RETRY_SECS,
+            backoff: true,
+        }),
+        Err(_) => Some(InstanceRead::Skipped {
+            reason: format!("skipped: {host} did not answer"),
+            retry_after_secs: OFFLINE_RETRY_SECS,
+            backoff: true,
+        }),
     }
+}
+
+async fn agy_not_ready() -> Option<InstanceRead> {
+    host_not_ready("oauth2.googleapis.com").await
 }
 
 fn agy_needs_sign_in(line: &str) -> bool {
@@ -314,9 +384,18 @@ fn agy_probe_cmd(inst: &Instance) -> Option<ProbeCmd> {
     // Stop agy's detached --bg-updater from spawning `agy --version` without
     // CREATE_NO_WINDOW every 15 minutes, which flashes a Windows Terminal window.
     cmd = cmd.env("AGY_CLI_DISABLE_AUTO_UPDATE", "true");
-    // In an SSH session agy switches to file-based token storage and never refreshes the
-    // keyring token the user signed in with, so every probe would demand a new sign-in.
-    for k in ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"] {
+    // In an SSH session or ACP host (e.g. T3 Code launching the app), agy can be told to use
+    // file-based token storage or a host-specific GEMINI_HOME instead of the user's keyring
+    // sign-in, so every probe fails silent auth and opens a browser login page.
+    for k in [
+        "SSH_CONNECTION",
+        "SSH_CLIENT",
+        "SSH_TTY",
+        "AGY_CLI_FORCE_FILE_TOKEN_STORAGE",
+        "AGY_ACP_FORCE_FILE_STORAGE",
+        "GEMINI_HOME",
+        "ANTIGRAVITY_AGENTAPI_EXE",
+    ] {
         cmd = cmd.env_remove(k);
     }
     Some(cmd)
@@ -366,8 +445,8 @@ pub async fn read_agy_ssh(inst: &Instance) -> InstanceRead {
     let Some(cmd) = agy_ssh_probe_cmd(inst, &target) else {
         return InstanceRead::Failed("ssh not found".into());
     };
-    if let Some(why) = agy_not_ready().await {
-        return InstanceRead::Note(why);
+    if let Some(skip) = agy_not_ready().await {
+        return skip;
     }
     match run_capture_until_diagnostic(cmd, Duration::from_secs(30), Some(agy_needs_sign_in)).await
     {
@@ -433,8 +512,8 @@ pub async fn read_agy(inst: &Instance) -> InstanceRead {
     let Some(mut cmd) = agy_probe_cmd(inst) else {
         return InstanceRead::Failed("agy not found".into());
     };
-    if let Some(why) = agy_not_ready().await {
-        return InstanceRead::Note(why);
+    if let Some(skip) = agy_not_ready().await {
+        return skip;
     }
     cmd = cmd.env_remove("GEMINI_API_KEY").env_remove("AGY_ADC_AUTH");
     let profile = agy_profile_name(inst);
@@ -574,7 +653,15 @@ mod tests {
             .env
             .iter()
             .any(|(k, v)| k == "AGY_CLI_DISABLE_AUTO_UPDATE" && v == "true"));
-        for k in ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"] {
+        for k in [
+            "SSH_CONNECTION",
+            "SSH_CLIENT",
+            "SSH_TTY",
+            "AGY_CLI_FORCE_FILE_TOKEN_STORAGE",
+            "AGY_ACP_FORCE_FILE_STORAGE",
+            "GEMINI_HOME",
+            "ANTIGRAVITY_AGENTAPI_EXE",
+        ] {
             assert!(cmd.env_remove.iter().any(|x| x == k));
         }
     }

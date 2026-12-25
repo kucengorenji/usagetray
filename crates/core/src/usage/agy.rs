@@ -2,7 +2,9 @@
 //! names and timestamps only. Conversation text is never decoded into a string.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags};
 
@@ -208,16 +210,39 @@ fn from_step(blob: &[u8]) -> Vec<Found> {
     out
 }
 
-/// Records from one conversation DB. Generation and step rows describing the same response
-/// are merged with `max`.
-pub fn read_db(path: &Path, fallback_ts: i64) -> anyhow::Result<Vec<UsageRecord>> {
+fn wal_path(path: &Path) -> PathBuf {
+    let mut os: OsString = path.as_os_str().to_os_string();
+    os.push("-wal");
+    PathBuf::from(os)
+}
+
+fn open_ro(path: &Path) -> anyhow::Result<Connection> {
+    let has_wal = std::fs::metadata(wal_path(path)).is_ok_and(|m| m.len() > 0);
+    if has_wal {
+        let uri = crate::util::sqlite_uri(path, "mode=ro");
+        if let Ok(conn) = Connection::open_with_flags(
+            uri,
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+                | OpenFlags::SQLITE_OPEN_URI
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        ) {
+            let _ = conn.busy_timeout(Duration::from_secs(2));
+            return Ok(conn);
+        }
+    }
     let uri = crate::util::sqlite_uri(path, "mode=ro&immutable=1");
-    let conn = Connection::open_with_flags(
+    Ok(Connection::open_with_flags(
         uri,
         OpenFlags::SQLITE_OPEN_READ_ONLY
             | OpenFlags::SQLITE_OPEN_URI
             | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
+    )?)
+}
+
+/// Records from one conversation DB. Generation and step rows describing the same response
+/// are merged with `max`.
+pub fn read_db(path: &Path, fallback_ts: i64) -> anyhow::Result<Vec<UsageRecord>> {
+    let conn = open_ro(path)?;
     let conv = path
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
@@ -288,17 +313,26 @@ pub fn read_db(path: &Path, fallback_ts: i64) -> anyhow::Result<Vec<UsageRecord>
     Ok(by_key.into_values().collect())
 }
 
-/// Re-read a DB when its size or mtime changed.
+/// Re-read a DB when its size or mtime (including an active `-wal`) changed.
 pub fn scan_db(store: &Store, path: &Path, agent: &str) -> anyhow::Result<usize> {
     let key = path.display().to_string();
     let meta = std::fs::metadata(path)?;
-    let mt = meta
+    let mut mt = meta
         .modified()
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0);
-    let size = meta.len() as i64;
+    let mut size = meta.len() as i64;
+    if let Ok(wal) = std::fs::metadata(wal_path(path)) {
+        size += wal.len() as i64;
+        if let Ok(wmt) = wal
+            .modified()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).map_err(std::io::Error::other))
+        {
+            mt = mt.max(wmt.as_millis() as i64);
+        }
+    }
     if let Some(p) = store.scan_file(&key) {
         if p.size == size && p.mtime == mt {
             return Ok(0);
@@ -436,6 +470,37 @@ mod tests {
                 assert!(memchr::memmem::find(&bytes, MARKER.as_bytes()).is_none());
             }
         }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reads_uncheckpointed_wal_records() {
+        let dir = std::env::temp_dir().join(format!("ut-agy-wal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("conv-wal.db");
+        let writer = Connection::open(&db).unwrap();
+        writer.pragma_update(None, "journal_mode", "WAL").unwrap();
+        writer.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+        writer
+            .execute_batch(
+                "CREATE TABLE gen_metadata (idx INTEGER, data BLOB);
+                 CREATE TABLE steps (idx INTEGER, metadata BLOB);",
+            )
+            .unwrap();
+        writer
+            .execute("INSERT INTO gen_metadata VALUES (1, ?1)", [gen_blob()])
+            .unwrap();
+        // Keep `writer` open so the new row stays in `-wal` without checkpointing.
+        assert!(std::fs::metadata(wal_path(&db)).unwrap().len() > 0);
+        let store = Store::open(&dir.join("store.db")).unwrap();
+        assert_eq!(scan_db(&store, &db, "Antigravity · T3").unwrap(), 1);
+        let agg = store.usage(chrono::DateTime::UNIX_EPOCH, "agent").unwrap();
+        assert_eq!(agg.len(), 1);
+        assert_eq!(agg[0].group, "Antigravity · T3");
+        assert_eq!(agg[0].output, 55);
+        drop(writer);
+        drop(store);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

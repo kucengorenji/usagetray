@@ -174,20 +174,43 @@ nonisolated struct UsageGauge: Equatable, Sendable, Identifiable {
     /// Set while a displayed limit is nearly or fully used up.
     let alert: UsageAlertLevel?
     let otherModelLimit: Ring?
+    /// When the numbers were read, once they are hours old: they may no
+    /// longer hold, so the ring is drawn grey with its age.
+    let staleSince: Date?
 
+    /// Tightest of the displayed limits: what is actually left to use right now
+    /// (what is left of five hours cannot outlast what remains of the week).
     var percentLeft: Double? {
-        inner?.percentLeft
+        switch (inner, outer) {
+        case let (inner?, outer?): min(inner.percentLeft, outer.percentLeft)
+        case let (inner?, nil): inner.percentLeft
+        case let (nil, outer?): outer.percentLeft
+        case (nil, nil): nil
+        }
     }
 
-    /// The inner ring's colour, and its number's: its own level, except red
-    /// whenever the weekly limit is red. What is left of five hours can't be
-    /// used past what is left of the week.
+    /// Colour for the number under the rings, matching `percentLeft`.
     var level: UsageLevel? {
-        guard let percentLeft else { return nil }
+        percentLeft.map(UsageLevel.init(left:))
+    }
+
+    /// The inner (5-hour) ring's colour: its own level, except red whenever
+    /// the weekly limit is red. What is left of five hours can't be used past
+    /// what is left of the week.
+    var innerLevel: UsageLevel? {
+        guard let inner else { return nil }
         if let outer, UsageLevel(left: outer.percentLeft) == .critical {
             return .critical
         }
-        return UsageLevel(left: percentLeft)
+        return UsageLevel(left: inner.percentLeft)
+    }
+
+    /// How old a stale reading is, short enough to sit beside the number:
+    /// "7h", "2d".
+    func staleAge(now: Date) -> String? {
+        guard let staleSince else { return nil }
+        let hours = max(0, Int(now.timeIntervalSince(staleSince) / 3600))
+        return hours < 24 ? "\(hours)h" : "\(hours / 24)d"
     }
 
     /// Every account with a limit, in `AccountOrder`.
@@ -218,7 +241,8 @@ nonisolated struct UsageGauge: Equatable, Sendable, Identifiable {
                 inner: shown.map(Ring.init),
                 outer: weekly.flatMap { $0 == shown ? nil : Ring($0) },
                 alert: shown.flatMap { UsageAlertLevel(left: min($0.leftPercent, weekly?.leftPercent ?? 100)) },
-                otherModelLimit: otherModelLimit
+                otherModelLimit: otherModelLimit,
+                staleSince: account.freshness == .stale ? account.observedAt : nil
             )
         }
         return Array(gauges.prefix(limit))

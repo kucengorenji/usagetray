@@ -74,6 +74,7 @@ These describe the current source; an older installed binary may differ.
 - [x] Home, Music, Usage and file Tray tabs; Settings and Report in separate windows.
 - [x] Icon tabs beside the camera notch, with prewarmed keep-alive tabs, directional transitions and sideways swipe.
 - [x] Home quota rings for each account's short and weekly limits.
+- [x] Home rings turn grey and show their age when an account has not been read for over 6 hours.
 - [x] Home reset-count badges only for remaining grants, with per-kind status and expiry details on hover; empty badges stay hidden.
 - [x] Warning / exhausted icons at the top right of Home rings for short or weekly limits.
 - [x] Global rules (`AGENTS.md`) header button and per-account symlink badges in Usage, with an in-notch hover card listing unlinked profiles.

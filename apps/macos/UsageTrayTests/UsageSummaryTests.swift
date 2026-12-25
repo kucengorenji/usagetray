@@ -84,12 +84,21 @@ final class UsageSummaryTests: XCTestCase {
 
     // MARK: - Gauges
 
-    func testAGaugeShowsTheFiveHourLimit() {
-        let gauges = UsageGauge.gauges(in: [
+    func testAGaugeShowsTheTightestDisplayedLimit() {
+        let weeklyTighter = UsageGauge.gauges(in: [
             account("a", windows: [window("5-hour", left: 80), window("Weekly", kind: .weekly, left: 40)])
         ])
-        XCTAssertEqual(gauges.first?.inner?.window, "5-hour")
-        XCTAssertEqual(gauges.first?.percentLeft, 80)
+        XCTAssertEqual(weeklyTighter.first?.inner?.window, "5-hour")
+        XCTAssertEqual(weeklyTighter.first?.inner?.percentLeft, 80)
+        XCTAssertEqual(weeklyTighter.first?.outer?.percentLeft, 40)
+        XCTAssertEqual(weeklyTighter.first?.percentLeft, 40)
+        XCTAssertEqual(weeklyTighter.first?.level, .low)
+
+        let fiveHourTighter = UsageGauge.gauges(in: [
+            account("b", windows: [window("5-hour", left: 60), window("Weekly", kind: .weekly, left: 90)])
+        ])
+        XCTAssertEqual(fiveHourTighter.first?.percentLeft, 60)
+        XCTAssertEqual(fiveHourTighter.first?.level, .plenty)
     }
 
     func testWithoutAFiveHourLimitAGaugeShowsTheTightest() {
@@ -137,11 +146,13 @@ final class UsageSummaryTests: XCTestCase {
         let red = try XCTUnwrap(UsageGauge.gauges(in: [
             account("a", windows: [window("5-hour", left: 90), window("Weekly", kind: .weekly, left: 10)])
         ]).first)
+        XCTAssertEqual(red.innerLevel, .critical)
         XCTAssertEqual(red.level, .critical)
         let yellow = try XCTUnwrap(UsageGauge.gauges(in: [
             account("a", windows: [window("5-hour", left: 90), window("Weekly", kind: .weekly, left: 30)])
         ]).first)
-        XCTAssertEqual(yellow.level, .plenty, "only red carries over")
+        XCTAssertEqual(yellow.innerLevel, .plenty, "only red carries over to the 5-hour ring")
+        XCTAssertEqual(yellow.level, .low, "the number reflects the tighter weekly limit")
     }
 
     func testGaugesKeepTheirPlaceByProviderThenName() {
@@ -186,9 +197,10 @@ final class UsageSummaryTests: XCTestCase {
         let gauge = try XCTUnwrap(UsageGauge.gauges(in: [
             account("agy", provider: .antigravity, windows: [argon, partner] + gemini)
         ]).first)
-        XCTAssertEqual(gauge.percentLeft, 100)
+        XCTAssertEqual(gauge.inner?.percentLeft, 100)
         XCTAssertEqual(gauge.outer?.window, "Gemini Models · Weekly")
         XCTAssertEqual(gauge.outer?.percentLeft, 83)
+        XCTAssertEqual(gauge.percentLeft, 83)
         XCTAssertEqual(gauge.level, .plenty)
         XCTAssertNil(gauge.alert)
         XCTAssertEqual(gauge.otherModelLimit, UsageGauge.Ring(partner))
@@ -303,6 +315,18 @@ final class UsageSummaryTests: XCTestCase {
             pace: nil,
             history: []
         )
+    }
+
+    func testStaleGaugeCarriesItsAge() throws {
+        var old = account("a@b.c", windows: [
+            LimitWindow(label: "5-hour", kind: .fiveHour, usedPercent: 0, leftPercent: 100, resetsAt: nil,
+                        resetSinceCheck: false, elapsedPercent: nil, pace: nil, history: [])
+        ])
+        XCTAssertNil(try XCTUnwrap(UsageGauge.gauges(in: [old]).first).staleAge(now: old.observedAt))
+        old.freshness = .stale
+        let gauge = try XCTUnwrap(UsageGauge.gauges(in: [old]).first)
+        XCTAssertEqual(gauge.staleAge(now: old.observedAt.addingTimeInterval(7.5 * 3600)), "7h")
+        XCTAssertEqual(gauge.staleAge(now: old.observedAt.addingTimeInterval(26 * 3600)), "1d")
     }
 
     private func account(

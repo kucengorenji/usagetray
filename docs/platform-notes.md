@@ -5,7 +5,7 @@ Each finding lists the command that proves it.
 
 ## 1. Claude `get_usage` with Keychain login and non-default config dirs
 
-Works for both `~/.claude` and `~/.claude-work`, with the token in the Keychain. UsageTray never reads the Keychain.
+Works for both `~/.claude` and `~/.claude-work`, with the token in the Keychain. UsageTray reads that login for the usage endpoint and never writes it.
 
 ```sh
 ( printf '%s\n' '{"type":"control_request","request_id":"init","request":{"subtype":"initialize"}}' \
@@ -19,6 +19,7 @@ Works for both `~/.claude` and `~/.claude-work`, with the token in the Keychain.
 - The new-style `limits[]`, `spend`, `extra_usage` and `seven_day_breakdown` all sit inside `rate_limits`, next to the old `five_hour` and `seven_day`.
 - For the default `~/.claude`, the live identity file is `~/.claude.json` in `$HOME`. A stale `~/.claude/.claude.json` with `oauthAccount: null` can also exist. Non-default dirs keep `.claude.json` inside the dir.
 - An inherited `CLAUDE_CONFIG_DIR` (for example from a shell alias or a running Claude Code session) would point the default-dir probe at another account, so UsageTray removes it for that probe.
+- **The usage endpoint allows about one request per login every 15 minutes** (2026-12-22, CLI 2.1.347). A second request seconds after a good one gets a 429, sometimes with `Retry-After: 3600`, and `get_usage` then returns `rate_limits: null`. UsageTray reads windows and reset grants in one request, at most every 15 minutes per login across all its processes, and runs the CLI only to refresh an expired login. `claude --debug-file <file>` shows the status as `fetchUtilization`.
 
 ## 2. Claude desktop `plan-usage-history.json`
 

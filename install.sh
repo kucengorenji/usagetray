@@ -96,7 +96,8 @@ install_bundle() {
     rm -rf "$APP_DIR/UsageTray.app"
     ditto "$1" "$APP_DIR/UsageTray.app"
     say "Installed UsageTray.app to $APP_DIR"
-    open "$APP_DIR/UsageTray.app"
+    env -i HOME="$HOME" USER="$USER" LOGNAME="$LOGNAME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
+        open "$APP_DIR/UsageTray.app"
 }
 
 if [ "$WANT_APP" = 1 ]; then

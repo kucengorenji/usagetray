@@ -582,14 +582,30 @@ pub fn find_bin(name: &str) -> Option<PathBuf> {
     search(&dirs).or_else(|| search(login_shell_path()))
 }
 
+fn push_agy_conversations(
+    inv: &mut Inventory,
+    seen: &mut std::collections::HashSet<PathBuf>,
+    dir: PathBuf,
+    agent: String,
+) {
+    if !dir.is_dir() {
+        return;
+    }
+    let real = std::fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
+    if seen.insert(real) {
+        inv.agy_conversations.push((dir, agent));
+    }
+}
+
 fn discover_agy_profiles(home: &Path, agy_bin: Option<PathBuf>, inv: &mut Inventory) {
-    // The IDE writes `antigravity`, the standalone CLI `antigravity-cli`.
+    let mut seen_convs = std::collections::HashSet::new();
+    // The IDE writes `antigravity`, the standalone CLI `antigravity-cli`, ACP `antigravity-acp`.
     let mut agy_home = None;
-    for dir in ["antigravity", "antigravity-cli"] {
+    for dir in ["antigravity", "antigravity-cli", "antigravity-acp"] {
         let d = home.join(".gemini").join(dir);
-        if d.join("conversations").is_dir() {
-            inv.agy_conversations
-                .push((d.join("conversations"), "Antigravity".into()));
+        let conv = d.join("conversations");
+        if conv.is_dir() {
+            push_agy_conversations(inv, &mut seen_convs, conv, "Antigravity".into());
             agy_home.get_or_insert(d);
         }
     }
@@ -623,12 +639,14 @@ fn discover_agy_profiles(home: &Path, agy_bin: Option<PathBuf>, inv: &mut Invent
         if dir_real == home_real || !dir.join(".gemini").is_dir() {
             continue;
         }
-        for sub in ["antigravity", "antigravity-cli"] {
+        for sub in ["antigravity", "antigravity-cli", "antigravity-acp"] {
             let conv = dir.join(".gemini").join(sub).join("conversations");
-            if conv.is_dir() {
-                inv.agy_conversations
-                    .push((conv, label("Antigravity", suf.clone())));
-            }
+            push_agy_conversations(
+                inv,
+                &mut seen_convs,
+                conv,
+                label("Antigravity", suf.clone()),
+            );
         }
         inv.instances.push(Instance {
             id: format!("agy-cli:{}", dir.display()),
@@ -643,6 +661,29 @@ fn discover_agy_profiles(home: &Path, agy_bin: Option<PathBuf>, inv: &mut Invent
             bin: agy_bin.clone(),
             launcher: None,
         });
+    }
+
+    // T3 Code runs Antigravity over ACP with per-account userdata folders under
+    // `~/.t3/userdata/providers/antigravity/<hash>/antigravity-acp/conversations`.
+    let t3_root = home.join(".t3/userdata/providers/antigravity");
+    if let Ok(rd) = std::fs::read_dir(&t3_root) {
+        let mut provider_dirs: Vec<PathBuf> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        provider_dirs.sort();
+        for pdir in provider_dirs {
+            for sub in ["antigravity-acp", "antigravity", "antigravity-cli"] {
+                let conv = pdir.join(sub).join("conversations");
+                push_agy_conversations(
+                    inv,
+                    &mut seen_convs,
+                    conv,
+                    "Antigravity · T3".into(),
+                );
+            }
+        }
     }
 }
 
@@ -983,6 +1024,22 @@ ssh -t -i "C:\Users\Microsoft\.ssh\id_mikael2" -o StrictHostKeyChecking=no -o Lo
         assert_eq!(inv.instances[1].home, tmp.join(".agy-mikael"));
         assert_eq!(inv.agy_conversations.len(), 2);
         assert_eq!(inv.agy_conversations[1].1, "Antigravity · mikael");
+        std::fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[test]
+    fn discovers_t3_antigravity_acp_conversations() {
+        let tmp = std::env::temp_dir().join(format!("ut-agy-t3-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let t3_conv = tmp.join(".t3/userdata/providers/antigravity/abc123/antigravity-acp/conversations");
+        std::fs::create_dir_all(&t3_conv).unwrap();
+
+        let mut inv = Inventory::default();
+        discover_agy_profiles(&tmp, Some(PathBuf::from("/usr/local/bin/agy")), &mut inv);
+
+        assert_eq!(inv.agy_conversations.len(), 1);
+        assert_eq!(inv.agy_conversations[0].0, t3_conv);
+        assert_eq!(inv.agy_conversations[0].1, "Antigravity · T3");
         std::fs::remove_dir_all(tmp).unwrap();
     }
 }

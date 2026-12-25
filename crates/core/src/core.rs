@@ -54,6 +54,9 @@ pub struct Core {
     sync_done: AtomicUsize,
     sync_total: AtomicUsize,
     last_refresh: Mutex<Option<DateTime<Utc>>>,
+    /// Scheduled retry when one or more probes were transiently skipped (wake / offline).
+    retry_at: Mutex<Option<DateTime<Utc>>>,
+    offline_streak: AtomicUsize,
     last_scan: Mutex<Option<DateTime<Utc>>>,
     status: Mutex<String>,
     notifier: Notifier,
@@ -194,6 +197,8 @@ impl Core {
             sync_done: AtomicUsize::new(0),
             sync_total: AtomicUsize::new(0),
             last_refresh: Mutex::new(None),
+            retry_at: Mutex::new(None),
+            offline_streak: AtomicUsize::new(0),
             last_scan: Mutex::new(None),
             status: Mutex::new(String::new()),
             notifier: opts.notifier.unwrap_or_else(|| Arc::new(platform::notify)),
@@ -215,7 +220,18 @@ impl Core {
             .kv_get("last_refresh")
             .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
             .map(|d| d.with_timezone(&Utc));
-        *self.last_refresh.lock().unwrap_or_else(|e| e.into_inner()) = t;
+        let mut guard = self.last_refresh.lock().unwrap_or_else(|e| e.into_inner());
+        let advanced = match (t, *guard) {
+            (Some(new), Some(old)) => new > old,
+            (Some(_), None) => true,
+            _ => false,
+        };
+        *guard = t;
+        drop(guard);
+        if advanced {
+            *self.retry_at.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            self.offline_streak.store(0, Ordering::Relaxed);
+        }
     }
 
     /// Append one line to the log. Callers pass error summaries only, never transcript text.
@@ -267,9 +283,15 @@ impl Core {
         }
         s.last_refresh = *self.last_refresh.lock().unwrap_or_else(|e| e.into_inner());
         s.last_scan = *self.last_scan.lock().unwrap_or_else(|e| e.into_inner());
-        s.next_refresh = s
+        let retry_at = *self.retry_at.lock().unwrap_or_else(|e| e.into_inner());
+        let regular_next = s
             .last_refresh
             .map(|t| t + Duration::seconds(s.refresh_every_secs as i64));
+        s.next_refresh = match (retry_at, regular_next) {
+            (Some(r), Some(n)) => Some(r.min(n)),
+            (Some(r), None) => Some(r),
+            (None, n) => n,
+        };
         s.status = self
             .status
             .lock()
@@ -385,6 +407,9 @@ impl Core {
         // Cards keep showing the last snapshot; each one updates as soon as its probe returns.
         self.publish();
         let mut failures = 0;
+        let mut skipped = 0;
+        let mut updated = 0;
+        let mut soonest_retry: Option<(u64, bool)> = None;
         while let Some(joined) = set.join_next().await {
             let Ok((inst, res)) = joined else {
                 failures += 1;
@@ -397,6 +422,9 @@ impl Core {
             self.sync_done.fetch_add(1, Ordering::Relaxed);
             match res {
                 InstanceRead::Readings(rs) => {
+                    if !rs.is_empty() {
+                        updated += 1;
+                    }
                     if inst.id.starts_with(crate::discovery::AGY_SNAPSHOT_PREFIX) {
                         if let Ok(mt) = std::fs::metadata(&inst.home).and_then(|m| m.modified()) {
                             self.snapshot_mtimes
@@ -449,6 +477,20 @@ impl Core {
                     }
                 }
                 InstanceRead::Note(n) => self.log(&format!("{}: {n}", inst.id)),
+                InstanceRead::Skipped {
+                    reason,
+                    retry_after_secs,
+                    backoff,
+                } => {
+                    skipped += 1;
+                    soonest_retry = Some(match soonest_retry {
+                        Some((cur_secs, cur_backoff)) if cur_secs <= retry_after_secs => {
+                            (cur_secs, cur_backoff && backoff)
+                        }
+                        _ => (retry_after_secs, backoff),
+                    });
+                    self.log(&format!("{}: {reason}", inst.id));
+                }
                 InstanceRead::Failed(e) => {
                     failures += 1;
                     self.log(&format!("{}: {e}", inst.id));
@@ -463,15 +505,48 @@ impl Core {
         self.sync_done.store(0, Ordering::Relaxed);
         self.sync_total.store(0, Ordering::Relaxed);
         let now = Utc::now();
-        *self.last_refresh.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
-        let _ = self.store.kv_set("last_refresh", &now.to_rfc3339());
+        let status = self.finish_refresh_outcome(now, updated, skipped, failures, soonest_retry);
         self.refreshing.store(false, Ordering::SeqCst);
         self.check_alerts();
-        self.set_status(if failures == 0 {
-            "Up to date".to_string()
+        self.set_status(status);
+    }
+
+    /// Update `last_refresh` and `retry_at` from one completed refresh pass.
+    fn finish_refresh_outcome(
+        &self,
+        now: DateTime<Utc>,
+        updated: usize,
+        skipped: usize,
+        failures: usize,
+        soonest_retry: Option<(u64, bool)>,
+    ) -> String {
+        if skipped == 0 || updated > 0 {
+            *self.last_refresh.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
+            let _ = self.store.kv_set("last_refresh", &now.to_rfc3339());
+        }
+        if skipped > 0 {
+            let (base_secs, backoff) = soonest_retry.unwrap_or((30, true));
+            let delay = if backoff {
+                let streak = self.offline_streak.fetch_add(1, Ordering::Relaxed).min(4) as u32;
+                base_secs.saturating_mul(1u64 << streak)
+            } else {
+                self.offline_streak.store(0, Ordering::Relaxed);
+                base_secs
+            }
+            .min(self.refresh_every().as_secs());
+            *self.retry_at.lock().unwrap_or_else(|e| e.into_inner()) =
+                Some(now + Duration::seconds(delay as i64));
         } else {
+            *self.retry_at.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            self.offline_streak.store(0, Ordering::Relaxed);
+        }
+        if failures > 0 {
             format!("{failures} source(s) failed, see log")
-        });
+        } else if skipped > 0 {
+            format!("{skipped} source(s) waiting for network")
+        } else {
+            "Up to date".to_string()
+        }
     }
 
     /// One schedule for every frontend, whether its UI is open or closed.
@@ -481,9 +556,14 @@ impl Core {
     }
 
     fn refresh_due(&self, now: DateTime<Utc>) -> bool {
+        if self.refreshing.load(Ordering::Relaxed) {
+            return false;
+        }
+        if let Some(retry) = *self.retry_at.lock().unwrap_or_else(|e| e.into_inner()) {
+            return now >= retry;
+        }
         let last = *self.last_refresh.lock().unwrap_or_else(|e| e.into_inner());
-        !self.refreshing.load(Ordering::Relaxed)
-            && last.is_none_or(|t| (now - t).to_std().unwrap_or_default() >= self.refresh_every())
+        last.is_none_or(|t| (now - t).to_std().unwrap_or_default() >= self.refresh_every())
     }
 
     async fn refresh_scheduled(self: &Arc<Self>) {
@@ -557,6 +637,14 @@ impl Core {
                 .idr_per_usd = r;
         }
         *self.settings.write().unwrap_or_else(|e| e.into_inner()) = s;
+        let max_retry = Utc::now() + Duration::seconds(self.refresh_every().as_secs() as i64);
+        let mut retry = self.retry_at.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(r) = *retry {
+            if r > max_retry {
+                *retry = Some(max_retry);
+            }
+        }
+        drop(retry);
         self.publish();
     }
 
@@ -827,6 +915,9 @@ impl Core {
                         }
                     }
                     InstanceRead::Note(n) => self.log(&format!("{}: {n}", inst.id)),
+                    InstanceRead::Skipped { reason, .. } => {
+                        self.log(&format!("{}: {reason}", inst.id))
+                    }
                     InstanceRead::Failed(e) => self.log(&format!("{}: {e}", inst.id)),
                 }
             }
@@ -955,6 +1046,43 @@ mod tests {
         core.refresh_scheduled().await;
         assert!(core.state().last_refresh.unwrap() > old);
         assert!(core.state().last_scan.is_some());
+        let dir = core.data_dir.clone();
+        drop(core);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn skipped_refresh_schedules_retry_without_faking_up_to_date() {
+        let core = test_core("skipped");
+        let prev = Utc::now() - Duration::minutes(40);
+        *core.last_refresh.lock().unwrap() = Some(prev);
+
+        // Wake skip: keeps old last_refresh and schedules retry right after grace period.
+        let t0 = Utc::now();
+        let status = core.finish_refresh_outcome(t0, 0, 2, 0, Some((85, false)));
+        assert_eq!(status, "2 source(s) waiting for network");
+        assert_eq!(*core.last_refresh.lock().unwrap(), Some(prev));
+        assert!(!core.refresh_due(t0 + Duration::seconds(84)));
+        assert!(core.refresh_due(t0 + Duration::seconds(85)));
+
+        // Offline skip backs off 30s -> 60s -> 120s (capped by refresh_every).
+        let status = core.finish_refresh_outcome(t0, 0, 1, 0, Some((30, true)));
+        assert_eq!(status, "1 source(s) waiting for network");
+        assert!(!core.refresh_due(t0 + Duration::seconds(29)));
+        assert!(core.refresh_due(t0 + Duration::seconds(30)));
+
+        core.finish_refresh_outcome(t0, 0, 1, 0, Some((30, true)));
+        assert!(!core.refresh_due(t0 + Duration::seconds(59)));
+        assert!(core.refresh_due(t0 + Duration::seconds(60)));
+
+        // A clean refresh clears retry_at and updates last_refresh.
+        let t1 = t0 + Duration::seconds(65);
+        let status = core.finish_refresh_outcome(t1, 2, 0, 0, None);
+        assert_eq!(status, "Up to date");
+        assert_eq!(*core.last_refresh.lock().unwrap(), Some(t1));
+        assert!(core.retry_at.lock().unwrap().is_none());
+        assert!(!core.refresh_due(t1 + Duration::minutes(30)));
+
         let dir = core.data_dir.clone();
         drop(core);
         std::fs::remove_dir_all(dir).unwrap();
