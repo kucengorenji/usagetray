@@ -213,9 +213,186 @@ fn main_group(names: &[String]) -> Option<usize> {
     })
 }
 
+/// Parse an authenticated, enabled Antigravity provider cache written by T3 Code
+/// (`~/.t3/caches/antigravity*.json`).
+pub fn parse_t3_limits(cache: &Value, instance_id: &str) -> Option<Reading> {
+    if !cache.get("enabled")?.as_bool()?
+        || cache.get("driver")?.as_str()? != "antigravity"
+        || cache.pointer("/auth/status")?.as_str()? != "authenticated"
+    {
+        return None;
+    }
+    let limits = cache.get("usageLimits")?;
+    let observed_at = parse_time(limits.get("checkedAt")?)?;
+    let buckets = limits.get("windows")?.as_array()?;
+
+    let email = cache
+        .pointer("/auth/email")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let display = cache
+        .get("displayName")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let identity = if let Some(email) = email {
+        let subtitle = match display {
+            Some(d) if !d.eq_ignore_ascii_case("antigravity") => format!("T3 Code · {d}"),
+            _ => "T3 Code".into(),
+        };
+        Identity {
+            key: format!("antigravity:email:{}", email.to_ascii_lowercase()),
+            provider: Provider::Antigravity,
+            title: email.to_string(),
+            subtitle: Some(subtitle),
+            rank: 3,
+        }
+    } else if let Some(display) = display {
+        let slug = profile_slug(display);
+        Identity {
+            key: format!("antigravity:profile:{slug}"),
+            provider: Provider::Antigravity,
+            title: display.to_string(),
+            subtitle: Some("T3 Code".into()),
+            rank: 3,
+        }
+    } else {
+        return None;
+    };
+
+    let groups: Vec<String> = buckets
+        .iter()
+        .map(|bucket| {
+            let label = bucket.get("label").and_then(Value::as_str).unwrap_or("");
+            label
+                .split_once(" · ")
+                .map_or("", |(group, _)| group)
+                .to_string()
+        })
+        .collect();
+    let main = main_group(&groups).map(|index| groups[index].as_str());
+
+    let windows: Vec<_> = buckets
+        .iter()
+        .zip(&groups)
+        .filter_map(|(bucket, group)| {
+            let raw_label = bucket.get("label")?.as_str()?.trim();
+            let used = bucket.get("usedPercent")?.as_f64()?;
+            let raw_kind = bucket.get("kind")?.as_str()?;
+            let bucket_id = bucket
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let is_primary = if !bucket_id.is_empty() {
+                bucket_id.starts_with("gemini-")
+            } else if !group.is_empty() {
+                Some(group.as_str()) == main
+            } else {
+                matches!(
+                    raw_label.to_ascii_lowercase().as_str(),
+                    "session" | "5-hour" | "five hour" | "weekly"
+                )
+            };
+            let kind = match (raw_kind, is_primary) {
+                ("session", true) => WindowKind::FiveHour,
+                ("weekly", true) => WindowKind::Weekly,
+                _ => WindowKind::Other,
+            };
+            let label = if is_primary {
+                match (kind, raw_label.to_ascii_lowercase().as_str()) {
+                    (WindowKind::FiveHour, "session" | "5-hour" | "five hour" | "five hour limit remaining") => {
+                        "Gemini Models · 5-hour".to_string()
+                    }
+                    (WindowKind::Weekly, "weekly" | "weekly limit remaining") => {
+                        "Gemini Models · Weekly".to_string()
+                    }
+                    _ => raw_label.to_string(),
+                }
+            } else {
+                raw_label.to_string()
+            };
+            Some(
+                LimitWindow::new(label, kind, used)
+                    .mins(bucket.get("windowDurationMins").and_then(Value::as_i64))
+                    .resets(
+                        bucket
+                            .get("resetsAt")
+                            .and_then(parse_time)
+                            .filter(|t| t.timestamp() > 0),
+                    ),
+            )
+        })
+        .collect();
+
+    if !windows
+        .iter()
+        .any(|window| matches!(window.kind, WindowKind::FiveHour | WindowKind::Weekly))
+    {
+        return None;
+    }
+
+    Some(Reading {
+        identity,
+        instance_id: instance_id.into(),
+        live: false,
+        observed_at,
+        windows,
+        extras: Vec::new(),
+        note: None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_t3_cache_with_email_and_bucket_ids() {
+        let cache = serde_json::json!({
+            "instanceId": "antigravity",
+            "driver": "antigravity",
+            "enabled": true,
+            "displayName": "Antigravity",
+            "auth": {"status": "authenticated", "email": "mikaelrisyad@gmail.com"},
+            "usageLimits": {
+                "checkedAt": "2026-12-28T05:31:16.409Z",
+                "windows": [
+                    {"id": "gemini-5h", "kind": "session", "label": "Session", "usedPercent": 0, "resetsAt": "2026-12-28T10:31:05.000Z", "windowDurationMins": 300},
+                    {"id": "gemini-weekly", "kind": "weekly", "label": "Weekly", "usedPercent": 42.3, "resetsAt": "2026-12-29T15:16:16.000Z", "windowDurationMins": 10080},
+                    {"id": "3p-5h", "kind": "session", "label": "Claude and GPT session", "usedPercent": 0, "windowDurationMins": 300},
+                    {"id": "3p-weekly", "kind": "weekly", "label": "Claude and GPT weekly", "usedPercent": 0, "windowDurationMins": 10080}
+                ]
+            }
+        });
+        let r = parse_t3_limits(&cache, "agy-t3:antigravity").expect("parsed t3 cache");
+        assert_eq!(r.identity.key, "antigravity:email:mikaelrisyad@gmail.com");
+        assert_eq!(r.identity.title, "mikaelrisyad@gmail.com");
+        assert_eq!(r.identity.subtitle.as_deref(), Some("T3 Code"));
+        assert!(!r.live);
+        assert_eq!(r.windows.len(), 4);
+        assert_eq!(r.windows[0].kind, WindowKind::FiveHour);
+        assert_eq!(r.windows[0].label, "Gemini Models · 5-hour");
+        assert_eq!(r.windows[1].kind, WindowKind::Weekly);
+        assert_eq!(r.windows[1].label, "Gemini Models · Weekly");
+        assert_eq!(r.windows[1].used_percent, 42.3);
+        assert_eq!(r.windows[2].kind, WindowKind::Other);
+        assert_eq!(r.windows[3].kind, WindowKind::Other);
+    }
+
+    #[test]
+    fn skips_disabled_or_unauthenticated_t3_cache() {
+        let disabled = serde_json::json!({
+            "instanceId": "antigravity_agy_mikael",
+            "driver": "antigravity",
+            "enabled": false,
+            "displayName": "agy2",
+            "auth": {"status": "authenticated", "email": "a@b.com"},
+            "usageLimits": {"checkedAt": "2026-12-28T05:31:16Z", "windows": [{"id": "gemini-5h", "kind": "session", "label": "Session", "usedPercent": 5}]}
+        });
+        assert!(parse_t3_limits(&disabled, "agy-t3:antigravity_agy_mikael").is_none());
+    }
 
     #[test]
     fn parses_groups() {

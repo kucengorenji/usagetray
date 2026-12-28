@@ -488,6 +488,16 @@ pub fn read_agy_snapshot(inst: &Instance) -> InstanceRead {
     }
 }
 
+pub fn read_agy_t3(inst: &Instance) -> InstanceRead {
+    let Some(cache) = crate::discovery::read_t3_provider_cache(&inst.home) else {
+        return InstanceRead::Note("T3 Code Antigravity cache unreadable".into());
+    };
+    match agy::parse_t3_limits(&cache, &inst.id) {
+        Some(r) => InstanceRead::Readings(vec![r]),
+        None => InstanceRead::Note("T3 Code Antigravity limits unavailable".into()),
+    }
+}
+
 /// Secondary Antigravity profiles live in their own `$HOME` (e.g. `~/.agy-mikael`)
 /// and carry an `agy-cli:<path>` instance id; the default profile is plain `agy-cli`.
 fn agy_profile_name(inst: &Instance) -> Option<String> {
@@ -619,6 +629,9 @@ pub async fn read_instance(
         (Provider::Codex, _) => read_codex_cli(inst).await,
         (Provider::Antigravity, _) if inst.id.starts_with(crate::discovery::AGY_SSH_PREFIX) => {
             read_agy_ssh(inst).await
+        }
+        (Provider::Antigravity, _) if inst.id.starts_with(crate::discovery::AGY_T3_PREFIX) => {
+            read_agy_t3(inst)
         }
         (Provider::Antigravity, _)
             if inst.id.starts_with(crate::discovery::AGY_SNAPSHOT_PREFIX) =>

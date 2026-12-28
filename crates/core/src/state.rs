@@ -526,6 +526,21 @@ pub fn build_with(
         })
         .map(|r| r.identity.key.as_str())
         .collect();
+    // Newest observation per Antigravity profile slug so an older passive snapshot file
+    // does not duplicate an account that already has a newer profile reading.
+    let mut agy_profile_newest: BTreeMap<&str, DateTime<Utc>> = BTreeMap::new();
+    for r in &latest {
+        if let Some(slug) = r.identity.key.strip_prefix("antigravity:profile:") {
+            agy_profile_newest
+                .entry(slug)
+                .and_modify(|t| {
+                    if r.observed_at > *t {
+                        *t = r.observed_at;
+                    }
+                })
+                .or_insert(r.observed_at);
+        }
+    }
     let mut groups: BTreeMap<String, Vec<&Reading>> = BTreeMap::new();
     // Instance id → the account its newest reading is from, and whether that one is shown.
     // A profile signed in to another account since keeps its old reading, but belongs to
@@ -538,7 +553,7 @@ pub fn build_with(
         let source = r.instance_id.split_once(':').map(|(kind, _)| kind);
         if matches!(
             source,
-            Some("codex-cli" | "codex-wsl" | "grok-cli" | "grok-desktop")
+            Some("codex-cli" | "codex-wsl" | "grok-cli" | "grok-desktop" | "agy-t3")
         ) && inv.find(&r.instance_id).is_none()
         {
             continue;
@@ -549,6 +564,14 @@ pub fn build_with(
             && (inv_loaded || matches!(source, Some("grok-cli" | "grok-desktop")))
         {
             continue;
+        }
+        if let Some(slug) = r.identity.key.strip_prefix("antigravity:snapshot:") {
+            if agy_profile_newest
+                .get(slug)
+                .is_some_and(|&profile_at| profile_at >= r.observed_at)
+            {
+                continue;
+            }
         }
         let profile = settings
             .account_profiles
@@ -574,8 +597,11 @@ pub fn build_with(
         |instance_id: &str, key: &str| newest.get(instance_id).is_some_and(|(_, k, _)| k == key);
     let mut accounts = Vec::new();
     for (key, mut rs) in groups {
-        // A Codex profile can switch workspaces without changing its source path.
-        rs.retain(|r| !r.instance_id.starts_with("codex-cli:") || current(&r.instance_id, &key));
+        // A Codex or T3 Antigravity profile can switch accounts without changing its source path.
+        rs.retain(|r| {
+            (!r.instance_id.starts_with("codex-cli:") && !r.instance_id.starts_with("agy-t3:"))
+                || current(&r.instance_id, &key)
+        });
         if rs.is_empty() {
             continue;
         }
@@ -944,6 +970,10 @@ fn offline_label(id: &str) -> String {
         "agy-snapshot" => (
             "Snapshot",
             crate::discovery::agy_snapshot_profile(std::path::Path::new(&name)),
+        ),
+        "agy-t3" => (
+            "T3 Code",
+            (!path.is_empty() && path != "antigravity").then(|| path.to_string()),
         ),
         "agy-cli" => ("CLI", suffix(".agy")),
         _ => return name,
@@ -1856,5 +1886,140 @@ mod tests {
         let old = s.accounts.iter().find(|a| a.key == "claude:old").unwrap();
         assert!(old.instances.is_empty());
         assert!(old.no_source);
+    }
+
+    #[test]
+    fn older_agy_snapshot_does_not_duplicate_newer_profile() {
+        let store = Store::memory().unwrap();
+        let now = Utc::now();
+        store
+            .put_reading(&Reading {
+                identity: Identity {
+                    key: "antigravity:profile:agy2".into(),
+                    provider: Provider::Antigravity,
+                    title: "agy2".into(),
+                    subtitle: Some("mikael2".into()),
+                    rank: 3,
+                },
+                instance_id: r"agy-ssh:C:\Users\Microsoft\.local\bin\agy2.cmd".into(),
+                live: true,
+                observed_at: now - Duration::hours(1),
+                windows: vec![LimitWindow::new("Gemini Models · Weekly", WindowKind::Weekly, 42.0)],
+                extras: Vec::new(),
+                note: None,
+            })
+            .unwrap();
+        store
+            .put_reading(&Reading {
+                identity: Identity {
+                    key: "antigravity:snapshot:agy2".into(),
+                    provider: Provider::Antigravity,
+                    title: "agy2".into(),
+                    subtitle: Some("mikael2".into()),
+                    rank: 2,
+                },
+                instance_id: r"agy-snapshot:C:\ProgramData\UsageTray\snapshots\agy-agy2.json".into(),
+                live: false,
+                observed_at: now - Duration::days(31),
+                windows: vec![LimitWindow::new("Gemini Models · Weekly", WindowKind::Weekly, 40.0)],
+                extras: Vec::new(),
+                note: None,
+            })
+            .unwrap();
+        let s = build(&store, &Inventory::default(), &Settings::default(), now);
+        assert_eq!(s.accounts.len(), 1);
+        assert_eq!(s.accounts[0].key, "antigravity:profile:agy2");
+    }
+
+    #[test]
+    fn agy_t3_keeps_separate_account_and_follows_account_switch() {
+        let store = Store::memory().unwrap();
+        let now = Utc::now();
+        store
+            .put_reading(&Reading {
+                identity: Identity {
+                    key: "antigravity:default".into(),
+                    provider: Provider::Antigravity,
+                    title: "Antigravity".into(),
+                    subtitle: None,
+                    rank: 3,
+                },
+                instance_id: "agy-cli".into(),
+                live: true,
+                observed_at: now,
+                windows: vec![LimitWindow::new("Gemini Models · Weekly", WindowKind::Weekly, 32.0)],
+                extras: Vec::new(),
+                note: None,
+            })
+            .unwrap();
+        // Earlier T3 Code sign-in
+        store
+            .put_reading(&Reading {
+                identity: Identity {
+                    key: "antigravity:email:old@gmail.com".into(),
+                    provider: Provider::Antigravity,
+                    title: "old@gmail.com".into(),
+                    subtitle: Some("T3 Code".into()),
+                    rank: 3,
+                },
+                instance_id: "agy-t3:antigravity".into(),
+                live: false,
+                observed_at: now - Duration::minutes(15),
+                windows: vec![LimitWindow::new("Gemini Models · Weekly", WindowKind::Weekly, 10.0)],
+                extras: Vec::new(),
+                note: None,
+            })
+            .unwrap();
+        // Current T3 Code sign-in
+        store
+            .put_reading(&Reading {
+                identity: Identity {
+                    key: "antigravity:email:mikaelrisyad@gmail.com".into(),
+                    provider: Provider::Antigravity,
+                    title: "mikaelrisyad@gmail.com".into(),
+                    subtitle: Some("T3 Code".into()),
+                    rank: 3,
+                },
+                instance_id: "agy-t3:antigravity".into(),
+                live: false,
+                observed_at: now,
+                windows: vec![LimitWindow::new("Gemini Models · Weekly", WindowKind::Weekly, 42.0)],
+                extras: Vec::new(),
+                note: None,
+            })
+            .unwrap();
+        let inv = Inventory {
+            instances: vec![
+                crate::model::Instance {
+                    id: "agy-cli".into(),
+                    provider: Provider::Antigravity,
+                    kind: InstanceKind::Cli,
+                    label: "CLI + Desktop".into(),
+                    home: std::path::PathBuf::from("/h/.gemini/antigravity"),
+                    bin: None,
+                    launcher: None,
+                    running: true,
+                    problem: None,
+                },
+                crate::model::Instance {
+                    id: "agy-t3:antigravity".into(),
+                    provider: Provider::Antigravity,
+                    kind: InstanceKind::Cli,
+                    label: "T3 Code".into(),
+                    home: std::path::PathBuf::from("/h/.t3/caches/antigravity.json"),
+                    bin: None,
+                    launcher: None,
+                    running: true,
+                    problem: None,
+                },
+            ],
+            ..Inventory::default()
+        };
+        let s = build(&store, &inv, &Settings::default(), now);
+        let keys: Vec<_> = s.accounts.iter().map(|a| a.key.as_str()).collect();
+        assert_eq!(
+            keys,
+            vec!["antigravity:default", "antigravity:email:mikaelrisyad@gmail.com"]
+        );
     }
 }

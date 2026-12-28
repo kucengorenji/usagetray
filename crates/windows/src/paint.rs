@@ -1075,6 +1075,29 @@ impl Gauge<'_> {
     fn side_alert(&self) -> Option<Alert> {
         self.side.first().map(|(_, a)| *a)
     }
+
+    /// Tightest of the displayed limits: what is actually left to use right now
+    /// (what is left of five hours cannot outlast what remains of the week).
+    #[cfg(test)]
+    pub fn percent_left(&self) -> f64 {
+        match self.outer {
+            Some(outer) => self.inner.left_percent.min(outer.left_percent),
+            None => self.inner.left_percent,
+        }
+    }
+
+    /// Short age label for stale readings ("7h", "2d"), matching the macOS notch.
+    pub fn stale_age(&self, now: DateTime<Utc>) -> Option<String> {
+        if self.account.freshness != Freshness::Stale {
+            return None;
+        }
+        let hours = (now - self.account.observed_at).num_hours().max(0);
+        Some(if hours < 24 {
+            format!("{hours}h")
+        } else {
+            format!("{}d", hours / 24)
+        })
+    }
 }
 
 /// "Gemini 4 Argon Weekly Limit: 70% used · resets in 5d 23h".
@@ -1314,16 +1337,36 @@ fn ring_cell(
         g.outer.map(|o| o.left_percent as f32).unwrap_or(0.0),
     ]);
     let (cx, cy) = (r.cx(), r.y + 8.0 + RING_D / 2.0);
+    let stale_age = g.stale_age(v.now);
+    let is_stale = stale_age.is_some();
+    let displayed_left = g.outer.map_or(shown[0], |_| shown[0].min(shown[1]));
     // The inner ring's colour is its own level, but red whenever the week is: what is
     // left of five hours can't be used past what is left of the week.
     let week_red = g.outer.is_some_and(|o| o.left_percent < 20.0);
-    let inner_col = if week_red { RED } else { tone(shown[0] as f64) };
+    let dim_ring = Color::white(0.35);
+    let inner_col = if is_stale {
+        dim_ring
+    } else if week_red {
+        RED
+    } else {
+        tone(shown[0] as f64)
+    };
+    let outer_col = if is_stale {
+        dim_ring
+    } else {
+        tone(shown[1] as f64)
+    };
+    let pct_col = if is_stale {
+        Color::white(0.50)
+    } else {
+        tone(displayed_left as f64)
+    };
     let logo_size = if g.outer.is_some() { 19.0 } else { 22.0 };
     match g.outer {
         Some(_) => {
             let (ow, iw, gap) = (4.0, 5.0, 3.0);
             let ro = RING_D / 2.0 - ow / 2.0;
-            ring(c, cx, cy, ro, shown[1], tone(shown[1] as f64), ow);
+            ring(c, cx, cy, ro, shown[1], outer_col, ow);
             let ri = ro - ow / 2.0 - gap - iw / 2.0;
             ring(c, cx, cy, ri, shown[0], inner_col, iw);
         }
@@ -1369,15 +1412,27 @@ fn ring_cell(
         });
     }
     let ty = cy + RING_D / 2.0 + 13.0;
-    c.text(
-        &format!("{:.0}%", shown[0].round()),
-        Font::display(15.0, 700),
-        r.x,
-        ty,
-        r.w,
-        inner_col,
-        Align::Center,
-    );
+    let pct = format!("{:.0}%", displayed_left.round());
+    let pct_font = Font::display(15.0, 700);
+    if let Some(age) = &stale_age {
+        let age_font = Font::semibold(9.5).num();
+        let pw = c.measure(&pct, pct_font).0;
+        let aw = c.measure(age, age_font).0;
+        let gap = 3.0;
+        let x0 = r.cx() - (pw + gap + aw) / 2.0;
+        c.text(&pct, pct_font, x0, ty, pw + 2.0, pct_col, Align::Left);
+        c.text(
+            age,
+            age_font,
+            x0 + pw + gap,
+            ty + 1.5,
+            aw + 2.0,
+            ORANGE,
+            Align::Left,
+        );
+    } else {
+        c.text(&pct, pct_font, r.x, ty, r.w, pct_col, Align::Center);
+    }
     c.text(
         &names.short(g.account),
         Font::text(11.0),
@@ -2840,7 +2895,6 @@ fn source_profiles(state: &StateDto) -> Vec<(String, Vec<&FoundDto>)> {
                     let name = match name {
                         "work" => "Work",
                         "borndigital" => "Born Digital",
-                        "work" => "work",
                         name => name,
                     };
                     format!("{} · {name}", provider.name())
@@ -3190,12 +3244,33 @@ mod tests {
         assert_eq!(g.len(), 2);
         assert_eq!(g[0].inner.left_percent, 70.0);
         assert_eq!(g[0].outer.map(|w| w.left_percent), Some(4.0));
+        assert_eq!(g[0].percent_left(), 4.0);
         assert_eq!(g[0].alert, Some(Alert::Low));
         // Only a weekly limit: one ring, and it is not drawn twice.
         assert_eq!(g[1].inner.left_percent, 60.0);
         assert!(g[1].outer.is_none());
+        assert_eq!(g[1].percent_left(), 60.0);
         assert_eq!(g[1].alert, None);
         assert_eq!(Alert::of(0.2), Some(Alert::Exhausted));
+    }
+
+    #[test]
+    fn gauge_stale_age_formats_hours_and_days() {
+        let now = Utc::now();
+        let mut fresh = account("fresh", vec![window(WindowKind::FiveHour, 80.0)]);
+        fresh.observed_at = now - chrono::Duration::hours(10);
+        let mut stale_h = account("stale_h", vec![window(WindowKind::FiveHour, 80.0)]);
+        stale_h.freshness = Freshness::Stale;
+        stale_h.observed_at = now - chrono::Duration::hours(7);
+        let mut stale_d = account("stale_d", vec![window(WindowKind::FiveHour, 80.0)]);
+        stale_d.freshness = Freshness::Stale;
+        stale_d.observed_at = now - chrono::Duration::days(9);
+
+        let accounts = vec![fresh, stale_h, stale_d];
+        let g = gauges(&accounts);
+        assert_eq!(g[0].stale_age(now), None);
+        assert_eq!(g[1].stale_age(now).as_deref(), Some("7h"));
+        assert_eq!(g[2].stale_age(now).as_deref(), Some("9d"));
     }
 
     #[test]

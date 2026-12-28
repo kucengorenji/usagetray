@@ -12,6 +12,74 @@ use crate::util::home_dir;
 
 pub const AGY_SNAPSHOT_PREFIX: &str = "agy-snapshot:";
 pub const AGY_SSH_PREFIX: &str = "agy-ssh:";
+pub const AGY_T3_PREFIX: &str = "agy-t3:";
+
+pub fn t3_cache_dir() -> PathBuf {
+    std::env::var_os("T3CODE_HOME")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home_dir().join(".t3"))
+        .join("caches")
+}
+
+pub fn read_t3_provider_cache(path: &Path) -> Option<Value> {
+    serde_json::from_reader(std::io::BufReader::new(std::fs::File::open(path).ok()?)).ok()
+}
+
+pub fn discover_agy_t3_in(cache_dir: &Path) -> Vec<Instance> {
+    let Ok(rd) = std::fs::read_dir(cache_dir) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_file()
+                && p.extension().is_some_and(|ext| ext == "json")
+                && p.file_stem()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|s| s.starts_with("antigravity"))
+        })
+        .collect();
+    paths.sort();
+    let mut out = Vec::new();
+    for path in paths {
+        let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let Some(cache) = read_t3_provider_cache(&path) else {
+            continue;
+        };
+        if cache.get("instanceId").and_then(Value::as_str) != Some(id) {
+            continue;
+        }
+        let instance_id = format!("{AGY_T3_PREFIX}{id}");
+        if crate::limits::agy::parse_t3_limits(&cache, &instance_id).is_none() {
+            continue;
+        }
+        let display = cache
+            .get("displayName")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("antigravity"));
+        let label = match display {
+            Some(name) => format!("T3 Code · {name}"),
+            None => "T3 Code".into(),
+        };
+        out.push(Instance {
+            id: instance_id,
+            provider: Provider::Antigravity,
+            kind: InstanceKind::Cli,
+            label,
+            home: path,
+            bin: None,
+            launcher: None,
+            running: true,
+            problem: None,
+        });
+    }
+    out
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgySshTarget {
@@ -781,6 +849,7 @@ pub fn discover() -> Inventory {
     // Antigravity (default $HOME + secondary `~/.agy-*` / `profiles.conf` profiles)
     let agy_bin = find_bin("agy");
     discover_agy_profiles(&home, agy_bin, &mut inv);
+    inv.instances.extend(discover_agy_t3_in(&t3_cache_dir()));
     #[cfg(windows)]
     let ssh_slugs: std::collections::HashSet<String> = {
         let ssh_bin = find_bin("ssh");
@@ -1040,6 +1109,50 @@ ssh -t -i "C:\Users\Microsoft\.ssh\id_mikael2" -o StrictHostKeyChecking=no -o Lo
         assert_eq!(inv.agy_conversations.len(), 1);
         assert_eq!(inv.agy_conversations[0].0, t3_conv);
         assert_eq!(inv.agy_conversations[0].1, "Antigravity · T3");
+        std::fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[test]
+    fn discovers_enabled_t3_antigravity_caches() {
+        let tmp = std::env::temp_dir().join(format!("ut-agy-t3-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(
+            tmp.join("antigravity.json"),
+            r#"{
+                "instanceId": "antigravity",
+                "driver": "antigravity",
+                "enabled": true,
+                "displayName": "Antigravity",
+                "auth": {"status": "authenticated", "email": "mikaelrisyad@gmail.com"},
+                "usageLimits": {
+                    "checkedAt": "2026-12-28T05:31:16.409Z",
+                    "windows": [
+                        {"id": "gemini-5h", "kind": "session", "label": "Session", "usedPercent": 0},
+                        {"id": "gemini-weekly", "kind": "weekly", "label": "Weekly", "usedPercent": 42}
+                    ]
+                }
+            }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            tmp.join("antigravity_disabled.json"),
+            r#"{
+                "instanceId": "antigravity_disabled",
+                "driver": "antigravity",
+                "enabled": false,
+                "displayName": "agy2",
+                "auth": {"status": "unknown"},
+                "usageLimits": null
+            }"#,
+        )
+        .unwrap();
+
+        let found = discover_agy_t3_in(&tmp);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, "agy-t3:antigravity");
+        assert_eq!(found[0].label, "T3 Code");
+        assert!(found[0].running);
         std::fs::remove_dir_all(tmp).unwrap();
     }
 }

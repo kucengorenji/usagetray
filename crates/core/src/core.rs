@@ -425,7 +425,9 @@ impl Core {
                     if !rs.is_empty() {
                         updated += 1;
                     }
-                    if inst.id.starts_with(crate::discovery::AGY_SNAPSHOT_PREFIX) {
+                    if inst.id.starts_with(crate::discovery::AGY_SNAPSHOT_PREFIX)
+                        || inst.id.starts_with(crate::discovery::AGY_T3_PREFIX)
+                    {
                         if let Ok(mt) = std::fs::metadata(&inst.home).and_then(|m| m.modified()) {
                             self.snapshot_mtimes
                                 .lock()
@@ -921,6 +923,58 @@ impl Core {
                     InstanceRead::Failed(e) => self.log(&format!("{}: {e}", inst.id)),
                 }
             }
+        }
+        let mut t3_needs_inv = false;
+        for inst in crate::discovery::discover_agy_t3_in(&crate::discovery::t3_cache_dir()) {
+            let Ok(mt) = std::fs::metadata(&inst.home).and_then(|m| m.modified()) else {
+                continue;
+            };
+            let unchanged = self
+                .snapshot_mtimes
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&inst.home)
+                .is_some_and(|prev| *prev == mt);
+            if unchanged {
+                continue;
+            }
+            match crate::live::read_agy_t3(&inst) {
+                InstanceRead::Readings(rs) => {
+                    let mut stored = false;
+                    for r in rs {
+                        if let Err(e) = self.store.put_reading(&r) {
+                            self.log(&format!("store {}: {e}", inst.id));
+                        } else {
+                            stored = true;
+                        }
+                    }
+                    if stored {
+                        self.snapshot_mtimes
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .insert(inst.home, mt);
+                        let in_inv = self
+                            .inventory
+                            .read()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .0
+                            .find(&inst.id)
+                            .is_some();
+                        if !in_inv {
+                            t3_needs_inv = true;
+                        }
+                        changed = true;
+                    }
+                }
+                InstanceRead::Note(n) => self.log(&format!("{}: {n}", inst.id)),
+                InstanceRead::Skipped { reason, .. } => {
+                    self.log(&format!("{}: {reason}", inst.id))
+                }
+                InstanceRead::Failed(e) => self.log(&format!("{}: {e}", inst.id)),
+            }
+        }
+        if t3_needs_inv {
+            self.inventory(true);
         }
         if changed {
             self.publish();
